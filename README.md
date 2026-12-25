@@ -1,6 +1,6 @@
 # Path of Building 2 — Enhanced 1.0 Edition
 
-> **Upstream Attribution:** Built on top of the open-source [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`) under the MIT License ([LICENSE.md](LICENSE.md)). The Linux release bundle also packages [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building) for native Linux execution.
+> **Variant & Upstream Attribution:** This repository is an **independent variant** built on the [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`) community fork of the original [Path of Building](https://github.com/Openarl/PathOfBuilding) created by **Openarl (David Gowor)** under the MIT License ([LICENSE.md](LICENSE.md)). The Linux release bundle also packages [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building) for native Linux execution. Not officially affiliated with Grinding Gear Games or Path of Building Community.
 
 ## What's New in Enhanced 1.0
 - **In-Game PoE 2 Skill Slots Tab (`src/Classes/SkillSlotsTab.lua`):** Authentic Path of Exile 2 `G`-screen layout with official bundled gem artwork, 5-socket linked support chains, live Spirit orb & meter, clickable Skill Part selector, searchable/sortable Support & Active Gem Cutter scored live against your equipped gear, and **smooth drag-and-drop** (drag gems from the Cutter into sockets, move/swap supports across sockets & rows, and drag skill rows to reorder).
