@@ -1,4 +1,28 @@
-# Path of Building 2 Community
+# Path of Building 2 — Enhanced 1.0 Edition
+
+> **Upstream Attribution:** Built on top of the open-source [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`) under the MIT License ([LICENSE.md](LICENSE.md)). The Linux release bundle also packages [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building) for native Linux execution.
+
+## What's New in Enhanced 1.0
+- **In-Game PoE 2 Skill Slots Tab (`src/Classes/SkillSlotsTab.lua`):** Authentic Path of Exile 2 `G`-screen layout with official bundled gem artwork, 5-socket linked support chains, live Spirit orb & meter, clickable Skill Part selector, searchable/sortable Support & Active Gem Cutter scored live against your equipped gear, and **smooth drag-and-drop** (drag gems from the Cutter into sockets, move/swap supports across sockets & rows, and drag skill rows to reorder).
+- **Gear & Tree Planner Tab (`src/Classes/PlannerTab.lua`):** Simplified build planner with 60+ crafted rare templates, unique scanning, search bars, clickable column sorting, Support Gem choices, and **drag-and-drop gear equipping & compatible-slot swapping** across `PlannerTab` and `ItemsTab` (`Ring 1` <-> `Ring 2`, `Weapon 1` <-> `Weapon 2`, `Charm 1` <-> `Charm 2`).
+- **Full PoE 2 `1.0` Calculation & Mod Support:** Audited `CalcOffence`, `CalcDefence`, `CalcPerform`, `CalcSetup`, `ModParser`, `SkillStatMap`, and `StatDescriber` — eliminating `(Not supported in PoB yet)` gems (`134 -> 0`) and unparsed runes (`7 -> 0`).
+- **Clean `1.0` vs `Beta` Separation:** Pre-1.0 gems, unobtainable uniques, legacy unique variants, and `0.1–0.5` passive trees are separated from the active `1.0` pool and clearly labeled `Beta` (with opt-in toggles and full legacy XML build compatibility).
+- **Automated Headless Verification Suite (`spec/run_headless_specs.lua`):** Run `luajit spec/run_headless_specs.lua` to verify calculations, `1.0` vs `Beta` separation, and skill/gear drag-and-drop end-to-end.
+
+## Quick Install (Linux x86_64)
+Download **`PathOfBuilding-PoE2-Enhanced-Linux.zip`** from the [Releases](https://github.com/Linuxknows/PathOfBuilding-PoE2-Enhanced/releases) page, then run:
+
+```bash
+unzip PathOfBuilding-PoE2-Enhanced-Linux.zip
+cd PathOfBuilding-PoE2-Enhanced
+./install.sh
+```
+
+Launch with `pob2` or open **Path of Building (PoE2)** from your desktop application menu.
+
+---
+
+# Path of Building 2 Community (Upstream README)
 ## Welcome to Path of Building 2, an offline build planner for Path of Exile 2!
 
 <p float="middle">
