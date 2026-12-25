@@ -60,7 +60,7 @@ function ItemDBClass:ItemDBControl(anchor, rect, itemsTab, db, dbType)
 		self.controls.requirement = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.sort, "BOTTOMLEFT" }, { 0, 11, 179, 18 }, { "Any requirements", "Current level", "Current attributes", "Current useable" }, function(index, value)
 			self.listBuildFlag = true
 		end)
-		self.controls.obtainable = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.requirement, "RIGHT" }, { 2, 0, 179, 18 }, { "Obtainable", "Any source", "Unobtainable", "Vendor Recipe", "Upgraded", "Boss Item", "Corruption" }, function(index, value)
+		self.controls.obtainable = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.requirement, "RIGHT" }, { 2, 0, 179, 18 }, { "Obtainable (1.0)", "Any source (incl. Beta)", "Unobtainable (Beta)", "Vendor Recipe", "Upgraded", "Boss Item", "Corruption" }, function(index, value)
 			self.listBuildFlag = true
 		end)
 	end
@@ -133,7 +133,7 @@ function ItemDBClass:DoesItemMatchFilters(item)
 	end
 	if self.dbType == "UNIQUE" and self.controls.obtainable.selIndex ~= 2 then
 		local source = item.source or ""
-		local obtainable = not (source == "No longer obtainable" or (item.league and item.league == "Race Events"))
+		local obtainable = not (item.isBeta or source == "No longer obtainable" or (item.league and item.league == "Race Events"))
 		if (self.controls.obtainable.selIndex == 1 and not obtainable) or (self.controls.obtainable.selIndex == 3 and obtainable) then
 			return false
 		elseif (self.controls.obtainable.selIndex == 4 and not (source == "Vendor Recipe")) then
@@ -330,7 +330,8 @@ end
 
 function ItemDBClass:GetRowValue(column, index, item)
 	if item and column == 1 then
-		return colorCodes[item.rarity] .. item.name
+		local prefix = item.isBeta and (colorCodes.WARNING .. "[Beta] ") or ""
+		return prefix .. colorCodes[item.rarity] .. item.name
 	end
 end
 
@@ -345,6 +346,19 @@ function ItemDBClass:AddValueTooltip(tooltip, index, item)
 	end
 	if tooltip:CheckForUpdate(item, IsKeyDown("SHIFT"), launch.devModeAlt, self.itemsTab.build.outputRevision) then
 		self.itemsTab:AddItemTooltip(tooltip, item, nil, true)
+		if item.isBeta then
+			local hasBetaLine = false
+			for _, line in ipairs(tooltip.lines or { }) do
+				if type(line.text) == "string" and (line.text:find("[Beta]", 1, true) or line.text:find("Beta Item", 1, true)) then
+					hasBetaLine = true
+					break
+				end
+			end
+			if not hasBetaLine then
+				tooltip:AddSeparator(10)
+				tooltip:AddLine(16, colorCodes.WARNING .. "[Beta] Not obtainable in PoE 2 1.0", "FONTIN SC")
+			end
+		end
 	end
 end
 

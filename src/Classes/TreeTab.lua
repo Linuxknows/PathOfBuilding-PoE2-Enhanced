@@ -113,7 +113,8 @@ function TreeTabClass:TreeTab(build)
 						end
 					end
 				end
-				tooltip:AddLine(16, "^7Game Version: "..treeVersions[spec.treeVersion].display)
+				local verInfo = treeVersions[spec.treeVersion]
+				tooltip:AddLine(16, "^7Game Version: "..(verInfo and verInfo.display or spec.treeVersion))
 			end
 		end
 	end
@@ -162,22 +163,31 @@ function TreeTabClass:TreeTab(build)
 
 	-- Tree Version Dropdown
 	self.treeVersions = { }
+	local maxVerLabelW = 0
 	for _, num in ipairs(treeVersionList) do
+		local verInfo = treeVersions[num]
+		local lbl = verInfo and verInfo.display or num
+		if verInfo and verInfo.isBeta and not lbl:find("Beta", 1, true) then
+			lbl = lbl .. " (Beta)"
+		end
+		local estW = m_max(DrawStringWidth(16, "VAR", lbl) or 0, #lbl * 7)
+		maxVerLabelW = m_max(maxVerLabelW, estW)
 		local value = {
-			label = treeVersions[num].display,
+			label = lbl,
 			value = num
 		}
 		t_insert(self.treeVersions, value)
 	end
+	local versionBoxW = m_max(108, maxVerLabelW + 26)
 	self.controls.versionText = new("LabelControl"):LabelControl({ "LEFT", self.controls.reset, "RIGHT" }, { 8, 0, 0, 16 }, "Version:")
-	self.controls.versionSelect = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.versionText, "RIGHT" }, { 8, 0, 60, 20 }, self.treeVersions, function(index, selected)
+	self.controls.versionSelect = new("DropDownControl"):DropDownControl({ "LEFT", self.controls.versionText, "RIGHT" }, { 8, 0, versionBoxW, 20 }, self.treeVersions, function(index, selected)
 		if selected.value ~= self.build.spec.treeVersion then
 			self:OpenVersionConvertPopup(selected.value, true)
 		end
 	end)
 	self.controls.versionSelect.maxDroppedWidth = 1000
 	self.controls.versionSelect.enableDroppedWidth = true
-	self.controls.versionSelect.enableChangeBoxWidth = true
+	self.controls.versionSelect:CheckDroppedWidth(true)
 	self.controls.versionSelect.selIndex = #self.treeVersions
 
 	-- Tree Search Textbox
@@ -331,10 +341,12 @@ function TreeTabClass:TreeTab(build)
 		return latestTreeVersion .. (self.specList[self.activeSpec].treeVersion:match("^" .. latestTreeVersion .. "(.*)") or "")
 	end
 	local function buildConvertButtonLabel()
-		return colorCodes.POSITIVE.."Convert to "..treeVersions[getLatestTreeVersion()].display
+		local verInfo = treeVersions[getLatestTreeVersion()]
+		return colorCodes.POSITIVE.."Convert to "..(verInfo and verInfo.display or getLatestTreeVersion())
 	end
 	local function buildConvertAllButtonLabel()
-		return colorCodes.POSITIVE.."Convert all trees to "..treeVersions[getLatestTreeVersion()].display
+		local verInfo = treeVersions[getLatestTreeVersion()]
+		return colorCodes.POSITIVE.."Convert all trees to "..(verInfo and verInfo.display or getLatestTreeVersion())
 	end
 	self.controls.specConvert = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.specConvertText, "RIGHT" }, { 8, 0, function() return DrawStringWidth(16, "VAR", buildConvertButtonLabel()) + 20 end, 20 }, buildConvertButtonLabel, function()
 		self:ConvertToVersion(getLatestTreeVersion(), false, true)
@@ -379,6 +391,16 @@ function TreeTabClass:Draw(viewPort, inputEvents)
 		end
 	end
 	self:ProcessControlsInput(inputEvents, viewPort)
+
+	-- Keep first line controls inside viewPort width when comparing at narrow widths
+	if self.isComparing and viewPort.width < 820 then
+		self.controls.specSelect.width = m_min(self.controls.specSelect.width, 130)
+		self.controls.compareSelect.width = m_min(self.controls.compareSelect.width, 130)
+	else
+		self.controls.specSelect.width = m_max(self.controls.specSelect.width, 190)
+		self.controls.compareSelect.width = m_max(self.controls.compareSelect.width, 190)
+	end
+	self.controls.powerReportList.width = m_min(700, m_max(300, viewPort.width - 12))
 
 	-- Determine positions if one line of controls doesn't fit in the screen width
 	local linesHeight = 24
@@ -483,7 +505,12 @@ end
 function TreeTabClass:GetSpecList()
 	local newSpecList = { }
 	for _, spec in ipairs(self.specList) do
-		t_insert(newSpecList, (spec.treeVersion ~= latestTreeVersion and ("["..treeVersions[spec.treeVersion].display.."] ") or "")..(spec.title or "Default"))
+		local verInfo = treeVersions[spec.treeVersion]
+		local verDisplay = verInfo and verInfo.display or spec.treeVersion
+		if verInfo and verInfo.isBeta and not verDisplay:find("Beta", 1, true) then
+			verDisplay = verDisplay .. " (Beta)"
+		end
+		t_insert(newSpecList, (spec.treeVersion ~= latestTreeVersion and ("["..verDisplay.."] ") or "")..(spec.title or "Default"))
 	end
 	return newSpecList
 end
@@ -635,8 +662,8 @@ function TreeTabClass:OpenSpecManagePopup()
 	importTree.enabled = false
 	exportTree.enabled = false
 
-	main:OpenPopup(370, 290, "Manage Passive Trees", {
-		new("PassiveSpecListControl"):PassiveSpecListControl(nil, { 0, 50, 350, 200 }, self),
+	main:OpenPopup(430, 290, "Manage Passive Trees", {
+		new("PassiveSpecListControl"):PassiveSpecListControl(nil, { 0, 50, 410, 200 }, self),
 		importTree,
 		exportTree,
 		new("ButtonControl"):ButtonControl({ "LEFT", exportTree, "RIGHT" }, { 8, 0, 90, 20 }, "Done", function()

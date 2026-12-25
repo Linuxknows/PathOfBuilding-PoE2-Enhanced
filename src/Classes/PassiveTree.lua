@@ -310,7 +310,6 @@ function PassiveTreeClass:PassiveTree(treeVersion)
 			local other = nodeMap[otherId]
 
 			if not other then
-				ConPrintf("missing node "..otherId)
 				goto endConnection
 			end
 
@@ -480,6 +479,10 @@ function PassiveTreeClass:ProcessStats(node, startIndex)
 	-- Parse node modifier lines
 	local i = startIndex
 	while node.sd[i] do
+		-- Fix occasional upstream export typo where a literal leading 'n' precedes a capitalized line (e.g. "nSkills used by...")
+		if node.sd[i]:match("^n%u") then
+			node.sd[i] = node.sd[i]:sub(2)
+		end
 		if node.sd[i]:match("\n") then
 			local line = node.sd[i]
 			local il = i

@@ -1121,7 +1121,7 @@ function ConfigTabClass:Draw(viewPort, inputEvents)
 		end
 	end
 
-	local maxCol = m_floor((viewPort.width - 10) / 370)
+	local maxCol = m_max(1, m_floor((viewPort.width - 10) / 370))
 	local maxColY = 0
 	local colY = { 0 }
 	for _, section in ipairs(self.sectionList) do

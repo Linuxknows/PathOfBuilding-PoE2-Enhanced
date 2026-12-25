@@ -144,15 +144,30 @@ data.powerStatList = {
 	{ stat="BleedDPS", label="Bleed DPS" },
 	{ stat="IgniteDPS", label="Ignite DPS" },
 	{ stat="PoisonDPS", label="Poison DPS" },
+	{ stat="PoisonMaxStackDPS", label="Max-Stack Poison DPS" },
+	{ stat="PoisonSingleDPS", label="Single Poison DPS" },
+	{ stat="ImpaleStoredDamage", label="Impale Stored Damage" },
+	{ stat="ImpaleExtractPerHit", label="Impales Extracted / Hit" },
 	{ stat="Life", label="Life" },
 	{ stat="LifeRegen", label="Life regen" },
 	{ stat="LifeLeechRateTotal", label="Life leech" },
 	{ stat="Armour", label="Armour" },
 	{ stat="Evasion", label="Evasion" },
+	{ stat="EvadeChance", label="Evade Chance" },
+	{ stat="DeflectionRating", label="Deflection Rating" },
+	{ stat="DeflectChance", label="Deflect Chance" },
 	{ stat="EnergyShield", label="Energy Shield" },
 	{ stat="EnergyShieldRecoveryCap", label="Recoverable ES" },
 	{ stat="EnergyShieldRegen", label="Energy Shield regen" },
+	{ stat="EnergyShieldRecharge", label="ES Recharge Rate" },
+	{ stat="EnergyShieldRechargeDelay", label="ES Recharge Delay", transform=function(value) return -value end },
 	{ stat="EnergyShieldLeechRateTotal", label="Energy Shield leech" },
+	{ stat="FireResist", label="Fire Resistance" },
+	{ stat="ColdResist", label="Cold Resistance" },
+	{ stat="LightningResist", label="Lightning Resistance" },
+	{ stat="ChaosResist", label="Chaos Resistance" },
+	{ stat="AilmentThreshold", label="Ailment Threshold" },
+	{ stat="StunThreshold", label="Stun Threshold", requiresEHP=true },
 	{ stat="Mana", label="Mana" },
 	{ stat="ManaRegen", label="Mana regen" },
 	{ stat="ManaLeechRateTotal", label="Mana leech" },
@@ -282,7 +297,7 @@ data.misc = { -- magic numbers
 	PoisonDurationBase = data.gameConstants["BasePoisonDuration"],
 	IgnitePercentBase = data.gameConstants["IgniteHitDamagePercentPerMinute"] / 60 / 100,
 	IgniteDurationBase = data.gameConstants["BaseIgniteDuration"],
-	ImpaleStoredDamageBase = 0.1,
+	ImpaleStoredDamageBase = data.gameConstants["ImpalePercentage"] or 0.3,
 	TrapTriggerRadiusBase = 10,
 	MineDetonationRadiusBase = 60,
 	MineAuraRadiusBase = 35,
@@ -995,6 +1010,7 @@ for skillId, grantedEffect in pairs(data.skills) do
 	grantedEffect.name = sanitiseText(grantedEffect.name)
 	grantedEffect.id = skillId
 	grantedEffect.modSource = "Skill:"..skillId
+	grantedEffect.isBeta = (grantedEffect.legacy == true)
 	grantedEffect.statSets = grantedEffect.statSets or {}
 	-- Add sources for skill mods, and check for global effects
 	for _, skillPart in pairs(tableConcat({grantedEffect}, grantedEffect.statSets)) do
@@ -1045,6 +1061,11 @@ data.gemVaalGemIdForBaseGemId = { }
 local function setupGem(gem, gemId)
 	gem.id = gemId
 	gem.grantedEffect = data.skills[gem.grantedEffectId]
+	if gem.legacy and gem.grantedEffect then
+		gem.grantedEffect.legacy = true
+		gem.grantedEffect.isBeta = true
+	end
+	gem.isBeta = (gem.legacy == true) or (gem.grantedEffect ~= nil and gem.grantedEffect.isBeta == true)
 	data.gemForSkill[gem.grantedEffect] = gemId
 	data.gemsByGameId[gem.gameId] = data.gemsByGameId[gem.gameId] or {}
 	data.gemsByGameId[gem.gameId][gem.variantId] = gem

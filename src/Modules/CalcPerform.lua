@@ -931,6 +931,11 @@ local function doActorMisc(env, actor)
 				local playerStackLimit = enemyDB:Override(nil, "WitheredStacksFromYou") or 10
 				enemyDB:NewMod("ChaosDamageTaken", "INC", chaosHitEffect, "Withered", ModFlag.Hit, { type = "Multiplier", var = "WitheredStack", limit = playerStackLimit })
 			end
+			local fireHitEffect = modDB:Max(nil, "WitherFireHitEffectStack")
+			if fireHitEffect then
+				local playerStackLimit = enemyDB:Override(nil, "WitheredStacksFromYou") or 10
+				enemyDB:NewMod("FireDamageTaken", "INC", fireHitEffect, "Withered", ModFlag.Hit, { type = "Multiplier", var = "WitheredStack", limit = playerStackLimit })
+			end
 		end
 		if modDB:Flag(nil, "Condition:CanInflictIncision") then
 			local effect = 10 * (1 + modDB:Sum("INC", nil, "IncisionEffect") / 100)
@@ -1759,6 +1764,37 @@ function calcs.perform(env, skipEHP)
 			end
 		end
 	end
+	if modDB:Flag(nil, "ConvertBodyArmourESToWard") then
+		local item = env.player.itemList["Body Armour"]
+		if item and item.armourData then
+			local es = item:GetArmourDataValue("EnergyShield", env.player.level)
+			if es and es > 0 then
+				local wardMult = ((modDB:Sum("BASE", nil, "BodyArmourESToWardPercent") or 0) / 100)
+				modDB:NewMod("Ward", "BASE", es * wardMult, "Body Armour Energy Shield to Ward Conversion")
+			end
+		end
+	end
+	do
+		local wardFromArmourEvaPct = modDB:Sum("BASE", nil, "WardFromBodyArmourArmourEvasionPercent")
+		local wardFromESPct = modDB:Sum("BASE", nil, "WardFromBodyArmourESPercent")
+		if wardFromArmourEvaPct > 0 or wardFromESPct > 0 then
+			local item = env.player.itemList["Body Armour"]
+			if item and item.armourData then
+				if wardFromArmourEvaPct > 0 then
+					local val = (item:GetArmourDataValue("Evasion", env.player.level) + item:GetArmourDataValue("Armour", env.player.level)) * wardFromArmourEvaPct / 100
+					if val > 0 then
+						modDB:NewMod("Ward", "BASE", val, "Body Armour Armour and Evasion to Runic Ward")
+					end
+				end
+				if wardFromESPct > 0 then
+					local es = item:GetArmourDataValue("EnergyShield", env.player.level)
+					if es and es > 0 then
+						modDB:NewMod("Ward", "BASE", es * wardFromESPct / 100, "Body Armour Energy Shield to Runic Ward")
+					end
+				end
+			end
+		end
+	end
 
 	if modDB:Flag(nil, "MagebloodEquipped") then
 		local legacyCountByName = {}
@@ -1799,6 +1835,44 @@ function calcs.perform(env, skipEHP)
 	local flaskTotalRateInc = modDB:Sum("INC", nil, "FlaskRecoveryRate")
 	local flaskDurInc = modDB:Sum("INC", nil, "FlaskDuration")
 
+	local flaskLifeRecMod = (1 + modDB:Sum("INC", nil, "FlaskLifeRecovery") / 100) * modDB:More(nil, "FlaskLifeRecovery")
+	local manaRegenToFlaskInc = modDB:Flag(nil, "ManaRegenAppliesToFlaskManaRecovery") and modDB:Sum("INC", nil, "ManaRegen") or 0
+	local flaskManaRecMod = (1 + (modDB:Sum("INC", nil, "FlaskManaRecovery") + manaRegenToFlaskInc) / 100) * modDB:More(nil, "FlaskManaRecovery")
+	output.FlaskEffect = effectInc
+	output.FlaskLifeRecoveryMod = flaskLifeRecMod
+	output.FlaskManaRecoveryMod = flaskManaRecMod
+	do
+		local bestLifeFlask, bestManaFlask = 0, 0
+		local function checkFlaskItem(item)
+			if item and item.type == "Flask" and item.base and item.base.flask and item.flaskData then
+				if item.base.flask.life and item.flaskData.lifeBase then
+					local total = item.flaskData.lifeBase * flaskLifeRecMod * (1 + flaskDurInc / 100)
+					if total > bestLifeFlask then
+						bestLifeFlask = total
+					end
+				end
+				if item.base.flask.mana and item.flaskData.manaBase then
+					local total = item.flaskData.manaBase * flaskManaRecMod * (1 + flaskDurInc / 100)
+					if total > bestManaFlask then
+						bestManaFlask = total
+					end
+				end
+			end
+		end
+		if env.build and env.build.itemsTab and env.build.itemsTab.slots then
+			for slotName, slot in pairs(env.build.itemsTab.slots) do
+				if slotName:match("^Flask") and slot.selItemId then
+					checkFlaskItem(env.build.itemsTab.items[slot.selItemId])
+				end
+			end
+		end
+		for item in pairs(env.flasks or {}) do
+			checkFlaskItem(item)
+		end
+		output.LifeFlaskRecoveryAmount = bestLifeFlask
+		output.ManaFlaskRecoveryAmount = bestManaFlask
+	end
+
 	-- flask breakdown
 	if breakdown then
 		local chargesGenerated = modDB:Sum("BASE", nil, "FlaskChargesGenerated")
@@ -1806,7 +1880,6 @@ function calcs.perform(env, skipEHP)
 		local lifeChargesGenerated = modDB:Sum("BASE", nil, "LifeFlaskChargesGenerated")
 		local manaChargesGenerated = modDB:Sum("BASE", nil, "ManaFlaskChargesGenerated")
 
-		output.FlaskEffect = effectInc
 		output.FlaskChargeGen = chargesGenerated
 		output.LifeFlaskChargeGen = chargesGenerated + lifeChargesGenerated
 		output.ManaFlaskChargeGen = chargesGenerated + manaChargesGenerated
@@ -1818,7 +1891,11 @@ function calcs.perform(env, skipEHP)
 		local out = {}
 		local lType = type:lower()
 
-		if not item.flaskData[lType.."EffectNotRemoved"] and not modDB:Flag(nil, type.."FlaskEffectNotRemoved") then
+		local persists = item.flaskData[lType.."EffectNotRemoved"]
+			or modDB:Flag(nil, type.."FlaskEffectNotRemoved")
+			or (type == "Life" and modDB:Flag(nil, "LifeFlaskPersistsAtFullLife"))
+			or (type == "Mana" and modDB:Flag(nil, "LowManaFlaskPersists") and modDB:Flag(nil, "Condition:LowMana"))
+		if not persists then
 			return out
 		end
 
@@ -1826,7 +1903,7 @@ function calcs.perform(env, skipEHP)
 		local base = item.flaskData[lType.."Base"]
 		local dur = item.flaskData.duration
 		local instPerc = item.flaskData.instantPerc
-		local flaskRecInc = modDB:Sum("INC", nil, "Flask"..type.."Recovery")
+		local flaskRecInc = modDB:Sum("INC", nil, "Flask"..type.."Recovery") + (type == "Mana" and manaRegenToFlaskInc or 0)
 		local flaskRecMore = modDB:More(nil, "Flask"..type.."Recovery")
 		local flaskRateInc = modDB:Sum("INC", nil, "Flask"..type.."RecoveryRate")
 		local flaskTotal = base * (1 - instPerc / 100) * (1 + flaskRecInc / 100) * flaskRecMore * (1 + flaskDurInc / 100)
@@ -1850,6 +1927,17 @@ function calcs.perform(env, skipEHP)
 
 		if (modDB:Flag(nil, type.."FlaskAppliesToLife")) then
 			t_insert(out, modLib.createMod("LifeRecovery", "BASE", flaskTotal / flaskDur, name))
+		elseif type == "Mana" and not modDB:Flag(nil, "CannotRecoverLifeOutsideLeech") then
+			local lifePct = modDB:Flag(nil, "ManaFlasksAlsoRecoverLife") and 100 or modDB:Sum("BASE", nil, "ManaFlaskRecoveryAppliesToLife")
+			if lifePct > 0 then
+				t_insert(out, modLib.createMod("LifeRecovery", "BASE", flaskTotal / flaskDur * lifePct / 100, name))
+			end
+		end
+		if type == "Life" then
+			local manaPct = (modDB:Flag(nil, "LifeFlaskAppliesToMana") or modDB:Flag(nil, "LifeFlasksAlsoRecoverMana")) and 100 or modDB:Sum("BASE", nil, "LifeFlaskRecoveryAppliesToMana", "FlaskLifeRecoveryAppliesToMana")
+			if manaPct > 0 then
+				t_insert(out, modLib.createMod("ManaRecovery", "BASE", flaskTotal / flaskDur * manaPct / 100, name))
+			end
 		end
 		local wardRecoveryPercent = type == "Life" and modDB:Sum("BASE", nil, "LifeFlaskRecoveryAppliesToWard") or 0
 		if wardRecoveryPercent > 0 then
@@ -2013,11 +2101,8 @@ function calcs.perform(env, skipEHP)
 	local charmLimit = m_min(modDB:Override(nil, "CharmLimit") or modDB:Sum("BASE", nil, "CharmLimit"), 6)
 
 	output.CharmLimit = charmLimit
-
-	-- charm breakdown
-	if breakdown then
-		output.CharmEffect = effectInc
-	end
+	output.CharmEffect = effectInc
+	output.CharmDurationMod = (1 + modDB:Sum("INC", nil, "CharmDuration") / 100) * modDB:More(nil, "CharmDuration")
 
 
 	local function calcCharmMods(item, baseName, buffModList, modList, charmBuffs, charmBuffsPerBase)
@@ -2848,11 +2933,18 @@ function calcs.perform(env, skipEHP)
 				end
 			end
 		end
-		if activeSkill.skillModList:Flag(nil, "Condition:CanWither") or (activeSkill.minion and env.minion and env.minion.modDB:Flag(nil, "Condition:CanWither")) then
+		local canWitherPlayer = activeSkill.skillModList:Flag(activeSkill.skillCfg, "Condition:CanWither")
+			or activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "WitherOnHitChance") > 0
+			or modDB:Sum("BASE", nil, "WitherOnHitChance") > 0
+		local canWitherMinion = activeSkill.minion and env.minion and (env.minion.modDB:Flag(nil, "Condition:CanWither") or env.minion.modDB:Sum("BASE", nil, "WitherOnHitChance") > 0)
+		if canWitherPlayer or canWitherMinion then
 			local effect = activeSkill.minion and 5 or m_floor(5 * (1 + modDB:Sum("INC", nil, "WitherEffect") / 100))
 			modDB:NewMod("WitherEffectStack", "MAX", effect)
 			if not activeSkill.minion and modDB:Flag(nil, "WitheredAddsChaosHitDamageTaken") then
 				modDB:NewMod("WitherChaosHitEffectStack", "MAX", effect)
+			end
+			if not activeSkill.minion and modDB:Flag(nil, "WitheredIncreasesFireHitDamageTaken") then
+				modDB:NewMod("WitherFireHitEffectStack", "MAX", effect)
 			end
 		end
 		if activeSkill.skillModList:Flag(nil, "ApplyCriticalWeakness") then
@@ -3451,11 +3543,22 @@ function calcs.perform(env, skipEHP)
 	end
 
 	-- Fix the configured impale stacks on the enemy
-	-- 		If the config is missing (blank), then use the maximum number of stacks
+	-- 		If the config is missing (blank), only default to max stacks if the build can actually inflict Impale
 	--		If the config is larger than the maximum number of stacks, replace it with the correct maximum
 	local maxImpaleStacks = modDB:Sum("BASE", nil, "ImpaleStacksMax") * (1 + modDB:Sum("BASE", nil, "ImpaleAdditionalDurationChance") / 100)
+	local canBuildImpale = modDB:Flag(nil, "AlwaysImpale") or modDB:Sum("BASE", nil, "ImpaleChance") > 0
+	if not canBuildImpale and env.player and env.player.activeSkillList then
+		for _, activeSkill in ipairs(env.player.activeSkillList) do
+			if activeSkill.skillModList and (activeSkill.skillModList:Flag(activeSkill.skillCfg, "AlwaysImpale") or activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "ImpaleChance") > 0) then
+				canBuildImpale = true
+				break
+			end
+		end
+	end
 	if not enemyDB:HasMod("BASE", nil, "Multiplier:ImpaleStacks") then
-		enemyDB:NewMod("Multiplier:ImpaleStacks", "BASE", maxImpaleStacks, "Config", { type = "Condition", var = "Combat" })
+		if canBuildImpale then
+			enemyDB:NewMod("Multiplier:ImpaleStacks", "BASE", maxImpaleStacks, "Config", { type = "Condition", var = "Combat" })
+		end
 	elseif enemyDB:Sum("BASE", nil, "Multiplier:ImpaleStacks") > maxImpaleStacks then
 		enemyDB:ReplaceMod("Multiplier:ImpaleStacks", "BASE", maxImpaleStacks, "Config", { type = "Condition", var = "Combat" })
 	end

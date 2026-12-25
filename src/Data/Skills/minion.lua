@@ -824,6 +824,7 @@ skills["DestructiveLinkSkeletonBombadierMinion"] = {
 	baseTypeName = "Explosive Demise",
 	icon = "Art/2DArt/SkillIcons/WitchArsonistSkeleton.dds",
 	color = 2,
+	legacy = true,
 	description = "Detonate an allied Minion whose current Life is below a threshold, dealing heavy Attack damage to nearby enemies.",
 	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.Cooldown] = true, [SkillType.Area] = true, [SkillType.Fire] = true, [SkillType.Detonator] = true, },
 	castTime = 1,

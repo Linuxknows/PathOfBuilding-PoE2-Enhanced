@@ -713,7 +713,7 @@ function calcs.offence(env, actor, activeSkill)
 	end
 
 	-- Calculate armour break
-	output.ArmourBreakPerHit = calcLib.val(skillModList, "ArmourBreakPerHit", skillCfg)
+	output.ArmourBreakPerHit = skillModList:Flag(skillCfg, "CannotArmourBreak") and 0 or calcLib.val(skillModList, "ArmourBreakPerHit", skillCfg)
 
 	local function getSkillNameFromFlag(skillModList, flag)
 		local sourceMod = skillModList:Tabulate("FLAG", nil, flag)
@@ -2613,6 +2613,12 @@ function calcs.offence(env, actor, activeSkill)
 	end
 	-- Eldritch Battery adds maximum Energy Shield to the Mana available for payable-cost damage.
 	output.ManaCostPayablePool = (output.ManaUnreserved or 0) + (modDB:Flag(nil, "EnergyShieldProtectsMana") and output.EnergyShield or 0)
+	local manaOnSkillUsePct = skillModList:Sum("BASE", skillCfg, "ManaOnSkillUsePercent")
+	if manaOnSkillUsePct > 0 and not skillModList:Flag(skillCfg, "CannotGainMana") then
+		output.ManaOnSkillUse = (output.Mana or 0) * manaOnSkillUsePct / 100
+	else
+		output.ManaOnSkillUse = 0
+	end
 
 	-- account for Sacrificial Zeal
 	-- Note: Sacrificial Zeal grants Added Spell Physical Damage equal to 25% of the Skill's Mana Cost, and causes you to take Physical Damage over Time, for 4 seconds
@@ -2844,8 +2850,9 @@ function calcs.offence(env, actor, activeSkill)
 			if output.MainHand[stat] and output.OffHand[stat] then
 				local mainChance = output.MainHand[weightStat] * output.MainHand.HitChance
 				local offChance = output.OffHand[weightStat] * output.OffHand.HitChance
-				local mainPortion = mainChance / (mainChance + offChance)
-				local offPortion = offChance / (mainChance + offChance)
+				local totalChance = mainChance + offChance
+				local mainPortion = totalChance > 0 and (mainChance / totalChance) or 0.5
+				local offPortion = totalChance > 0 and (offChance / totalChance) or 0.5
 				output[stat] = output.MainHand[stat] * mainPortion + output.OffHand[stat] * offPortion
 				if breakdown then
 					if not breakdown[stat] then
@@ -4143,17 +4150,18 @@ function calcs.offence(env, actor, activeSkill)
 					-- https://www.pathofexile.com/forum/view-thread/11707/filter-account-type/staff/page/10#p748465
 					output.CritChance = output.CritChance * output.AccuracyHitChance / 100
 				end
+				local critCannotReroll = skillModList:Flag(cfg, "CritChanceCannotBeRerolled")
 				local preLuckyCritChance = output.CritChance
-				if env.mode_effective and skillModList:Flag(cfg, "CritChanceLucky") then
+				if env.mode_effective and not critCannotReroll and skillModList:Flag(cfg, "CritChanceLucky") then
 					output.CritChance = (1 - (1 - output.CritChance / 100) ^ 2) * 100
 				end
 				output.PreBifurcateCritChance = output.CritChance
 				local preBifurcateCritChance = output.CritChance
-				if env.mode_effective and skillModList:Flag(cfg, "BifurcateCrit") then
+				if env.mode_effective and not critCannotReroll and skillModList:Flag(cfg, "BifurcateCrit") then
 					output.CritChance = (1 - (1 - output.CritChance / 100) ^ 2) * 100
 				end
 				local preInevitableCritChance = output.CritChance
-				if env.mode_effective and skillModList:Flag(cfg, "InevitableCriticalHits") and output.CritChance > 0 then
+				if env.mode_effective and not critCannotReroll and skillModList:Flag(cfg, "InevitableCriticalHits") and output.CritChance > 0 then
 					inevitableCrits = true
 					-- Lucky crits use their effective crit chance without an extra roll-down penalty.
 					-- Bifurcated crits roll twice per roll-down; only both rolls failing advances the penalty.
@@ -4213,12 +4221,15 @@ function calcs.offence(env, actor, activeSkill)
 						t_insert(breakdown.CritChance, s_format("x %.2f ^8(chance to hit)", output.AccuracyHitChance / 100))
 						t_insert(breakdown.CritChance, s_format("= %.2f%%", preLuckyCritChance))
 					end
-					if env.mode_effective and skillModList:Flag(cfg, "CritChanceLucky") then
+					if env.mode_effective and critCannotReroll and (skillModList:Flag(cfg, "CritChanceLucky") or skillModList:Flag(cfg, "BifurcateCrit") or skillModList:Flag(cfg, "InevitableCriticalHits")) then
+						t_insert(breakdown.CritChance, "^8Critical Hit Chance cannot be Rerolled (blocks Lucky / Inevitable Crit)")
+					end
+					if env.mode_effective and not critCannotReroll and skillModList:Flag(cfg, "CritChanceLucky") then
 						t_insert(breakdown.CritChance, "Crit Chance is Lucky:")
 						t_insert(breakdown.CritChance, s_format("1 - (1 - %.4f) x (1 - %.4f)", preLuckyCritChance / 100, preLuckyCritChance / 100))
 						t_insert(breakdown.CritChance, s_format("= %.2f%%", preBifurcateCritChance))
 					end
-					if env.mode_effective and skillModList:Flag(cfg, "BifurcateCrit") then
+					if env.mode_effective and not critCannotReroll and skillModList:Flag(cfg, "BifurcateCrit") then
 						t_insert(breakdown.CritChance, "Critical Strike Bifurcates:")
 						t_insert(breakdown.CritChance, s_format("1 - (1 - %.4f) x (1 - %.4f)", preBifurcateCritChance / 100, preBifurcateCritChance / 100))
 						t_insert(breakdown.CritChance, s_format("= %.2f%%", preInevitableCritChance))
@@ -4900,7 +4911,9 @@ function calcs.offence(env, actor, activeSkill)
 			output.EnergyShieldOnKill = 0
 			output.ManaOnKill = 0
 		else
-			output.LifeOnKill = not skillModList:Flag(cfg, "CannotGainLife") and not skillModList:Flag(cfg, "CannotRecoverLifeOutsideLeech") and (m_floor(skillModList:Sum("BASE", cfg, "LifeOnKill"))) or 0
+			local condLifeOnKillPct = skillModList:Sum("BASE", cfg, "LifeOnKillConditionPercent")
+			local condLifeOnKill = condLifeOnKillPct > 0 and ((globalOutput.Life or 0) * condLifeOnKillPct / 100) or 0
+			output.LifeOnKill = not skillModList:Flag(cfg, "CannotGainLife") and not skillModList:Flag(cfg, "CannotRecoverLifeOutsideLeech") and (m_floor(skillModList:Sum("BASE", cfg, "LifeOnKill") + condLifeOnKill)) or 0
 			output.EnergyShieldOnKill = not skillModList:Flag(cfg, "CannotGainEnergyShield") and (m_floor(skillModList:Sum("BASE", cfg, "EnergyShieldOnKill"))) or 0
 			output.ManaOnKill = not skillModList:Flag(cfg, "CannotGainMana") and (m_floor(skillModList:Sum("BASE", cfg, "ManaOnKill"))) or 0
 		end
@@ -5189,6 +5202,47 @@ function calcs.offence(env, actor, activeSkill)
 			end
 		end
 	end
+	if not skillModList:Flag(skillCfg, "CannotArmourBreak") then
+		local mhHit = globalOutput.MainHand and globalOutput.MainHand.AverageHit
+		local ohHit = globalOutput.OffHand and globalOutput.OffHand.AverageHit
+		local avgHit = globalOutput.AverageHit
+			or (mhHit and ohHit and ((mhHit + ohHit) / 2))
+			or mhHit
+			or ohHit
+			or 0
+		local breakAmount = 0
+		local breakPct = skillModList:Sum("BASE", skillCfg, "ArmourBreakPercentOfDamage")
+		if breakPct > 0 and avgHit > 0 then
+			breakAmount = breakAmount + avgHit * breakPct / 100
+		end
+		local function getAvgTypeHit(damageType)
+			if isAttack and skillFlags.bothWeaponAttack and globalOutput.MainHand and globalOutput.OffHand then
+				local mhCrit = (globalOutput.MainHand.CritChance or 0) / 100
+				local ohCrit = (globalOutput.OffHand.CritChance or 0) / 100
+				local mhTypeHit = (globalOutput.MainHand[damageType.."HitAverage"] or 0) * (1 - mhCrit) + (globalOutput.MainHand[damageType.."CritAverage"] or 0) * mhCrit
+				local ohTypeHit = (globalOutput.OffHand[damageType.."HitAverage"] or 0) * (1 - ohCrit) + (globalOutput.OffHand[damageType.."CritAverage"] or 0) * ohCrit
+				return (mhTypeHit + ohTypeHit) / 2
+			end
+			local passOut = (isAttack and (globalOutput.MainHand or globalOutput.OffHand)) or globalOutput
+			local crit = (passOut.CritChance or 0) / 100
+			return (passOut[damageType.."HitAverage"] or 0) * (1 - crit) + (passOut[damageType.."CritAverage"] or 0) * crit
+		end
+		for _, damageType in ipairs(dmgTypeList) do
+			local typedBreakPct = skillModList:Sum("BASE", skillCfg, "ArmourBreakPercentOf" .. damageType .. "Damage")
+			if typedBreakPct > 0 then
+				breakAmount = breakAmount + getAvgTypeHit(damageType) * typedBreakPct / 100
+			end
+		end
+		local eleBreakPct = skillModList:Sum("BASE", skillCfg, "ArmourBreakPercentOfElementalDamage")
+		if eleBreakPct > 0 then
+			local eleHit = getAvgTypeHit("Fire") + getAvgTypeHit("Cold") + getAvgTypeHit("Lightning")
+			breakAmount = breakAmount + eleHit * eleBreakPct / 100
+		end
+		if breakAmount > 0 then
+			globalOutput.ArmourBreakPerHit = (globalOutput.ArmourBreakPerHit or 0) + breakAmount * calcLib.mod(skillModList, skillCfg, "ArmourBreakPerHit")
+		end
+	end
+	globalOutput.ManaOnSkillUseRate = (globalOutput.ManaOnSkillUse or 0) * (globalOutput.HitSpeed or globalOutput.Speed or 0)
 	if env.mode == "CALCS" then
 		if skillData.showAverage then
 			output.DisplayDamage = formatNumSep(s_format("%.1f", output.AverageDamage)) .. " average damage"
@@ -5460,9 +5514,35 @@ function calcs.offence(env, actor, activeSkill)
 		---@class Breakdown
 		local breakdown = pass.breakdown
 
-		-- Legacy PoE1 ailments (to be removed later): Scorched, Brittle, Sapped, Impale
-		output.ImpaleChance = 0
-		output.ImpaleChanceOnCrit = 0
+		-- PoE 2 Impale chance (respects CannotImpale, AlwaysImpale, and CriticalStrike conditions)
+		if skillFlags.hit and not skillFlags.fakeHit and not skillModList:Flag(cfg, "CannotImpale") then
+			local impaleNonCritCfg = copyTable(cfg, true)
+			impaleNonCritCfg.skillCond = cfg.skillCond and copyTable(cfg.skillCond) or {}
+			impaleNonCritCfg.skillCond.CriticalStrike = false
+			local impaleCritCfg = copyTable(cfg, true)
+			impaleCritCfg.skillCond = cfg.skillCond and copyTable(cfg.skillCond) or {}
+			impaleCritCfg.skillCond.CriticalStrike = true
+			output.ImpaleChance = skillModList:Flag(impaleNonCritCfg, "AlwaysImpale") and 100 or m_min(100, skillModList:Sum("BASE", impaleNonCritCfg, "ImpaleChance"))
+			output.ImpaleChanceOnCrit = skillModList:Flag(impaleCritCfg, "AlwaysImpale") and 100 or m_min(100, skillModList:Sum("BASE", impaleCritCfg, "ImpaleChance"))
+		else
+			output.ImpaleChance = 0
+			output.ImpaleChanceOnCrit = 0
+		end
+		if skillFlags.hit and not skillFlags.fakeHit then
+			local maimNonCritCfg = copyTable(cfg, true)
+			maimNonCritCfg.skillCond = cfg.skillCond and copyTable(cfg.skillCond) or {}
+			maimNonCritCfg.skillCond.CriticalStrike = false
+			local maimCritCfg = copyTable(cfg, true)
+			maimCritCfg.skillCond = cfg.skillCond and copyTable(cfg.skillCond) or {}
+			maimCritCfg.skillCond.CriticalStrike = true
+			local critChance = (output.CritChance or 0) / 100
+			local maimNonCrit = m_min(100, skillModList:Sum("BASE", maimNonCritCfg, "MaimChance"))
+			local maimCrit = m_min(100, skillModList:Sum("BASE", maimCritCfg, "MaimChance"))
+			output.MaimChance = maimNonCrit * (1 - critChance) + maimCrit * critChance
+		else
+			output.MaimChance = 0
+		end
+		-- Legacy PoE1 ailments (to be removed later): Scorched, Brittle, Sapped
 		output.ScorchChance = 0
 		output.BrittleChance = 0
 		output.SappedChance = 0
@@ -5484,16 +5564,16 @@ function calcs.offence(env, actor, activeSkill)
 			if not canDeal[damageType] or not allowsAilment(ailmentType) then
 				return false
 			end
+			if skillModList:Flag(cfg, damageType.."Cannot"..ailmentType) or skillModList:Flag(cfg, "Cannot"..ailmentType) then
+				return false
+			end
 			-- check against input valid types
 			if ((defaultDamageTypes and defaultDamageTypes[damageType])
 				or (ailmentData[ailmentType] and damageType == ailmentData[ailmentType].associatedType)) then
-				if skillModList:Flag(cfg, damageType.."Cannot"..ailmentType) or skillModList:Flag(cfg, "Cannot"..ailmentType) then
-					return false
-				end
 				return true
 			end
 			-- Process overrides eg. LightningCanFreeze
-			if skillModList:Flag(cfg, damageType.."Can"..ailmentType) or skillModList:Flag(cfg, "Can"..ailmentType) then
+			if skillModList:Flag(cfg, damageType.."Can"..ailmentType) or skillModList:Flag(cfg, "Can"..ailmentType) or skillModList:Flag(cfg, "AllDamageCan"..ailmentType) then
 				return true
 			end
 			return false
@@ -5567,9 +5647,9 @@ function calcs.offence(env, actor, activeSkill)
 					hitMin = hitMin + ailmentHitMin * more * effMulti
 					hitMax = hitMax + ailmentHitMax * more * effMulti
 					hitAvg = hitAvg + ailmentAverage * more
-					output[ailment .. damageType .. "Min"] = ailmentHitMin * more
-					output[ailment .. damageType .. "Max"] = ailmentHitMax * more
-					output[ailment .. damageType .. "Max"] = ailmentAverage * more
+					output[ailment .. damageType .. "Min"] = ailmentHitMin * more * effMulti
+					output[ailment .. damageType .. "Max"] = ailmentHitMax * more * effMulti
+					output[ailment .. damageType .. "Avg"] = ailmentAverage * more
 					if canCrit then
 						override = skillModList:Override(cfg, ailment .. damageType .. "CritDamage")
 						critMin = critMin + (override or output[damageType.."StoredCritMin"] or 0) * more * effMulti
@@ -5847,6 +5927,25 @@ function calcs.offence(env, actor, activeSkill)
 			-- Over-stacking stacks increases the chance a critical is present
 			local ailmentCritChance = 100 * (1 - m_pow(1 - output.CritChance / 100, m_max(globalOutput[ailment .. "StackPotential"], 1)))
 			globalOutput[ailment .. "MagnitudeEffect"] = calcLib.mod(skillModList, dotCfg, "AilmentMagnitude")
+			if ailment == "Bleed" and not skillModList:Flag(cfg, "Condition:CannotAggravate") and not skillModList:Flag(cfg, "Condition:NoExtraBleedDamageToMovingEnemy") then
+				local critCfg = copyTable(cfg, true)
+				critCfg.skillCond = cfg.skillCond and copyTable(cfg.skillCond) or {}
+				critCfg.skillCond.CriticalStrike = true
+				local aggPresence = modDB:Flag(nil, "AggravateBleedInPresence") and 100 or 0
+				local aggFreeze = (modDB:Flag(nil, "AggravateBleedOnFreeze") and enemyDB:Flag(nil, "Condition:Frozen")) and 100 or 0
+				local aggOnHit = m_min(100, skillModList:Sum("BASE", cfg, "AggravateBleedChance") + aggPresence + aggFreeze)
+				local aggOnCrit = m_min(100, skillModList:Sum("BASE", critCfg, "AggravateBleedChance") + ((modDB:Flag(nil, "AggravateBleedOnAttackCrit") and isAttack) and 100 or 0) + aggPresence + aggFreeze)
+				local aggChance = aggOnHit * (1 - output.CritChance / 100) + aggOnCrit * (output.CritChance / 100)
+				globalOutput.BleedAggravateChance = (enemyDB:Flag(nil, "Condition:BleedAggravated") and 100) or aggChance
+				if aggChance > 0 and not enemyDB:Flag(nil, "Condition:Moving") and not enemyDB:Flag(nil, "Condition:BleedAggravated") then
+					globalOutput[ailment .. "MagnitudeEffect"] = globalOutput[ailment .. "MagnitudeEffect"] * (1 + aggChance / 100)
+				end
+			elseif ailment == "Ignite" and skillModList:Flag(cfg, "AggravateBleedAlsoAggravatesIgnite") then
+				local igniteAggChance = globalOutput.BleedAggravateChance or (enemyDB:Flag(nil, "Condition:BleedAggravated") and 100 or 0)
+				if igniteAggChance > 0 then
+					globalOutput[ailment .. "MagnitudeEffect"] = globalOutput[ailment .. "MagnitudeEffect"] * (1 + igniteAggChance / 100)
+				end
+			end
 			local ailmentPercentBase = data.misc[ailment .. "PercentBase"] * globalOutput[ailment .. "MagnitudeEffect"]
 			-- A single application, unlike baseVal which favours the strongest of overlapping ailments
 			local applicationVal = calcAilmentDamage(ailment, output.CritChance, (hitMin + hitMax) / 2, (critMin + critMax) / 2, true) * ailmentPercentBase
@@ -5896,6 +5995,11 @@ function calcs.offence(env, actor, activeSkill)
 				local effectMod = calcLib.mod(skillModList, dotCfg, "AilmentEffect")
 				globalOutput[ailment .. "UnmitigatedDamage"] = applicationVal * effectMod * rateMod * globalOutput[ailment .. "Duration"]
 				local activeAilments = m_min(ailmentStacks, maxStacks)
+				local singleAilmentDPS = m_min(baseVal * effectMod * rateMod * effMult, data.misc.DotDpsCap)
+				output[ailment .. "SingleDPS"] = singleAilmentDPS
+				if maxStacks < math.huge then
+					output[ailment .. "MaxStackDPS"] = m_min(singleAilmentDPS * maxStacks, data.misc.DotDpsCap)
+				end
 				local unmitigatedDPS = baseVal * effectMod * rateMod * activeAilments
 				if ailment == "Poison" then
 					output.PoisonDPSUnmitigated = unmitigatedDPS
@@ -6038,7 +6142,8 @@ function calcs.offence(env, actor, activeSkill)
 				skillFlags["inflict"..flatAilment] = false
 			else
 				for _, val in ipairs({"OnHit", "OnCrit"}) do
-					local critCfg = copyTable(cfg,true)
+					local critCfg = copyTable(cfg, true)
+					critCfg.skillCond = cfg.skillCond and copyTable(cfg.skillCond) or {}
 					critCfg.skillCond.CriticalStrike = val == "OnCrit" -- force crit config to be true for "OnCrit" chance calculation
 					local base = skillModList:Sum("BASE", critCfg, flatAilment.."Chance", "AilmentChance") + enemyDB:Sum("BASE", nil, "Self"..flatAilment.."Chance")
 					local inc = skillModList:Sum("INC", critCfg, flatAilment.."Chance", "AilmentChance")
@@ -6398,56 +6503,101 @@ function calcs.offence(env, actor, activeSkill)
 			end
 		end
 
-		-- Calculate impale chance and modifiers
-		if canDeal.Physical and (output.ImpaleChance + output.ImpaleChanceOnCrit) > 0 then
-			skillFlags.impale = true
+		-- Calculate PoE 2 Impale magnitude, stacks, extraction, and DPS modifiers
+		do
 			local critChance = output.CritChance / 100
-			local impaleChance =  (m_min(output.ImpaleChance/100, 1) * (1 - critChance) + m_min(output.ImpaleChanceOnCrit/100, 1) * critChance)
+			local impaleChance = m_min(output.ImpaleChance / 100, 1) * (1 - critChance) + m_min(output.ImpaleChanceOnCrit / 100, 1) * critChance
+			output.EffectiveImpaleChance = impaleChance * 100
 			local maxStacks = skillModList:Sum("BASE", cfg, "ImpaleStacksMax") * (1 + skillModList:Sum("BASE", cfg, "ImpaleAdditionalDurationChance") / 100)
 			local configStacks = enemyDB:Sum("BASE", cfg, "Multiplier:ImpaleStacks")
 			local impaleStacks = m_min(maxStacks, configStacks)
 
 			local baseStoredDamage = data.misc.ImpaleStoredDamageBase
-			local storedExpectedDamageIncOnBleed = skillModList:Sum("INC", cfg, "ImpaleEffectOnBleed")*skillModList:Sum("BASE", cfg, "BleedChance")/100
-			local storedExpectedDamageInc = (skillModList:Sum("INC", cfg, "ImpaleEffect") + storedExpectedDamageIncOnBleed)/100
-			local storedExpectedDamageMore = round(skillModList:More(cfg, "ImpaleEffect"), 2)
+			local storedExpectedDamageIncOnBleed = skillModList:Sum("INC", cfg, "ImpaleEffectOnBleed") * skillModList:Sum("BASE", cfg, "BleedChance") / 100
+			local storedExpectedDamageInc = (skillModList:Sum("INC", cfg, "ImpaleEffect") + storedExpectedDamageIncOnBleed) / 100
+			local storedExpectedDamageMore = skillModList:More(cfg, "ImpaleEffect")
 			local storedExpectedDamageModifier = (1 + storedExpectedDamageInc) * storedExpectedDamageMore
 			local impaleStoredDamage = baseStoredDamage * storedExpectedDamageModifier
-			local impaleHitDamageMod = impaleStoredDamage * impaleStacks  -- Source: https://www.reddit.com/r/pathofexile/comments/chgqqt/impale_and_armor_interaction/
-
-			local enemyArmour = m_max(calcLib.val(enemyDB, "Armour"), 0)
-			local impaleArmourReduction = calcs.armourReductionF(enemyArmour, impaleHitDamageMod * output.PhysicalStoredCombinedAvg)
-			local impaleResist = m_min(m_max(0, enemyDB:Sum("BASE", nil, "PhysicalDamageReduction") + skillModList:Sum("BASE", cfg, "EnemyImpalePhysicalDamageReduction") + impaleArmourReduction), data.misc.EnemyPhysicalDamageReductionCap)
-			if skillModList:Flag(cfg, "IgnoreEnemyImpalePhysicalDamageReduction") then
-				impaleResist = 0
-			end
-			local impaleTakenCfg = { flags = ModFlag.Hit }
-			local impaleTaken = (1 + enemyDB:Sum("INC", impaleTakenCfg, "DamageTaken", "PhysicalDamageTaken", "ReflectedDamageTaken") / 100)
-								* enemyDB:More(impaleTakenCfg, "DamageTaken", "PhysicalDamageTaken", "ReflectedDamageTaken")
-			local impaleDMGModifier = impaleHitDamageMod * (1 - impaleResist / 100) * impaleChance * impaleTaken
 
 			globalOutput.ImpaleStacksMax = maxStacks
 			globalOutput.ImpaleStacks = impaleStacks
-			--ImpaleStoredDamage should be named ImpaleEffect or similar
-			--Using the variable name ImpaleEffect breaks the calculations sidebar (?!)
+			-- ImpaleStoredDamage represents the % of pre-mitigation hit damage stored per Impale stack (30% base in PoE 2)
 			output.ImpaleStoredDamage = impaleStoredDamage * 100
-			output.ImpaleModifier = 1 + impaleDMGModifier
+			output.ImpaleDamagePerStack = 0
+			output.ImpaleStacksPerHit = 0
 
-			if breakdown then
-				breakdown.ImpaleStoredDamage = {}
-				t_insert(breakdown.ImpaleStoredDamage, "10% ^8(base value)")
-				t_insert(breakdown.ImpaleStoredDamage, s_format("x %.2f ^8(increased effectiveness)", storedExpectedDamageModifier))
-				t_insert(breakdown.ImpaleStoredDamage, s_format("= %.1f%%", output.ImpaleStoredDamage))
+			-- Extraction: in PoE 2, Attacks (or Spells with SpellsCanExtractImpale) extract Impales unless CannotExtractImpale or the hit itself inflicts Impale
+			local canExtractImpale = skillFlags.hit and not skillFlags.fakeHit
+				and (skillFlags.attack or skillModList:Flag(cfg, "SpellsCanExtractImpale"))
+				and not skillModList:Flag(cfg, "CannotExtractImpale")
+				and impaleChance < 1
+			if canExtractImpale then
+				local extraExtract = skillModList:Sum("BASE", cfg, "ImpaleExtractCount") + skillModList:Sum("BASE", cfg, "ImpaleSurpassingExtractChance") / 100
+				local extractHitFactor = (1 - impaleChance) * (skillModList:Flag(cfg, "CriticalHitsCannotExtractImpale") and (1 - critChance) or 1)
+				output.ImpaleExtractPerHit = (1 + extraExtract) * extractHitFactor
+			else
+				output.ImpaleExtractPerHit = 0
+			end
 
-				breakdown.ImpaleModifier = {}
-				t_insert(breakdown.ImpaleModifier, s_format("%d ^8(number of stacks, can be overridden in the Configuration tab)", impaleStacks))
-				t_insert(breakdown.ImpaleModifier, s_format("x %.3f ^8(stored damage)", impaleStoredDamage))
-				t_insert(breakdown.ImpaleModifier, s_format("x %.2f ^8(impale chance)", impaleChance))
-				t_insert(breakdown.ImpaleModifier, s_format("x %.2f ^8(impale enemy physical damage reduction)", (1 - impaleResist / 100)))
-				if impaleTaken ~= 1 then
-					t_insert(breakdown.ImpaleModifier, s_format("x %.2f ^8(impale enemy damage taken)", impaleTaken))
+			local coldCanImpale = skillModList:Flag(cfg, "ColdCanImpale")
+			local storedSourceHitAvg = (canDeal.Physical and (output.PhysicalStoredCombinedAvg or 0) or 0)
+				+ (coldCanImpale and canDeal.Cold and (output.ColdStoredCombinedAvg or 0) or 0)
+			output.impaleStoredHitAvg = storedSourceHitAvg
+
+			if storedSourceHitAvg > 0 and (output.ImpaleChance + output.ImpaleChanceOnCrit) > 0 then
+				skillFlags.impale = true
+				local baseStacksPerHit = m_max(1, skillModList:Max(cfg, "ImpaleStacksPerHitBase") or 1)
+				local extraStacksPerHit = skillModList:Sum("BASE", cfg, "ImpaleStacksPerHitExtra")
+				if skillModList:Flag(cfg, "ProjectileCountAppliesToImpaleStacks") then
+					extraStacksPerHit = extraStacksPerHit + m_max(0, (globalOutput.ProjectileCount or 1) - 1)
 				end
-				t_insert(breakdown.ImpaleModifier, s_format("= %.3f ^8(impale damage multiplier)", impaleDMGModifier))
+				local stacksPerHit = baseStacksPerHit + extraStacksPerHit
+				output.ImpaleStacksPerHit = stacksPerHit
+
+				local aoeBonusPct = 0
+				if skillModList:Flag(cfg, "SpectralImpale") then
+					aoeBonusPct = aoeBonusPct + (data.gameConstants["SpectralImpaleAoEDamagePercentage"] or 0.6)
+				elseif skillModList:Flag(cfg, "ElectrifiedImpale") then
+					aoeBonusPct = aoeBonusPct + (data.gameConstants["ElectrifiedImpaleAoEDamagePercentage"] or 0.4)
+				end
+				if enemyDB:Flag(nil, "Condition:Poisoned") then
+					aoeBonusPct = aoeBonusPct + (data.gameConstants["PoisonImpaleAoEDamagePercentage"] or 0.2)
+				end
+
+				local impaleHitDamageMod = impaleStoredDamage * stacksPerHit * (1 + aoeBonusPct)
+				local enemyArmour = m_max(calcLib.val(enemyDB, "Armour"), 0)
+				local impaleArmourReduction = calcs.armourReductionF(enemyArmour, impaleStoredDamage * storedSourceHitAvg)
+				local impaleResist = m_min(m_max(0, enemyDB:Sum("BASE", nil, "PhysicalDamageReduction") + skillModList:Sum("BASE", cfg, "EnemyImpalePhysicalDamageReduction") + impaleArmourReduction), data.misc.EnemyPhysicalDamageReductionCap)
+				if skillModList:Flag(cfg, "IgnoreEnemyImpalePhysicalDamageReduction") then
+					impaleResist = 0
+				end
+				local impaleTakenCfg = { flags = ModFlag.Hit }
+				local impaleTaken = (1 + enemyDB:Sum("INC", impaleTakenCfg, "DamageTaken", "PhysicalDamageTaken", "ReflectedDamageTaken") / 100)
+									* enemyDB:More(impaleTakenCfg, "DamageTaken", "PhysicalDamageTaken", "ReflectedDamageTaken")
+				local impaleDMGModifier = impaleHitDamageMod * (1 - impaleResist / 100) * impaleChance * impaleTaken
+
+				output.ImpaleDamagePerStack = storedSourceHitAvg * impaleStoredDamage * (1 - impaleResist / 100) * impaleTaken
+				output.ImpaleModifier = 1 + impaleDMGModifier
+
+				if breakdown then
+					breakdown.ImpaleStoredDamage = {}
+					t_insert(breakdown.ImpaleStoredDamage, s_format("%.0f%% ^8(base PoE 2 stored magnitude)", baseStoredDamage * 100))
+					t_insert(breakdown.ImpaleStoredDamage, s_format("x %.2f ^8(impale magnitude modifier)", storedExpectedDamageModifier))
+					t_insert(breakdown.ImpaleStoredDamage, s_format("= %.1f%%", output.ImpaleStoredDamage))
+
+					breakdown.ImpaleModifier = {}
+					t_insert(breakdown.ImpaleModifier, s_format("%.1f ^8(impales inflicted per hit)", stacksPerHit))
+					t_insert(breakdown.ImpaleModifier, s_format("x %.3f ^8(stored damage fraction per impale)", impaleStoredDamage))
+					if aoeBonusPct > 0 then
+						t_insert(breakdown.ImpaleModifier, s_format("x %.2f ^8(extraction AoE bonus)", 1 + aoeBonusPct))
+					end
+					t_insert(breakdown.ImpaleModifier, s_format("x %.2f ^8(impale chance)", impaleChance))
+					t_insert(breakdown.ImpaleModifier, s_format("x %.2f ^8(enemy physical damage mitigation)", (1 - impaleResist / 100)))
+					if impaleTaken ~= 1 then
+						t_insert(breakdown.ImpaleModifier, s_format("x %.2f ^8(enemy damage taken)", impaleTaken))
+					end
+					t_insert(breakdown.ImpaleModifier, s_format("= %.3f ^8(impale damage multiplier)", impaleDMGModifier))
+				end
 			end
 		end
 	end
@@ -6458,6 +6608,8 @@ function calcs.offence(env, actor, activeSkill)
 		for _, ailment in ipairs({"Bleed", "Poison", "Ignite"}) do
 			combineStat(ailment.."Chance", "AVERAGE")
 			combineStat(ailment.."DPS", "CHANCE_AILMENT", ailment.."Stacks")
+			combineStat(ailment.."SingleDPS", "AVERAGE")
+			combineStat(ailment.."MaxStackDPS", "AVERAGE")
 			if skillFlags[ailment:lower() .. "CanStack"] then
 				combineStat(ailment.."Damage", "CHANCE", ailment.."Chance")
 				combineStat("Total"..ailment.."DPS", "DPS")
@@ -6473,8 +6625,15 @@ function calcs.offence(env, actor, activeSkill)
 		combineStat("FreezeChance", "AVERAGE")
 		combineStat("FreezeDurationMod", "AVERAGE")
 		combineStat("ImpaleChance", "AVERAGE")
+		combineStat("ImpaleChanceOnCrit", "AVERAGE")
+		combineStat("EffectiveImpaleChance", "AVERAGE")
 		combineStat("ImpaleStoredDamage", "AVERAGE")
-		combineStat("ImpaleModifier", "CHANCE", "ImpaleChance")
+		combineStat("ImpaleDamagePerStack", "AVERAGE")
+		combineStat("ImpaleStacksPerHit", "AVERAGE")
+		combineStat("ImpaleExtractPerHit", "AVERAGE")
+		combineStat("impaleStoredHitAvg", "DPS")
+		combineStat("ImpaleModifier", "CHANCE", "EffectiveImpaleChance")
+		combineStat("MaimChance", "AVERAGE")
 	end
 
 	-- Decay debuff (1.0): totals are calculated for the whole build in calcs.perform
@@ -6893,7 +7052,7 @@ function calcs.offence(env, actor, activeSkill)
 			offHandImpaleDPS = output.OffHand.impaleStoredHitAvg * ((output.OffHand.ImpaleModifier or 1) - 1) * output.OffHand.HitChance / 100 * output.DpsMultiplier
 			output.ImpaleDPS = mainHandImpaleDPS + offHandImpaleDPS
 		else
-			output.ImpaleDPS = output.PhysicalStoredCombinedAvg * ((output.ImpaleModifier or 1) - 1) * output.HitChance / 100 * output.DpsMultiplier
+			output.ImpaleDPS = (output.impaleStoredHitAvg or output.PhysicalStoredCombinedAvg or 0) * ((output.ImpaleModifier or 1) - 1) * output.HitChance / 100 * output.DpsMultiplier
 		end
 		if skillData.showAverage then
 			output.WithImpaleDPS = output.AverageDamage + output.ImpaleDPS
@@ -6923,7 +7082,7 @@ function calcs.offence(env, actor, activeSkill)
 				t_insert(breakdown.ImpaleDPS, s_format("Combined total:"))
 				t_insert(breakdown.ImpaleDPS, s_format("%.2f + %.2f", mainHandImpaleDPS, offHandImpaleDPS))
 			else
-				t_insert(breakdown.ImpaleDPS, s_format("%.2f ^8(average physical hit before mitigation)", output.PhysicalStoredCombinedAvg))
+				t_insert(breakdown.ImpaleDPS, s_format("%.2f ^8(average physical hit before mitigation)", output.impaleStoredHitAvg or output.PhysicalStoredCombinedAvg or 0))
 				t_insert(breakdown.ImpaleDPS, s_format("x %.2f ^8(chance to hit)", output.HitChance / 100))
 				t_insert(breakdown.ImpaleDPS, s_format("x %.2f ^8(impale damage multiplier)", ((output.ImpaleModifier or 1) - 1)))
 			end

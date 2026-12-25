@@ -239,11 +239,15 @@ local modNameList = {
 	["cost efficiency"] = "CostEfficiency",
 	["cost efficiency of skills"] = "CostEfficiency",
 	["cost efficiency of attacks"] = { "CostEfficiency", tag = { type = "SkillType", skillType = SkillType.Attack } },
+	["cost efficiency of spells"] = { "CostEfficiency", tag = { type = "SkillType", skillType = SkillType.Spell } },
 	["mana cost efficiency"] = "ManaCostEfficiency",
 	["mana cost efficiency of skills"] = "ManaCostEfficiency",
 	["mana cost efficiency of attacks"] = { "ManaCostEfficiency", tag = { type = "SkillType", skillType = SkillType.Attack } },
+	["mana cost efficiency of spells"] = { "ManaCostEfficiency", tag = { type = "SkillType", skillType = SkillType.Spell } },
 	["life cost efficiency"] = "LifeCostEfficiency",
 	["life cost efficiency of skills"] = "LifeCostEfficiency",
+	["life cost efficiency of attacks"] = { "LifeCostEfficiency", tag = { type = "SkillType", skillType = SkillType.Attack } },
+	["life cost efficiency of spells"] = { "LifeCostEfficiency", tag = { type = "SkillType", skillType = SkillType.Spell } },
 	["spirit cost efficiency"] = "SpiritCostEfficiency",
 	["spirit cost efficiency of skills"] = "SpiritCostEfficiency",
 	["runic ward cost efficiency"] = "WardCostEfficiency",
@@ -406,6 +410,7 @@ local modNameList = {
 	["to dodge attack or spell hits"] = { "AttackDodgeChance", "SpellDodgeChance" },
 	["deflection rating"] = { "DeflectionRating" },
 	["amount of damage prevented by deflection"] = { "DeflectEffect" },
+	["deflection effect"] = { "DeflectEffect" },
 	["to suppress spell damage"] = { "SpellSuppressionChance" },
 	["amount of suppressed spell damage prevented"] = { "SpellSuppressionEffect" },
 	["to amount of suppressed spell damage prevented"] = { "SpellSuppressionEffect" },
@@ -485,11 +490,22 @@ local modNameList = {
 	["chaos damage taken recouped as life"] = "ChaosLifeRecoup",
 	["elemental damage taken recouped as life"] = { "LightningLifeRecoup", "ColdLifeRecoup", "FireLifeRecoup" },
 	["damage taken recouped as energy shield"] = "EnergyShieldRecoup",
+	["physical damage taken recouped as energy shield"] = "PhysicalEnergyShieldRecoup",
+	["lightning damage taken recouped as energy shield"] = "LightningEnergyShieldRecoup",
+	["cold damage taken recouped as energy shield"] = "ColdEnergyShieldRecoup",
+	["fire damage taken recouped as energy shield"] = "FireEnergyShieldRecoup",
+	["chaos damage taken recouped as energy shield"] = "ChaosEnergyShieldRecoup",
 	["elemental damage taken recouped as energy shield"] = { "LightningEnergyShieldRecoup", "ColdEnergyShieldRecoup", "FireEnergyShieldRecoup" },
 	["damage taken recouped as mana"] = "ManaRecoup",
+	["physical damage taken recouped as mana"] = "PhysicalManaRecoup",
+	["lightning damage taken recouped as mana"] = "LightningManaRecoup",
+	["cold damage taken recouped as mana"] = "ColdManaRecoup",
+	["fire damage taken recouped as mana"] = "FireManaRecoup",
+	["chaos damage taken recouped as mana"] = "ChaosManaRecoup",
+	["elemental damage taken recouped as mana"] = { "LightningManaRecoup", "ColdManaRecoup", "FireManaRecoup" },
 	["damage taken recouped as life, mana and energy shield"] = { "LifeRecoup", "EnergyShieldRecoup", "ManaRecoup" },
 	["ailment threshold"] = "AilmentThreshold",
-	["elemental ailment threshold"] = "AilmentThreshold",
+	["elemental ailment threshold"] = "ElementalAilmentThreshold",
 	-- Stun/knockback modifiers
 	["stun recovery"] = "StunRecovery",
 	["stun and block recovery"] = "StunRecovery",
@@ -619,6 +635,7 @@ local modNameList = {
 	["to impale enemies on hit"] = "ImpaleChance",
 	["to impale on spell hit"] = { "ImpaleChance", flags = ModFlag.Spell },
 	["impale effect"] = "ImpaleEffect",
+	["impale magnitude"] = "ImpaleEffect",
 	["effect of impales you inflict"] = "ImpaleEffect",
 	["effects of impale inflicted"] = "ImpaleEffect", -- typo / old wording change
 	["effect of impales inflicted"] = "ImpaleEffect",
@@ -1204,6 +1221,7 @@ local modFlagList = {
 	["with plant skills"] = { tag = { type = "SkillType", skillType = SkillType.Plant } },
 	["with shield skills"] = { tag = { type = "SkillType", skillType = SkillType.ShieldSkill } },
 	["with storm skills"] = { tag = { type = "SkillType", skillType = SkillType.Storm } },
+	["with bone skills"] = { tag = { type = "SkillType", skillType = SkillType.Bone } },
 	["minion"] = { addToMinion = true },
 	["zombie"] = { addToMinion = true, addToMinionTag = { type = "SkillName", skillName = "Raise Zombie", includeTransfigured = true } },
 	["raised zombie"] = { addToMinion = true, addToMinionTag = { type = "SkillName", skillName = "Raise Zombie", includeTransfigured = true } },
@@ -1622,6 +1640,11 @@ local modTagList = {
 	["to affected targets"] = { },
 	["for each impale on enemy"] = { tag = { type = "Multiplier", var = "ImpaleStacks", actor = "enemy" } },
 	["per impale on enemy"] = { tag = { type = "Multiplier", var = "ImpaleStacks", actor = "enemy" } },
+	["per impale on target"] = { tag = { type = "Multiplier", var = "ImpaleStacks", actor = "enemy" } },
+	["per impale on them"] = { tag = { type = "Multiplier", var = "ImpaleStacks", actor = "enemy" } },
+	["per impale on them,? up to (%d+)%%"] = function(num) return { tag = { type = "Multiplier", var = "ImpaleStacks", actor = "enemy", limit = tonumber(num), limitTotal = true } } end,
+	["per impale you have extracted in the past 8 seconds,? up to (%d+)%%"] = function(num) return { tag = { type = "Multiplier", var = "ImpalesExtractedPast8s", limit = tonumber(num), limitTotal = true } } end,
+	["per necrotic poison on target,? up to a maximum of (%d+)%%"] = function(num) return { tag = { type = "Multiplier", var = "NecroticPoisonStacks", actor = "enemy", limit = tonumber(num), limitTotal = true } } end,
 	["per animated weapon"] = { tag = { type = "Multiplier", var = "AnimatedWeapon", actor = "parent" } },
 	["per grasping vine"] = { tag =  { type = "Multiplier", var = "GraspingVinesCount" } },
 	["per fragile regrowth"] = { tag =  { type = "Multiplier", var = "FragileRegrowthCount" } },
@@ -2111,6 +2134,7 @@ local modTagList = {
 	["if you[' ]h?a?ve spent life recently"] = { tag = { type = "MultiplierThreshold", var = "LifeSpentRecently", threshold = 1 } },
 	["for %d+ seconds after spending a total of (%d+) mana"] = function(num) return { tag = { type = "MultiplierThreshold", var = "ManaSpentRecently", threshold = num } } end,
 	["if you've impaled an enemy recently"] = { tag = { type = "Condition", var = "ImpaledRecently" } },
+	["if your hits have extracted impale in the past 8 seconds"] = { tag = { type = "Condition", var = "ExtractedImpalePast8s" } },
 	["if you've changed stance recently"] = { tag = { type = "Condition", var = "ChangedStanceRecently" } },
 	["if you've gained a power charge recently"] = { tag = { type = "Condition", var = "GainedPowerChargeRecently" } },
 	["if you haven't gained a power charge recently"] = { tag = { type = "Condition", var = "GainedPowerChargeRecently", neg = true } },
@@ -2295,6 +2319,10 @@ local function grantedExtraSkill(name, level, noSupports)
 	if skillId then
 		return {
 			mod("ExtraSkill", "LIST", { skillId = skillId, level = tonumber(level), noSupports = noSupports })
+		}
+	else
+		return {
+			flag("GrantedSkill:" .. name)
 		}
 	end
 end
@@ -2819,7 +2847,7 @@ local specialModList = {
 	} end,
 	["brands have (%d+)%% increased area of effect if (%d+)%% of attached duration expired"] = function(num) return { mod("AreaOfEffect", "INC", num, { type = "Condition", var = "BrandLastHalf" }, { type = "SkillType", skillType = SkillType.Brand }) } end,
 	["corrupted blood cannot be inflicted on you"] = { flag("CorruptedBloodImmune") },
-	["cannot be light stunned"] = { flag("StunImmune") },
+	["^cannot be light stunned$"] = { flag("StunImmune") },
 	["you cannot be hindered"] = { flag("HinderImmune") },
 	["you cannot be maimed"] = { flag("MaimImmune") },
 	["you cannot be impaled"] = { flag("ImpaleImmune") },
@@ -3492,7 +3520,7 @@ local specialModList = {
 	["carry a chest which adds (%d+) inventory slots"] = { },
 	-- Warrior - Warbringer
 	["ignore warcry cooldowns"] ={ mod("CooldownRecovery", "OVERRIDE", 0, { type = "SkillType", skillType = SkillType.Warcry}) },
-	["break armour equal to (%d+)%% of hit damage dealt"] = { flag("Condition:CanArmourBreak", { type = "GlobalEffect", effectType = "Buff", effectName = "ArmourBreak" })}, -- 'Anvil's Weight'
+	["break armour equal to (%d+)%% of hit damage dealt"] = function(num) return { flag("Condition:CanArmourBreak", { type = "GlobalEffect", effectType = "Buff", effectName = "ArmourBreak" }), mod("ArmourBreakPercentOfDamage", "BASE", num) } end, -- 'Anvil's Weight'
 	["you can break enemy armour to below 0"] = { flag("Condition:CanArmourBreakBelowZero", { type = "GlobalEffect", effectType = "Buff", effectName = "ImplodingImpacts" })}, -- 'Imploding Impacts'
 	["fully broken armour you inflict increases all damage taken from hits instead"] = { flag("FullyBrokenArmourIncreasesAllDamageFromHits", { type = "GlobalEffect", effectType = "Buff", effectName = "ImplodingImpacts" })},
 	["trigger ancestral spirits when you summon a totem"] = { },
@@ -3969,7 +3997,7 @@ local specialModList = {
 	["hits have (%d+)%% increased critical hit chance against you"] = function(num) return { mod("EnemyCritChance", "INC", num) } end,
 	["hits have (%d+)%% reduced critical hit chance against you"] = function(num) return { mod("EnemyCritChance", "INC", -num) } end,
 	["stuns from critical hits have (%d+)%% increased duration"] = function(num) return { mod("EnemyStunDurationOnCrit", "INC", num) } end,
-	["break armour on critical hit with spells equal to (%d+)%% of physical damage dealt"] = { flag("Condition:CanArmourBreak", { type = "GlobalEffect", effectType = "Buff", effectName = "ArmourBreak" }, { type = "Condition", neg = true, var = "NeverCrit" })},
+	["break armour on critical hit with spells equal to (%d+)%% of physical damage dealt"] = function(num) return { flag("Condition:CanArmourBreak", { type = "GlobalEffect", effectType = "Buff", effectName = "ArmourBreak" }, { type = "Condition", neg = true, var = "NeverCrit" }), mod("ArmourBreakPercentOfPhysicalDamage", "BASE", num, nil, ModFlag.Spell, 0, { type = "Condition", var = "CriticalStrike" }) } end,
 	-- Generic Ailments
 	["enemies take (%d+)%% increased damage for each type of ailment you have inflicted on them"] = function(num) return {
 		mod("EnemyModifier", "LIST", { mod = mod("DamageTaken", "INC", num) }, { type = "ActorCondition", actor = "enemy", var = "Frozen" }),
@@ -4135,8 +4163,30 @@ local specialModList = {
 		mod("EnemyModifier", "LIST", { mod = flag("Condition:Shocked", { type = "Condition", var = "ChilledByYourHits" }) })
 	},
 	["cannot inflict ignite"] = { flag("CannotIgnite") },
+	["cannot ignite"] = { flag("CannotIgnite") },
+	["your hits cannot inflict ignite"] = { flag("CannotIgnite") },
+	["your hits cannot ignite"] = { flag("CannotIgnite") },
 	["cannot inflict freeze or chill"] = { flag("CannotFreeze"), flag("CannotChill") },
+	["cannot inflict freeze"] = { flag("CannotFreeze") },
+	["cannot freeze"] = { flag("CannotFreeze") },
+	["cannot inflict chill"] = { flag("CannotChill") },
+	["cannot chill"] = { flag("CannotChill") },
 	["cannot inflict shock"] = { flag("CannotShock") },
+	["cannot shock"] = { flag("CannotShock") },
+	["your hits cannot inflict shock"] = { flag("CannotShock") },
+	["your hits cannot shock"] = { flag("CannotShock") },
+	["cannot inflict poison"] = { flag("CannotPoison") },
+	["cannot poison"] = { flag("CannotPoison") },
+	["your hits cannot inflict poison"] = { flag("CannotPoison") },
+	["hits cannot inflict poison"] = { flag("CannotPoison") },
+	["your hits cannot poison"] = { flag("CannotPoison") },
+	["cannot inflict bleeding"] = { flag("CannotBleed") },
+	["cannot cause bleeding"] = { flag("CannotBleed") },
+	["cannot bleed"] = { flag("CannotBleed") },
+	["your hits cannot inflict bleeding"] = { flag("CannotBleed") },
+	["hits cannot inflict bleeding"] = { flag("CannotBleed") },
+	["cannot pin"] = { flag("CannotPin") },
+	["cannot break armour"] = { flag("CannotArmourBreak") },
 	["cannot ignite, chill, freeze or shock"] = { flag("CannotIgnite"), flag("CannotChill"), flag("CannotFreeze"), flag("CannotShock") },
 	["shock enemies as though dealing (%d+)%% more damage"] = function(num) return { mod("ShockAsThoughDealing", "MORE", num) } end,
 	["chill enemies as though dealing (%d+)%% more damage"] = function(num) return { mod("ChillAsThoughDealing", "MORE", num) } end,
@@ -4293,6 +4343,235 @@ local specialModList = {
 	["(%d+)%% chance on hitting an enemy for all impales on that enemy to last for an additional hit"] = function(num) return {
 		mod("ImpaleAdditionalDurationChance", "BASE", num)
 	} end,
+	-- PoE 2 Impale
+	["(%d+)%% surpassing chance to extract an additional impale"] = function(num) return {
+		mod("ImpaleSurpassingExtractChance", "BASE", num)
+	} end,
+	["extracts an additional impale on hit"] = {
+		mod("ImpaleExtractCount", "BASE", 1)
+	},
+	["you can apply %+(%d+) maximum impales on targets"] = function(num) return {
+		mod("ImpaleStacksMax", "BASE", num)
+	} end,
+	["hits impale"] = {
+		mod("ImpaleChance", "BASE", 100)
+	},
+	["hits with this weapon impale"] = {
+		mod("ImpaleChance", "BASE", 100, nil, ModFlag.Attack, 0, { type = "Condition", var = "{Hand}Attack" })
+	},
+	["hits with this weapon impale (%d+) times?"] = function(num) return {
+		mod("ImpaleChance", "BASE", 100, nil, ModFlag.Attack, 0, { type = "Condition", var = "{Hand}Attack" }),
+		mod("ImpaleStacksPerHitBase", "MAX", num, nil, ModFlag.Attack, 0, { type = "Condition", var = "{Hand}Attack" })
+	} end,
+	["impaling hits with this weapon impale %+(%d+) times?"] = function(num) return {
+		mod("ImpaleStacksPerHitExtra", "BASE", num, nil, ModFlag.Attack, 0, { type = "Condition", var = "{Hand}Attack" })
+	} end,
+	["hits impale frozen enemies (%d+) times?"] = function(num) return {
+		mod("ImpaleChance", "BASE", 100, { type = "ActorCondition", actor = "enemy", var = "Frozen" }),
+		mod("ImpaleStacksPerHitBase", "MAX", num, { type = "ActorCondition", actor = "enemy", var = "Frozen" })
+	} end,
+	["hits with this weapon impale frozen enemies (%d+) times?"] = function(num) return {
+		mod("ImpaleChance", "BASE", 100, nil, ModFlag.Attack, 0, { type = "Condition", var = "{Hand}Attack" }, { type = "ActorCondition", actor = "enemy", var = "Frozen" }),
+		mod("ImpaleStacksPerHitBase", "MAX", num, nil, ModFlag.Attack, 0, { type = "Condition", var = "{Hand}Attack" }, { type = "ActorCondition", actor = "enemy", var = "Frozen" })
+	} end,
+	["impales (%d+) times? on hit with slam skills"] = function(num) return {
+		mod("ImpaleChance", "BASE", 100, { type = "SkillType", skillType = SkillType.Slam }),
+		mod("ImpaleStacksPerHitBase", "MAX", num, { type = "SkillType", skillType = SkillType.Slam })
+	} end,
+	["hits with empowered attacks impale"] = {
+		mod("ImpaleChance", "BASE", 100, nil, ModFlag.Attack, 0, { type = "Condition", var = "Empowered" })
+	},
+	["critical hits impale"] = {
+		mod("ImpaleChance", "BASE", 100, { type = "Condition", var = "CriticalStrike" })
+	},
+	["cannot impale"] = { flag("CannotImpale") },
+	["cannot extract impale"] = { flag("CannotExtractImpale") },
+	["cannot inflict or extract impale"] = { flag("CannotImpale"), flag("CannotExtractImpale") },
+	["critical hits cannot extract impale"] = { flag("CriticalHitsCannotExtractImpale") },
+	["can extract impale"] = { flag("SpellsCanExtractImpale") },
+	["impales inflicted on targets pinned by you have (%d+)%% increased magnitude"] = function(num) return {
+		mod("ImpaleEffect", "INC", num, { type = "ActorCondition", actor = "enemy", var = "Pinned" })
+	} end,
+	["impales inflicted are spectral"] = { flag("SpectralImpale") },
+	["impales inflicted with this weapon are electrified"] = {
+		flag("ElectrifiedImpale", { type = "Condition", var = "{Hand}Attack" })
+	},
+	["treat cold damage as though it was physical for determining impale magnitude"] = {
+		flag("ColdCanImpale")
+	},
+	["(%d+)%% increased magnitude of curses you inflict on targets per impale on them,? up to (%d+)%%"] = function(num, _, limit) return {
+		mod("CurseEffect", "INC", num, { type = "Multiplier", var = "ImpaleStacks", actor = "enemy", limit = tonumber(limit), limitTotal = true })
+	} end,
+	["(%d+)%% reduced life regeneration rate of targets per impale you have extracted from them in the past 8 seconds"] = function(num) return {
+		mod("EnemyModifier", "LIST", { mod = mod("LifeRegen", "INC", -num, { type = "Multiplier", var = "ImpalesExtractedPast8s", actor = "parent" }) })
+	} end,
+	["extracting impales causes you to recover (%d+)%% of extracted damage as life over (%d+) seconds"] = function(num) return {
+		mod("ImpaleExtractLifeRecoveryPercent", "BASE", num)
+	} end,
+	["targets you have extracted impale from cannot ever recover life"] = {
+		mod("EnemyModifier", "LIST", { mod = flag("CannotRecoverLife", { type = "ActorCondition", actor = "parent", var = "ExtractedImpalePast8s" }) })
+	},
+	["maim targets you extract impale from for (%d+) seconds"] = function() return {
+		flag("MaimOnExtractImpale")
+	} end,
+	["chaos area damage dealt when extracting impales inflicts neurotoxin"] = {
+		flag("ImpaleExtractInflictsNeurotoxin")
+	},
+	["enemies killed with this weapon explode, dealing (%d+)%% of their maximum life as physical damage per impale on them to targets within (%d+) metres"] = function(num) return {
+		mod("ExplodeChance", "BASE", 100, { type = "Condition", var = "{Hand}Attack" }),
+		mod("PhysicalExplodePerImpale", "BASE", num, { type = "Condition", var = "{Hand}Attack" })
+	} end,
+	["(%d+)%% chance for attacks to maim on hit against poisoned enemies"] = function(num) return {
+		mod("MaimChance", "BASE", num, nil, ModFlag.Attack, 0, { type = "ActorCondition", actor = "enemy", var = "Poisoned" })
+	} end,
+	["(%d+)%% chance for attacks to maim on hit against bleeding enemies"] = function(num) return {
+		mod("MaimChance", "BASE", num, nil, ModFlag.Attack, 0, { type = "ActorCondition", actor = "enemy", var = "Bleeding" })
+	} end,
+	["attacks have (%d+)%% chance to maim on hit"] = function(num) return {
+		mod("MaimChance", "BASE", num, nil, ModFlag.Attack)
+	} end,
+	-- Additional PoE 2 gear & passive tree mods
+	["%+(%d+) to stun and ailment threshold"] = function(num) return {
+		mod("StunThreshold", "BASE", num),
+		mod("AilmentThreshold", "BASE", num)
+	} end,
+	["(%d+)%% increased speed of recoup effects"] = function(num) return {
+		mod("RecoupSpeed", "INC", num)
+	} end,
+	["gain (%d+) fragile regrowth each second"] = function(num) return {
+		flag("CanGainFragileRegrowth"),
+		mod("FragileRegrowthPerSecond", "BASE", num)
+	} end,
+	["(%d+)%% increased freeze buildup with empowered attacks"] = function(num) return {
+		mod("EnemyFreezeBuildup", "INC", num, nil, ModFlag.Attack, 0, { type = "Condition", var = "Empowered" })
+	} end,
+	["empowered attacks gain (%d+)%% of damage as extra (%a+) damage"] = function(num, _, dmgType) return {
+		mod("DamageGainAs" .. firstToUpper(dmgType), "BASE", num, nil, ModFlag.Attack, 0, { type = "Condition", var = "Empowered" })
+	} end,
+	["skills that have consumed a frenzy charge gain (%d+)%% of damage as extra (%a+) damage"] = function(num, _, dmgType) return {
+		mod("DamageGainAs" .. firstToUpper(dmgType), "BASE", num, { type = "Condition", var = "ConsumedFrenzyCharge" })
+	} end,
+	["(%d+)%% increased pin duration"] = function(num) return {
+		mod("EnemyPinDuration", "INC", num)
+	} end,
+	["(%d+)%% increased electrocution duration"] = function(num) return {
+		mod("EnemyElectrocuteDuration", "INC", num)
+	} end,
+	["(%d+)%% increased daze duration"] = function(num) return {
+		mod("EnemyDazeDuration", "INC", num)
+	} end,
+	["(%d+)%% increased magnitude of daze"] = function(num) return {
+		mod("EnemyDazeMagnitude", "INC", num)
+	} end,
+	["(%d+)%% increased stun threshold while parrying"] = function(num) return {
+		mod("StunThreshold", "INC", num, { type = "Condition", var = "Parrying" })
+	} end,
+	["(%d+)%% increased evasion rating while parrying"] = function(num) return {
+		mod("Evasion", "INC", num, { type = "Condition", var = "Parrying" })
+	} end,
+	["cannot be critically hit while parrying"] = {
+		flag("CritImmune", { type = "Condition", var = "Parrying" })
+	},
+	["(%d+)%% increased parry hit area of effect"] = function(num) return {
+		mod("AreaOfEffect", "INC", num, { type = "SkillName", skillName = "Parry" })
+	} end,
+	["debuffs you inflict have (%d+)%% increased slow magnitude"] = function(num) return {
+		mod("EnemySlowMagnitude", "INC", num)
+	} end,
+	["debuffs inflicted by hazards have (%d+)%% increased slow magnitude"] = function(num) return {
+		mod("EnemySlowMagnitude", "INC", num, { type = "SkillType", skillType = SkillType.Hazard })
+	} end,
+	["(%d+)%% chance to build an additional combo on hit"] = function(num) return {
+		mod("AdditionalComboChance", "BASE", num)
+	} end,
+	["(%d+)%% chance for projectiles to pierce enemies within (%d+)m distance of you"] = function(num, _, dist) return {
+		mod("PierceChance", "BASE", num, { type = "MultiplierThreshold", var = "enemyDistance", threshold = tonumber(dist) * 10, upper = true })
+	} end,
+	["projectile attacks have a (%d+)%% chance to fire two additional projectiles while moving"] = function(num) return {
+		mod("ProjectileCount", "BASE", 2 * num / 100, nil, bor(ModFlag.Attack, ModFlag.Projectile), 0, { type = "Condition", var = "Moving" })
+	} end,
+	["projectiles have (%d+)%% chance for an additional projectile when forking"] = function(num) return {
+		mod("ForkAdditionalProjectileChance", "BASE", num)
+	} end,
+	["projectiles have (%d+)%% chance to fork if you've dealt a melee hit in the past eight seconds"] = function(num) return {
+		mod("ForkChance", "BASE", num, { type = "Condition", var = "HitRecentlyWithMelee" })
+	} end,
+	["(%d+)%% increased magnitude of bleeding for each time you have hit an enemy recently,? up to (%d+)%%"] = function(num, _, limit) return {
+		mod("AilmentMagnitude", "INC", num, nil, 0, KeywordFlag.Bleed, { type = "Multiplier", var = "HitRecentlyCount", limit = tonumber(limit), limitTotal = true })
+	} end,
+	["(%d+)%% increased magnitude of bleeding you inflict if you have consumed bleeding recently"] = function(num) return {
+		mod("AilmentMagnitude", "INC", num, nil, 0, KeywordFlag.Bleed, { type = "Condition", var = "ConsumedBleedingRecently" })
+	} end,
+	["(%d+)%% increased damage with ambushing skills"] = function(num) return {
+		mod("Damage", "INC", num, { type = "Condition", var = "Ambushing" })
+	} end,
+	["(%d+)%% increased immobilisation buildup with ambushing skills"] = function(num) return {
+		mod("EnemyImmobilisationBuildup", "INC", num, { type = "Condition", var = "Ambushing" })
+	} end,
+	["(%d+)%% increased skill effect duration for plant skills"] = function(num) return {
+		mod("Duration", "INC", num, { type = "SkillType", skillType = SkillType.Plant })
+	} end,
+	["enemies pinned by you cannot deal critical hits"] = {
+		mod("EnemyModifier", "LIST", { mod = flag("NeverCrit", { type = "Condition", var = "Pinned" }) }),
+		mod("EnemyModifier", "LIST", { mod = flag("Condition:NeverCrit", { type = "Condition", var = "Pinned" }) })
+	},
+	["(%d+)%% chance to knock back bleeding enemies with hits"] = function(num) return {
+		mod("EnemyKnockbackChance", "BASE", num, nil, ModFlag.Hit, 0, { type = "ActorCondition", actor = "enemy", var = "Bleeding" })
+	} end,
+	["(%d+)%% chance for charms you use to not consume charges"] = function(num) return {
+		mod("CharmChanceNotConsumeCharges", "BASE", num)
+	} end,
+	["recover (%d+)%% of maximum mana when a charm is used"] = function(num) return {
+		mod("ManaOnCharmUsePercent", "BASE", num)
+	} end,
+	["recover (%d+)%% of maximum life when you use a mana flask"] = function(num) return {
+		mod("LifeOnManaFlaskUsePercent", "BASE", num)
+	} end,
+	["take (%d+)%% less damage over time if you've started taking damage over time in the past second"] = function(num) return {
+		mod("DamageTakenOverTime", "MORE", -num, { type = "Condition", var = "StartedTakingDotPastSecond" })
+	} end,
+	["take (%d+)%% more damage over time if you haven't started taking damage over time in the past second"] = function(num) return {
+		mod("DamageTakenOverTime", "MORE", num, { type = "Condition", var = "StartedTakingDotPastSecond", neg = true })
+	} end,
+	["shades have (%d+)%% increased maximum life"] = function(num) return {
+		mod("ShadeLife", "INC", num)
+	} end,
+	["(%d+)%% increased shade duration"] = function(num) return {
+		mod("ShadeDuration", "INC", num)
+	} end,
+	["(%d+)%% increased damage against (%a+) enemies"] = function(num, _, enemyType) return {
+		mod("Damage", "INC", num, { type = "ActorCondition", actor = "enemy", var = firstToUpper(enemyType) })
+	} end,
+	["(%d+)%% increased immobilisation buildup against (%a+)"] = function(num, _, enemyType) return {
+		mod("EnemyImmobilisationBuildup", "INC", num, { type = "ActorCondition", actor = "enemy", var = firstToUpper(enemyType) })
+	} end,
+	["(%d+)%% increased duration of ailments on (%a+)"] = function(num, _, enemyType) return {
+		mod("EnemyAilmentDuration", "INC", num, { type = "ActorCondition", actor = "enemy", var = firstToUpper(enemyType) })
+	} end,
+	["grants a power charge on use"] = {
+		flag("CanGainPowerCharge")
+	},
+	-- Equipped PoE 2 unique & charm triggers
+	["gain (%d+) valour for every metre travelled"] = function(num) return {
+		mod("ValourPerMetre", "BASE", num)
+	} end,
+	["alternating every (%d+) seconds:"] = {
+		flag("AlternatingBuff")
+	},
+	["projectile attacks with this weapon advance death's chords"] = {
+		flag("DeathsChords", nil, bor(ModFlag.Attack, ModFlag.Projectile), 0, { type = "Condition", var = "{Hand}Attack" })
+	},
+	["all damage taken from hits while poisoned contributes to magnitude of chill on you"] = {
+		flag("AllDamageTakenCanChillWhilePoisoned")
+	},
+	["enemies chilled by your hits can be shattered as though frozen"] = {
+		flag("ChilledEnemiesCanBeShattered")
+	},
+	["used when you take (%a+) damage from a hit"] = { flag("CharmTrigger") },
+	["used when you become ([%a ]+)"] = { flag("CharmTrigger") },
+	["used when you are ([%a ]+)"] = { flag("CharmTrigger") },
+	["used when you start bleeding"] = { flag("CharmTrigger") },
+	["used when you kill a rare or unique enemy"] = { flag("CharmTrigger") },
 	-- Poison and Bleed
 	["(%d+)%% increased damage with bleeding inflicted on poisoned enemies"] = function(num) return {
 		mod("Damage", "INC", num, nil, 0, KeywordFlag.Bleed, { type = "ActorCondition", actor = "enemy", var = "Poisoned" })
@@ -5067,6 +5346,10 @@ local specialModList = {
 	["bow attacks fire an additional arrow"] = { mod("ProjectileCount", "BASE", 1, nil, 0, KeywordFlag.Arrow) },
 	["%+(%d+)%% surpassing chance to fire an additional arrow"] = function(num) return { mod("SurpassingProjectileChance", "BASE", num, nil, 0, KeywordFlag.Arrow) } end,
 	["%+(%d+)%% surpassing chance to fire an additional projectile"] = function(num) return { mod("SurpassingProjectileChance", "BASE", num) } end,
+	["bow attacks have %+(%d+)%% surpassing chance to fire an additional arrow"] = function(num) return { mod("SurpassingProjectileChance", "BASE", num, nil, ModFlag.Bow, KeywordFlag.Arrow) } end,
+	["bow attacks have %+(%d+)%% surpassing chance to fire an additional projectile"] = function(num) return { mod("SurpassingProjectileChance", "BASE", num, nil, ModFlag.Bow) } end,
+	["%+(%d+)%% surpassing chance to pierce a target"] = function(num) return { mod("PierceChance", "BASE", num) } end,
+	["removes (%d+)%% of life recovered from mana when used"] = function(num) return { mod("FlaskLifeRecoveryRemovesManaPercent", "BASE", num) } end,
 	["bow attacks fire (%d+) additional arrows"] = function(num) return { mod("ProjectileCount", "BASE", num, nil, 0, KeywordFlag.Arrow) } end,
 	["bow attacks fire (%d+) additional arrows if you haven't cast dash recently"] = function(num) return { mod("ProjectileCount", "BASE", num, nil, 0, KeywordFlag.Arrow, { type = "Condition", var = "CastDashRecently", neg = true }) } end,
 	["wand attacks fire an additional projectile"] = { mod("ProjectileCount", "BASE", 1, nil, ModFlag.Wand) },
@@ -5219,7 +5502,8 @@ local specialModList = {
 	["gain (%d+) life per blinded enemy hit with this weapon"] = function(num) return { mod("LifeOnHit", "BASE", num, nil, ModFlag.Hit,{ type = "ActorCondition", actor = "enemy", var = "Blinded" }, { type = "Condition", var = "{Hand}Attack" }) } end,
 	["recover (%d+)%% of ?m?a?x?i?m?u?m? life on kill"] = function(num) return { mod("LifeOnKill", "BASE", 1, { type = "PercentStat", stat = "Life", percent = num }) } end,
 	["recover (%d+)%% of life on kill for each different type of mastery you have allocated"] = function(num) return { mod("LifeOnKill", "BASE", 1, { type = "PercentStat", stat = "Life", percent = num }, { type = "Multiplier", var = "AllocatedMasteryType" }) } end,
-	["recover (%d+)%% of life on killing a poisoned enemy"] = function(num) return { mod("LifeOnKill", "BASE", 1, { type = "PercentStat", stat = "Life", percent = num }, { type = "MultiplierThreshold", actor = "enemy", var = "PoisonStack", threshold = 1 }) } end,
+	["recover (%d+)%% of ?m?a?x?i?m?u?m? life on killing a poisoned enemy"] = function(num) return { mod("LifeOnKill", "BASE", 1, { type = "PercentStat", stat = "Life", percent = num }, { type = "MultiplierThreshold", actor = "enemy", var = "PoisonStack", threshold = 1 }) } end,
+	["recover (%d+)%% of ?m?a?x?i?m?u?m? mana on kill against enemies affected by necrotic poison"] = function(num) return { mod("ManaOnKill", "BASE", 1, { type = "PercentStat", stat = "Mana", percent = num }, { type = "ActorCondition", actor = "enemy", var = "NecroticPoisoned" }) } end,
 	["recover (%d+)%% of life on killing a chilled enemy"] = function(num) return { mod("LifeOnKill", "BASE", 1, { type = "PercentStat", stat = "Life", percent = num }, { type = "ActorCondition", actor = "enemy", var = "Chilled" }) } end,
 	["recover (%d+)%% of life when you kill a cursed enemy"] = function(num) return { mod("LifeOnKill", "BASE", 1, { type = "PercentStat", stat = "Life", percent = num }, { type = "ActorCondition", actor = "enemy", var = "Cursed" }) } end,
 	["recover (%d+)%% of life per withered debuff on each enemy you kill"] = function(num) return { mod("LifeOnKill", "BASE", 1, { type = "PercentStat", stat = "Life", percent = num }, { type = "Multiplier", var = "WitheredStack", actor = "enemy", limit = 15 }) } end,
@@ -6579,10 +6863,14 @@ specialModList["immune to (.-) w?h?i[lf]e? (.*)"] = = function(_, debuff, cond)
 	end
 end
  ]]
+local exactSpecialModList = { }
+LoadModule("Modules/ModParserPoE2Extra", specialModList, exactSpecialModList, mod, flag, bor, firstToUpper)
 local oldList = specialModList
 specialModList = { }
 for k, v in pairs(oldList) do
-	specialModList["^"..k.."$"] = v
+	local anchored = (k:sub(1, 1) == "^" and k or ("^" .. k))
+	anchored = (anchored:sub(-1) == "$" and anchored or (anchored .. "$"))
+	specialModList[anchored] = v
 end
 
 -- Modifiers that are recognised but unsupported
@@ -6819,6 +7107,10 @@ end
 local jewelFuncList = { }
 
 local function parseMod(line, order)
+	-- Normalize unsigned zero values from midpoint range expansion (e.g. "+(-10-10)" -> "0 to ...", "0% to ...")
+	if line:match("^0%.?0*%%? to [^%d]") or line:match("^0%.?0* seconds? to ") then
+		line = "+" .. line
+	end
 	-- Check if this is a special modifier
 	local lineLower = line:lower()
 	for pattern, patternVal in pairs(jewelFuncList) do
@@ -6833,6 +7125,10 @@ local function parseMod(line, order)
 	end
 	if unsupportedModList[lineLower] then
 		return { }, line
+	end
+	local exactMod = exactSpecialModList[lineLower]
+	if exactMod then
+		return copyTable(exactMod)
 	end
 	local specialMod, specialLine, cap = scan(line, specialModList)
 	if specialMod and #specialLine == 0 then

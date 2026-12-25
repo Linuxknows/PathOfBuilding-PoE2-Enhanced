@@ -29027,6 +29027,7 @@ skills["SulphiteGrenadePlayer"] = {
 	baseTypeName = "Sulphite Grenade",
 	icon = "Art/2DArt/SkillIcons/ShockGrenade.dds",
 	color = 1,
+	legacy = true,
 	description = "Fire a bouncing Grenade that discharges a Sulphite blast when its fuse expires, dealing Electrocuting Lightning Damage. You and Allies in the blast area are granted the Sulphite Intoxication Buff.",
 	skillTypes = { [SkillType.Attack] = true, [SkillType.Hit] = true, [SkillType.RangedAttack] = true, [SkillType.Area] = true, [SkillType.ProjectileNumber] = true, [SkillType.ProjectileSpeed] = true, [SkillType.Cooldown] = true, [SkillType.Triggerable] = true, [SkillType.Grenade] = true, [SkillType.Lightning] = true, [SkillType.UsableWhileMoving] = true, [SkillType.DetonatesAfterTime] = true, [SkillType.Projectile] = true, [SkillType.Duration] = true, [SkillType.MirageArcherCanUse] = true, },
 	weaponTypes = {

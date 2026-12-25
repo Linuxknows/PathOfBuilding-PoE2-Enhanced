@@ -2088,6 +2088,35 @@ function PassiveTreeViewClass:AddNodeTooltip(tooltip, node, build, incSmallPassi
 				tooltip:AddLine(14, string.format("^7This node is granted by an item. Removing it will cause no changes"))
 			else
 				tooltip:AddLine(14, string.format("^7No changes from %s this node%s.", node.alloc and "unallocating" or "allocating", node.intuitiveLeapLikesAffecting == 0 and pathLength > 1 and " or the nodes leading to it" or ""))
+				-- Explain why a supported node currently has 0 computed delta (e.g. requires Configuration input or affects a different skill/ailment)
+				local condHints, seenHints = { }, { }
+				local hasParsedMod = false
+				for _, modInfo in ipairs(node.mods or { }) do
+					if modInfo.list and #modInfo.list > 0 then
+						hasParsedMod = true
+						for _, mod in ipairs(modInfo.list) do
+							for _, tag in ipairs(mod) do
+								if type(tag) == "table" and tag.var then
+									local label
+									if tag.type == "Multiplier" or tag.type == "MultiplierThreshold" then
+										label = "Config: " .. tag.var:gsub("(%l)(%u)", "%1 %2")
+									elseif tag.type == "Condition" or tag.type == "ActorCondition" then
+										label = (tag.actor == "enemy" and "Enemy Condition: " or "Condition: ") .. tag.var:gsub("(%l)(%u)", "%1 %2")
+									end
+									if label and not seenHints[label] then
+										seenHints[label] = true
+										t_insert(condHints, label)
+									end
+								end
+							end
+						end
+					end
+				end
+				if #condHints > 0 then
+					tooltip:AddLine(14, "^8(Depends on " .. table.concat(condHints, ", ") .. " in Configuration)")
+				elseif hasParsedMod then
+					tooltip:AddLine(14, "^8(Affects a skill type, ailment, or mechanic not active on the current main skill)")
+				end
 			end
 		end
 		tooltip:AddLine(14, colorCodes.TIP.."Tip: Press Ctrl+D to disable the display of stat differences.")

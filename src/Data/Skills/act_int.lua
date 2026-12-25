@@ -32588,6 +32588,7 @@ skills["DetonatePlayer"] = {
 	baseTypeName = "Detonate",
 	icon = "Art/2DArt/SkillIcons/ShadowMachinations.dds",
 	color = 3,
+	legacy = true,
 	description = "Trigger all of your placed Traps, causing them to detonate in the order in which you placed them. If you use this Skill from Stealth, all of the detonations count as Ambushing, and gain damage from your Darkness. ",
 	skillTypes = { [SkillType.Detonator] = true, },
 	castTime = 0.5,

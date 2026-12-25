@@ -1308,6 +1308,12 @@ holding Shift will put it in the second.]])
 		t_insert(self.controls.uniqueDB.dragTargetList, slot)
 		t_insert(self.controls.rareDB.dragTargetList, slot)
 		t_insert(self.controls.sharedItemList.dragTargetList, slot)
+		slot.dragTargetList = { self.controls.sharedItemList, self.controls.itemList, build.controls.mainSkillMinion }
+		for _, otherSlot in pairs(self.slots) do
+			if otherSlot ~= slot then
+				t_insert(slot.dragTargetList, otherSlot)
+			end
+		end
 	end
 
 	-- Initialise item sets
@@ -1585,6 +1591,39 @@ function ItemsTabClass:Draw(viewPort, inputEvents)
 	self.x = self.x - self.controls.scrollBarH.offset
 	self.y = self.y - self.controls.scrollBarV.offset
 
+	local id = 1
+	while id <= #inputEvents do
+		local event = inputEvents[id]
+		local consumed = false
+		if (event.type == "KeyDown" or event.type == "KeyUp") and (event.key == "ESCAPE" or event.key == "RIGHTBUTTON") then
+			for _, slot in pairs(self.slots) do
+				if slot.selDragActive or slot.dragPending then
+					slot:CancelSlotDrag()
+					if self.selControl == slot then
+						self:SelectControl()
+					end
+					consumed = true
+					break
+				end
+			end
+		elseif event.type == "KeyUp" and event.key == "LEFTBUTTON" then
+			for _, slot in pairs(self.slots) do
+				if slot.selDragActive then
+					slot:FinishSlotDrag()
+					if self.selControl == slot then
+						self:SelectControl()
+					end
+					consumed = true
+					break
+				end
+			end
+		end
+		if consumed then
+			t_remove(inputEvents, id)
+		else
+			id = id + 1
+		end
+	end
 	for _, event in ipairs(inputEvents) do
 		if event.type == "KeyDown" then
 			if event.key == "v" and IsKeyDown("CTRL") then
@@ -2156,15 +2195,17 @@ function ItemsTabClass:UpdateDisplayItemVariantControls()
 		return
 	end
 
-	self.controls.displayItemVersion.list = item.versionList or { }
+	local versionDisplayList = (item.GetVersionDisplayList and item:GetVersionDisplayList()) or item.versionDisplayList or item.versionList or { }
+	self.controls.displayItemVersion.list = versionDisplayList
 	self.controls.displayItemVersion.selIndex = item.selectedVersion or 1
 	self.controls.displayItemVersion:CheckDroppedWidth(true)
+	local variantDisplayList = (item.GetVariantDisplayList and item:GetVariantDisplayList()) or item.variantList
 	if item:HasIndependentVariants() then
 		-- Mageblood keeps its independently selectable legacies across versions.
 		for index, control in ipairs(controls) do
 			local suffix = index == 2 and "" or index - 1
 			if index == 1 or item["hasAltVariant" .. suffix] then
-				control.list = item.variantList
+				control.list = variantDisplayList
 				control.selIndex = index == 1 and item.variant or item["variantAlt" .. suffix]
 				control.variantGroupId = nil
 				control.newVariantVisible = #item.variantList > 1
@@ -2187,8 +2228,9 @@ function ItemsTabClass:UpdateDisplayItemVariantControls()
 			local list = { }
 			local selectedIndex
 			for _, variantId in ipairs(availableOptions) do
+				local label = (item.GetVariantDisplayLabel and item:GetVariantDisplayLabel(variantId)) or item.variantList[variantId]
 				t_insert(list, {
-					label = item.variantList[variantId],
+					label = label,
 					variantId = variantId,
 				})
 				if item.variantGroupSelections[groupId] == variantId then
@@ -2224,10 +2266,11 @@ function ItemsTabClass:SetDisplayItem(item)
 		self.snapHScroll = "RIGHT"
 		local usesVersionedOrGroupedVariants = item:UsesVersionedOrGroupedVariants()
 
+		local variantDisplayList = (item.GetVariantDisplayList and item:GetVariantDisplayList()) or item.variantList
 		if usesVersionedOrGroupedVariants then
 			self:UpdateDisplayItemVariantControls()
 		else
-			self.controls.displayItemVariant.list = item.variantList
+			self.controls.displayItemVariant.list = variantDisplayList
 			self.controls.displayItemVariant.selIndex = item.variant
 			self.controls.displayItemVariant:CheckDroppedWidth(true)
 		end
@@ -2235,27 +2278,27 @@ function ItemsTabClass:SetDisplayItem(item)
 		self.controls.displayItemBaseVariant.selIndex = item.selectedBase or 1
 		self.controls.displayItemBaseVariant:CheckDroppedWidth(true)
 		if not usesVersionedOrGroupedVariants and item.hasAltVariant then
-			self.controls.displayItemAltVariant.list = item.variantList
+			self.controls.displayItemAltVariant.list = variantDisplayList
 			self.controls.displayItemAltVariant.selIndex = item.variantAlt
 			self.controls.displayItemAltVariant:CheckDroppedWidth(true)
 		end
 		if not usesVersionedOrGroupedVariants and item.hasAltVariant2 then
-			self.controls.displayItemAltVariant2.list = item.variantList
+			self.controls.displayItemAltVariant2.list = variantDisplayList
 			self.controls.displayItemAltVariant2.selIndex = item.variantAlt2
 			self.controls.displayItemAltVariant2:CheckDroppedWidth(true)
 		end
 		if not usesVersionedOrGroupedVariants and item.hasAltVariant3 then
-			self.controls.displayItemAltVariant3.list = item.variantList
+			self.controls.displayItemAltVariant3.list = variantDisplayList
 			self.controls.displayItemAltVariant3.selIndex = item.variantAlt3
 			self.controls.displayItemAltVariant3:CheckDroppedWidth(true)
 		end
 		if not usesVersionedOrGroupedVariants and item.hasAltVariant4 then
-			self.controls.displayItemAltVariant4.list = item.variantList
+			self.controls.displayItemAltVariant4.list = variantDisplayList
 			self.controls.displayItemAltVariant4.selIndex = item.variantAlt4
 			self.controls.displayItemAltVariant4:CheckDroppedWidth(true)
 		end
 		if not usesVersionedOrGroupedVariants and item.hasAltVariant5 then
-			self.controls.displayItemAltVariant5.list = item.variantList
+			self.controls.displayItemAltVariant5.list = variantDisplayList
 			self.controls.displayItemAltVariant5.selIndex = item.variantAlt5
 			self.controls.displayItemAltVariant5:CheckDroppedWidth(true)
 		end
@@ -2795,6 +2838,53 @@ end
 
 -- Check if the given item could be equipped in the given slot, taking into account possible conflicts with currently equipped items
 -- For example, a shield is not valid for Weapon 2 if Weapon 1 is a staff, and a wand is not valid for Weapon 2 if Weapon 1 is a dagger
+function ItemsTabClass:CanSwapSlotItems(srcSlotName, dstSlotName)
+	local srcSlot = self.slots[srcSlotName]
+	local dstSlot = self.slots[dstSlotName]
+	if not srcSlot or not dstSlot or srcSlot == dstSlot then
+		return false
+	end
+	local srcId = srcSlot.selItemId or 0
+	local dstId = dstSlot.selItemId or 0
+	local srcItem = srcId > 0 and self.items[srcId]
+	local dstItem = dstId > 0 and self.items[dstId]
+	if not srcItem then
+		return false
+	end
+
+	local itemSet = self.activeItemSet
+	local prevSrcSetId = itemSet and itemSet[srcSlotName] and itemSet[srcSlotName].selItemId
+	local prevDstSetId = itemSet and itemSet[dstSlotName] and itemSet[dstSlotName].selItemId
+	local prevSrcSlotId = srcSlot.selItemId
+	local prevDstSlotId = dstSlot.selItemId
+
+	if itemSet then
+		if itemSet[srcSlotName] then itemSet[srcSlotName].selItemId = dstId end
+		if itemSet[dstSlotName] then itemSet[dstSlotName].selItemId = srcId end
+	end
+	srcSlot.selItemId = dstId
+	dstSlot.selItemId = srcId
+
+	local ok, valid = pcall(function()
+		if not self:IsItemValidForSlot(srcItem, dstSlotName) then
+			return false
+		end
+		if dstItem and not self:IsItemValidForSlot(dstItem, srcSlotName) then
+			return false
+		end
+		return true
+	end)
+
+	if itemSet then
+		if itemSet[srcSlotName] then itemSet[srcSlotName].selItemId = prevSrcSetId end
+		if itemSet[dstSlotName] then itemSet[dstSlotName].selItemId = prevDstSetId end
+	end
+	srcSlot.selItemId = prevSrcSlotId
+	dstSlot.selItemId = prevDstSlotId
+
+	return ok and valid or false
+end
+
 function ItemsTabClass:IsItemValidForSlot(item, slotName, itemSet, flagState)
 	itemSet = itemSet or self.activeItemSet
 	local slotType, slotId = slotName:match("^([%a' ]+) (%d+)$")
@@ -3940,16 +4030,19 @@ function ItemsTabClass:AddItemTooltip(tooltip, item, slot, dbMode, maxWidth)
 	if dbMode then
 		if item:UsesVersionedOrGroupedVariants() then
 			if item.versionList and item.selectedVersion then
-				tooltip:AddLine(fontSizeBig, "^xFFFF30Version: " .. item.versionList[item.selectedVersion], "FONTIN SC")
+				local verStr = (item.GetSelectedVersionDisplay and item:GetSelectedVersionDisplay()) or item.versionList[item.selectedVersion]
+				tooltip:AddLine(fontSizeBig, "^xFFFF30Version: " .. verStr, "FONTIN SC")
 			end
 			if item:HasIndependentVariants() then
-				tooltip:AddLine(fontSizeBig, "^xFFFF30Variant: " .. item.variantList[item.variant], "FONTIN SC")
+				local varStr = (item.GetVariantDisplayLabel and item:GetVariantDisplayLabel(item.variant)) or item.variantList[item.variant]
+				tooltip:AddLine(fontSizeBig, "^xFFFF30Variant: " .. varStr, "FONTIN SC")
 			else
 				local selectedVariants = { }
 				for groupId in pairsSortByKey(item.variantGroups) do
 					local variantId = item.variantGroupSelections[groupId]
 					if variantId and item:IsVariantGroupOptionEligible(groupId, variantId) then
-						t_insert(selectedVariants, item.variantList[variantId])
+						local varStr = (item.GetVariantDisplayLabel and item:GetVariantDisplayLabel(variantId)) or item.variantList[variantId]
+						t_insert(selectedVariants, varStr)
 					end
 				end
 				if #selectedVariants > 0 then
@@ -3958,10 +4051,15 @@ function ItemsTabClass:AddItemTooltip(tooltip, item, slot, dbMode, maxWidth)
 			end
 		elseif item.variantList then
 			if #item.variantList == 1 then
-				tooltip:AddLine(fontSizeBig, "^xFFFF30Variant: "..item.variantList[1], "FONTIN SC")
+				local varStr = (item.GetVariantDisplayLabel and item:GetVariantDisplayLabel(1)) or item.variantList[1]
+				tooltip:AddLine(fontSizeBig, "^xFFFF30Variant: "..varStr, "FONTIN SC")
 			else
-				tooltip:AddLine(fontSizeBig, "^xFFFF30Variant: "..item.variantList[item.variant].." ("..#item.variantList.." variants)", "FONTIN SC")
+				local varStr = (item.GetVariantDisplayLabel and item:GetVariantDisplayLabel(item.variant)) or item.variantList[item.variant]
+				tooltip:AddLine(fontSizeBig, "^xFFFF30Variant: "..varStr.." ("..#item.variantList.." variants)", "FONTIN SC")
 			end
+		end
+		if (item.IsBeta and item:IsBeta()) or item.isBeta or item.source == "No longer obtainable" then
+			tooltip:AddLine(fontSizeBig, colorCodes.WARNING.."Beta Item — Not available in PoE 2 1.0", "FONTIN SC")
 		end
 		if item.league then
 			tooltip:AddLine(fontSizeBig, "^xFF5555Exclusive to: "..item.league, "FONTIN SC")

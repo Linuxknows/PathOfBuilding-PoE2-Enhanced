@@ -306,6 +306,7 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 	self.displayStats = displayStatsModule.displayStats
 	self.minionDisplayStats = displayStatsModule.minionDisplayStats
 	self.extraSaveStats = displayStatsModule.extraSaveStats
+	self.extraCompareStats = displayStatsModule.extraCompareStats
 
 	-- Controls: Side bar
 	self.anchorSideBar = new("Control"):Control(nil, { 4, 60, 0, 0 })
@@ -342,14 +343,29 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 		self.viewMode = "CALCS"
 	end)
 	self.controls.modeCalcs.locked = function() return self.viewMode == "CALCS" end
-	self.controls.modeParty = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.anchorSideBar, "TOPLEFT" }, { 0, 52, 72, 20 }, "Party", function()
+	self.controls.modeParty = new("ButtonControl"):ButtonControl({ "TOPLEFT", self.anchorSideBar, "TOPLEFT" }, { 0, 52, 52, 20 }, "Party", function()
 		self.viewMode = "PARTY"
 	end)
 	self.controls.modeParty.locked = function() return self.viewMode == "PARTY" end
-	self.controls.modeCompare = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.modeParty, "RIGHT" }, { 4, 0, 72, 20 }, "Compare", function()
+	self.controls.modeCompare = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.modeParty, "RIGHT" }, { 4, 0, 64, 20 }, "Compare", function()
 		self.viewMode = "COMPARE"
 	end)
 	self.controls.modeCompare.locked = function() return self.viewMode == "COMPARE" end
+	self.controls.modePlanner = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.modeCompare, "RIGHT" }, { 4, 0, 86, 20 }, "Gear Planner", function()
+		self.viewMode = "PLANNER"
+		if self.plannerTab then
+			self.plannerTab:RefreshAnalysis(false)
+		end
+	end)
+	self.controls.modePlanner.locked = function() return self.viewMode == "PLANNER" end
+	self.controls.modeSkillSlots = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.modePlanner, "RIGHT" }, { 4, 0, 86, 20 }, "Skill Slots", function()
+		self.viewMode = "SKILL_SLOTS"
+		if self.skillSlotsTab then
+			self.skillSlotsTab:RefreshGroupMetrics(false)
+			self.skillSlotsTab:RefreshCutterList(false)
+		end
+	end)
+	self.controls.modeSkillSlots.locked = function() return self.viewMode == "SKILL_SLOTS" end
 	-- Skills
 	self.controls.mainSkillLabel = new("LabelControl"):LabelControl({ "TOPLEFT", self.anchorSideBar, "TOPLEFT" }, { 0, 80, 300, 16 }, "^7Main Skill:")
 	self.controls.mainSocketGroup = new("DropDownControl"):DropDownControl({ "TOPLEFT", self.controls.mainSkillLabel, "BOTTOMLEFT" }, { 0, 2, 300, 18 }, nil, function(index, value)
@@ -528,6 +544,8 @@ function buildMode:Init(dbFileName, buildName, buildXML, convertBuild, importLin
 	-- ensure that we don't refer to outdated calc tab sections
 	self.breakdownIndex = nil
 	self.compareTab = new("CompareTab"):CompareTab(self)
+	self.plannerTab = new("PlannerTab"):PlannerTab(self)
+	self.skillSlotsTab = new("SkillSlotsTab"):SkillSlotsTab(self)
 	-- Used for pinned calculation panes
 	self.overlayPanes = { }
 
@@ -1441,6 +1459,10 @@ function buildMode:OnFrame(inputEvents)
 		self.calcsTab:Draw(tabViewPort, inputEvents)
 	elseif self.viewMode == "COMPARE" then
 		self.compareTab:Draw(tabViewPort, inputEvents)
+	elseif self.viewMode == "PLANNER" then
+		self.plannerTab:Draw(tabViewPort, inputEvents)
+	elseif self.viewMode == "SKILL_SLOTS" then
+		self.skillSlotsTab:Draw(tabViewPort, inputEvents)
 	end
 
 	-- Draw overlay panes on top of all tab content (last = topmost)
@@ -2597,6 +2619,13 @@ function buildMode:CompareStatList(tooltip, statList, actor, baseOutput, compare
 			if statData.stat == "FullDPS" and not compareOutput[statData.stat] then
 				diff = 0
 			end
+			if statData.onlyIfRatioDiffersFrom and (diff > 0.001 or diff < -0.001) then
+				local refVal1 = compareOutput[statData.onlyIfRatioDiffersFrom] or 0
+				local refVal2 = baseOutput[statData.onlyIfRatioDiffersFrom] or 0
+				if statVal2 ~= 0 and refVal2 ~= 0 and math.abs((statVal1 / statVal2) - (refVal1 / refVal2)) < 0.0005 then
+					diff = 0
+				end
+			end
 			if (diff > 0.001 or diff < -0.001) and (not statData.condFunc or statData.condFunc(statVal1,compareOutput) or statData.condFunc(statVal2,baseOutput)) then
 				if count == 0 then
 					tooltip:AddLine(14, header)
@@ -2641,6 +2670,9 @@ function buildMode:AddStatComparesToTooltip(tooltip, baseOutput, compareOutput, 
 		end
 	end
 	count = count + self:CompareStatList(tooltip, self.displayStats, self.calcsTab.mainEnv.player, baseOutput, compareOutput, header, nodeCount)
+	if count == 0 and self.extraCompareStats then
+		count = count + self:CompareStatList(tooltip, self.extraCompareStats, self.calcsTab.mainEnv.player, baseOutput, compareOutput, header, nodeCount)
+	end
 	return count
 end
 

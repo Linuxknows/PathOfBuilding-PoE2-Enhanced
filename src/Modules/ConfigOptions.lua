@@ -803,10 +803,10 @@ Huge sets the radius to 11.
 	{ var = "overrideInspirationCharges", type = "countAllowZero", label = "# of Inspiration Charges (if not maximum):", ifMult = "InspirationCharge", apply = function(val, modList, enemyModList)
 		modList:NewMod("InspirationCharges", "OVERRIDE", val, "Config", { type = "Condition", var = "Combat" })
 	end },
-	{ var = "useGhostShrouds", legacy = true, type = "check", label = "Do you use Ghost Shrouds?", ifMult = "GhostShroud", apply = function(val, modList, enemyModList)
+	{ var = "useGhostShrouds", legacy = true, type = "check", label = "Do you use Ghost Shrouds? (Beta)", ifMult = "GhostShroud", apply = function(val, modList, enemyModList)
 		modList:NewMod("UseGhostShrouds", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
 	end },
-	{ var = "overrideGhostShrouds", type = "count", label = "# of Ghost Shrouds (if not maximum):", ifOption = "useGhostShrouds", apply = function(val, modList, enemyModList)
+	{ var = "overrideGhostShrouds", legacy = true, type = "count", label = "# of Ghost Shrouds (if not maximum): (Beta)", ifOption = "useGhostShrouds", apply = function(val, modList, enemyModList)
 		modList:NewMod("GhostShrouds", "OVERRIDE", val, "Config", { type = "Condition", var = "Combat" })
 	end },
 	{ var = "configBossFaceBroken", type = "count", label = "# of Boss's Faces Broken:", ifMult = "BossFaceBroken", tooltip = "Boss's Face Broken refers to unique bosses defeated in the campaign that have a skull marker on the World Screen. Rare monster encounters with the skull marker do not count.", apply = function(val, modList, enemyModList)
@@ -1355,6 +1355,9 @@ Huge sets the radius to 11.
 	{ var = "conditionDodgeRolledRecently", type = "check", label = "Have you Dodge Rolled Recently?", ifCond = "DodgeRolledRecently", apply = function(val, modList, enemyModList)
 		modList:NewMod("Condition:DodgeRolledRecently", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
 	end },
+	{ var = "conditionDeflectedHit", type = "check", label = "Have you taken a Deflected Hit?", ifCond = "DeflectedHit", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:DeflectedHit", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
 	{ var = "conditionEnergyShieldRechargeRecently", type = "check", label = "^x88FFFFEnergy Shield ^7Recharge started Recently?", ifCond = "EnergyShieldRechargeRecently", apply = function(val, modList, enemyModList)
 		modList:NewMod("Condition:EnergyShieldRechargeRecently", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
 	end },
@@ -1572,10 +1575,77 @@ Huge sets the radius to 11.
 	{ var = "multiplierBlockedPast10Sec", type = "count", label = "Number of times you've Blocked in the past 10s", ifMult = "BlockedPast10Sec", apply = function(val, modList, enemyModList)
 		modList:NewMod("Multiplier:BlockedPast10Sec", "BASE", val, "Config", { type = "Condition", var = "Combat" })
 	end },
-	{ var = "conditionImpaledRecently", type = "check", ifCond = "ImpaledRecently", label = "Impaled an enemy recently?", apply = function(val, modList, enemyModLIst)
+	{ var = "conditionImpaledRecently", type = "check", ifCond = "ImpaledRecently", label = "Impaled an enemy recently?", apply = function(val, modList, enemyModList)
 		modList:NewMod("Condition:ImpaledRecently", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
 	end },
-	{ var = "multiplierImpalesOnEnemy", type = "countAllowZero", label = "# of Impales on enemy (if not maximum):", ifFlag = "impale", apply = function(val, modList, enemyModList)
+	{ var = "conditionExtractedImpalePast8s", type = "check", ifCond = "ExtractedImpalePast8s", label = "Extracted Impale in the past 8s?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:ExtractedImpalePast8s", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionAffectedByArchon", type = "check", ifCond = "AffectedByArchon", label = "Affected by an Archon Buff?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:AffectedByArchon", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionBoostedSkill", type = "check", ifCond = "Boosted", label = "Is skill Boosted?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:Boosted", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionAmbushingSkill", type = "check", ifCond = "Ambushing", label = "Is skill Ambushing?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:Ambushing", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionOvergrownPlant", type = "check", ifCond = "Overgrown", label = "Is Plant skill Overgrown?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:Overgrown", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionInYourStorm", type = "check", ifCond = "InYourStorm", label = "In your own Storm?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:InYourStorm", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+		enemyModList:NewMod("Condition:InYourStorm", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionInStealth", type = "check", ifCond = "InStealth", label = "Are you in Stealth?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:InStealth", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionHasInfusion", type = "check", ifCond = "HasInfusion", label = "Have an Elemental Infusion?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:HasInfusion", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionHasDefiler", type = "check", ifCond = "HasDefiler", label = "Have a Defiler?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:HasDefiler", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionHasTotem", type = "check", ifCond = "HasTotem", label = "Have an active Totem?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:HasTotem", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionCollectedRemnantRecently", type = "check", ifCond = "CollectedRemnantRecently", label = "Collected a Remnant Recently?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:CollectedRemnantRecently", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionUsedGlorySkillRecently", type = "check", ifCond = "UsedGlorySkillRecently", label = "Used a Glory Skill Recently?", apply = function(val, modList, enemyModList)
+		modList:NewMod("Condition:UsedGlorySkillRecently", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionEnemyOnJaggedGround", type = "check", ifEnemyCond = "OnJaggedGround", label = "Is enemy on Jagged Ground?", apply = function(val, modList, enemyModList)
+		enemyModList:NewMod("Condition:OnJaggedGround", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionEnemyOnChilledGround", type = "check", ifEnemyCond = "OnChilledGround", label = "Is enemy on Chilled Ground?", apply = function(val, modList, enemyModList)
+		enemyModList:NewMod("Condition:OnChilledGround", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionEnemyOnIgnitedGround", type = "check", ifEnemyCond = "OnIgnitedGround", label = "Is enemy on Ignited Ground?", apply = function(val, modList, enemyModList)
+		enemyModList:NewMod("Condition:OnIgnitedGround", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionEnemyBloodBoils", type = "check", ifEnemyCond = "BloodBoils", label = "Is enemy affected by Blood Boils?", apply = function(val, modList, enemyModList)
+		enemyModList:NewMod("Condition:BloodBoils", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionEnemyHighAlert", type = "check", ifEnemyCond = "HighAlert", label = "Is enemy on High Alert?", apply = function(val, modList, enemyModList)
+		enemyModList:NewMod("Condition:HighAlert", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "conditionEnemyDemon", type = "check", ifEnemyCond = "Demon", label = "Is enemy a Demon?", apply = function(val, modList, enemyModList)
+		enemyModList:NewMod("Condition:Demon", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "multiplierDarknessSpentPast8s", type = "count", ifMult = "DarknessSpentPast8s", label = "Darkness spent in past 8s:", apply = function(val, modList, enemyModList)
+		modList:NewMod("Multiplier:DarknessSpentPast8s", "BASE", val, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "multiplierDifferentCommandSkillsUsed", type = "count", ifMult = "DifferentCommandSkillsUsed", label = "# of different Command Skills used:", apply = function(val, modList, enemyModList)
+		modList:NewMod("Multiplier:DifferentCommandSkillsUsed", "BASE", val, "Config", { type = "Condition", var = "Combat" })
+	end },
+	{ var = "multiplierImpalesExtractedPast8s", type = "count", ifMult = "ImpalesExtractedPast8s", label = "# of Impales Extracted in the past 8s:", apply = function(val, modList, enemyModList)
+		modList:NewMod("Multiplier:ImpalesExtractedPast8s", "BASE", val, "Config", { type = "Condition", var = "Combat" })
+		if val > 0 then
+			modList:NewMod("Condition:ExtractedImpalePast8s", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
+		end
+	end },
+	{ var = "multiplierImpalesOnEnemy", type = "countAllowZero", label = "# of Impales on enemy (if not maximum):", ifEnemyMult = "ImpaleStacks", apply = function(val, modList, enemyModList)
 		enemyModList:NewMod("Multiplier:ImpaleStacks", "BASE", val, "Config", { type = "Condition", var = "Combat" })
 	end },
 	{ var = "multiplierFragileRegrowth", type = "count", label = "# of Fragile Regrowth Stacks:", ifMult = "FragileRegrowthCount", apply = function(val, modList, enemyModList)
@@ -1728,6 +1798,17 @@ Huge sets the radius to 11.
 	end },
 	{ var = "multiplierPoisonOnEnemy", type = "count", label = "# of Poisons on enemy (if not average):", ifFlag = "PoisonCanStack", implyCond = "Poisoned", apply = function(val, modList, enemyModList)
 		enemyModList:NewMod("Multiplier:PoisonStacks", "BASE", val, "Config", { type = "Condition", var = "Effective" })
+	end },
+	{ var = "conditionEnemyNecroticPoisoned", type = "check", label = "Is the enemy affected by Necrotic Poison?", ifEnemyCond = "NecroticPoisoned", implyCond = "Poisoned", apply = function(val, modList, enemyModList)
+		enemyModList:NewMod("Condition:NecroticPoisoned", "FLAG", true, "Config", { type = "Condition", var = "Effective" })
+		enemyModList:NewMod("Condition:Poisoned", "FLAG", true, "Config", { type = "Condition", var = "Effective" })
+	end },
+	{ var = "multiplierNecroticPoisonOnEnemy", type = "count", label = "# of Necrotic Poisons on enemy:", ifEnemyMult = "NecroticPoisonStacks", implyCond = "NecroticPoisoned", apply = function(val, modList, enemyModList)
+		enemyModList:NewMod("Multiplier:NecroticPoisonStacks", "BASE", val, "Config", { type = "Condition", var = "Effective" })
+		if val > 0 then
+			enemyModList:NewMod("Condition:NecroticPoisoned", "FLAG", true, "Config", { type = "Condition", var = "Effective" })
+			enemyModList:NewMod("Condition:Poisoned", "FLAG", true, "Config", { type = "Condition", var = "Effective" })
+		end
 	end },
 	{ var = "decayInflictedPerSecond", type = "count", label = "Additional Decay inflicted per second:", ifFlag = "DecayInteraction", tooltip = "Decay inflicted on the enemy per second by sources Path of Building does not calculate,\nsuch as Herald of Chayula or allies.\nThis is added to the Decay inflicted by your skills when working out how long the enemy has Decay.", apply = function(val, modList, enemyModList)
 		modList:NewMod("DecayInflictedPerSecond", "BASE", val, "Config")

@@ -416,14 +416,87 @@ function ItemClass:GetVariantGroupOptions(groupId, excludeSelected)
 	return options
 end
 
+function ItemClass:IsBeta()
+	return self.isBeta == true
+end
+
+function ItemClass:IsBetaVersionLabel(label)
+	if type(label) ~= "string" then
+		return false
+	end
+	return label:match("^Pre ") ~= nil or label:match("%(Pre %d") ~= nil or label:match("^0%.%d") ~= nil or label == "Legacy"
+end
+
+function ItemClass:FormatVersionLabel(label)
+	if type(label) ~= "string" then
+		return label
+	end
+	if self:IsBetaVersionLabel(label) and not label:find("(Beta)", 1, true) then
+		return label .. " (Beta)"
+	end
+	return label
+end
+
+function ItemClass:GetVersionDisplayList()
+	if not self.versionList then
+		return nil
+	end
+	local displayList = { }
+	for i, versionName in ipairs(self.versionList) do
+		displayList[i] = self:FormatVersionLabel(versionName)
+	end
+	return displayList
+end
+
+function ItemClass:GetSelectedVersionDisplay()
+	if self.versionList and self.selectedVersion and self.versionList[self.selectedVersion] then
+		return self:FormatVersionLabel(self.versionList[self.selectedVersion])
+	end
+end
+
+function ItemClass:GetVariantDisplayLabel(index)
+	if self.variantList and index and self.variantList[index] then
+		return self:FormatVersionLabel(self.variantList[index])
+	end
+end
+
+function ItemClass:GetVariantDisplayList()
+	if not self.variantList then
+		return nil
+	end
+	local displayList = { }
+	for i, variantName in ipairs(self.variantList) do
+		displayList[i] = self:FormatVersionLabel(variantName)
+	end
+	return displayList
+end
+
 function ItemClass:NormaliseVariantSelections()
 	if self.versionList and #self.versionList > 0 then
-		self.selectedVersion = m_max(1, m_min(#self.versionList, self.selectedVersion or #self.versionList))
+		local defaultVersion = #self.versionList
+		for i, versionName in ipairs(self.versionList) do
+			if versionName == "Current" or versionName == "1.0" then
+				defaultVersion = i
+				break
+			end
+		end
+		self.defaultVersion = defaultVersion
+		self.selectedVersion = m_max(1, m_min(#self.versionList, self.selectedVersion or defaultVersion))
+		self.versionDisplayList = self:GetVersionDisplayList()
 	else
+		self.defaultVersion = nil
 		self.selectedVersion = nil
+		self.versionDisplayList = nil
 	end
 	if self:HasIndependentVariants() then
-		self.variant = m_max(1, m_min(#self.variantList, self.variant or #self.variantList))
+		local defaultVariant = #self.variantList
+		for i, variantName in ipairs(self.variantList) do
+			if variantName == "Current" or variantName == "1.0" then
+				defaultVariant = i
+				break
+			end
+		end
+		self.variant = m_max(1, m_min(#self.variantList, self.variant or defaultVariant))
 	end
 	self.variantGroupSelections = self.variantGroupSelections or { }
 	for groupId in pairs(self.variantGroupSelections) do
@@ -527,6 +600,9 @@ function ItemClass:ParseRaw(raw, rarity, highQuality, forcedBaseId)
 	self.canBeAnointed = nil
 	self.fractured = nil
 	self.canHaveCatalyst = nil
+	self.isBeta = false
+	self.defaultVersion = nil
+	self.versionDisplayList = nil
 	self.rawLines = { }
 	-- Find non-blank lines and trim whitespace
 	for line in raw:gmatch("%s*([^\n]*%S)") do
@@ -1006,6 +1082,11 @@ function ItemClass:ParseRaw(raw, rarity, highQuality, forcedBaseId)
 					t_insert(self.upgradePaths, specVal)
 				elseif specName == "Source" then
 					self.source = specVal
+					if specVal == "No longer obtainable" then
+						self.isBeta = true
+					end
+				elseif specName == "Beta" then
+					self.isBeta = (specVal == "true")
 				elseif specName == "Cluster Jewel Skill" then
 					if self.clusterJewel and self.clusterJewel.skills[specVal] then
 						self.clusterJewelSkill = specVal
@@ -1453,7 +1534,14 @@ function ItemClass:ParseRaw(raw, rarity, highQuality, forcedBaseId)
 		l = l + 1
 	end
 	if self.variantList and not self:HasVariantGroups() then
-		self.variant = m_min(#self.variantList, self.variant or #self.variantList)
+		local defaultVariant = #self.variantList
+		for i, variantName in ipairs(self.variantList) do
+			if variantName == "Current" or variantName == "1.0" then
+				defaultVariant = i
+				break
+			end
+		end
+		self.variant = m_min(#self.variantList, self.variant or defaultVariant)
 		if self.hasAltVariant then
 			self.variantAlt = m_min(#self.variantList, self.variantAlt or #self.variantList)
 		end
@@ -1830,6 +1918,9 @@ function ItemClass:ParseRaw(raw, rarity, highQuality, forcedBaseId)
 	if self.base then
 		local dbItem = self:GetUniqueDBItem()
 		if dbItem then
+			if dbItem.isBeta then
+				self.isBeta = true
+			end
 			self.requirements.naturalLevel = m_max(dbItem.requirements.naturalLevel or dbItem.requirements.level, self.base.req.level or 0)
 		else
 			if not self.requirements.level then
@@ -2073,6 +2164,9 @@ function ItemClass:BuildRaw()
 	end
 	if self.unreleased then
 		t_insert(rawLines, "Unreleased: true")
+	end
+	if self.isBeta then
+		t_insert(rawLines, "Beta: true")
 	end
 	if self.crafted then
 		t_insert(rawLines, "Crafted: true")
@@ -2335,8 +2429,16 @@ function ItemClass:BuildRaw()
 end
 
 function ItemClass:BuildAndParseRaw()
+	local source = self.source
+	local isBeta = self.isBeta
 	local raw = self:BuildRaw()
 	self:ParseRaw(raw)
+	if source and not self.source then
+		self.source = source
+	end
+	if isBeta then
+		self.isBeta = true
+	end
 end
 
 -- Rebuild rune modifiers using the item's runes

@@ -328,7 +328,7 @@ function CalcsTabClass:Draw(viewPort, inputEvents)
 			colY[c] = m_max(colY[1], colY[2], colY[3])
 		end
 		for _, section in ipairs(self.sectionList) do
-			if section.enabled and not section.isOverlay and (main.portraitMode and section.group == 2 or section.group == 3) then
+			if section.enabled and not section.isOverlay and ((maxCol < 4 or main.portraitMode) and section.group == 2 or section.group == 3) then
 				local col = 3
 				if colY[col] + section.height + 4 >= m_max(viewPort.y + viewPort.height, maxY) then
 					-- No room in the 4th column, find the highest available location in columns 1-4
@@ -776,15 +776,55 @@ function CalcsTabClass:CalculatePowerStat(selection, original, modified)
 end
 
 function CalcsTabClass:CalculateCombinedOffDefStat(original, modified)
-	local defence = (original.LifeUnreserved - modified.LifeUnreserved) / m_max(3000, modified.Life) +
-					(original.Armour - modified.Armour) / m_max(10000, modified.Armour) +
-					((original.EnergyShieldRecoveryCap or original.EnergyShield) - (modified.EnergyShieldRecoveryCap or modified.EnergyShield)) / m_max(3000, (modified.EnergyShieldRecoveryCap or modified.EnergyShield)) +
-					(original.Evasion - modified.Evasion) / m_max(10000, modified.Evasion) +
-					(original.LifeRegenRecovery - modified.LifeRegenRecovery) / 500 +
-					(original.EnergyShieldRegenRecovery - modified.EnergyShieldRegenRecovery) / 1000
-	local modifiedDps = modified.CombinedDPS + (modified.Minion and modified.Minion.CombinedDPS or 0)
-	local dpsIncr = original.CombinedDPS + (original.Minion and original.Minion.CombinedDPS or 0) - modifiedDps
-	return dpsIncr / modifiedDps, defence
+	local defence = ((original.LifeUnreserved or 0) - (modified.LifeUnreserved or 0)) / m_max(3000, modified.Life or 0) +
+					((original.Armour or 0) - (modified.Armour or 0)) / m_max(10000, modified.Armour or 0) +
+					((original.EnergyShieldRecoveryCap or original.EnergyShield or 0) - (modified.EnergyShieldRecoveryCap or modified.EnergyShield or 0)) / m_max(3000, (modified.EnergyShieldRecoveryCap or modified.EnergyShield or 0)) +
+					((original.Evasion or 0) - (modified.Evasion or 0)) / m_max(5000, modified.Evasion or 0) +
+					((original.Ward or 0) - (modified.Ward or 0)) / m_max(1500, modified.Ward or 0) +
+					((original.LifeRegenRecovery or 0) - (modified.LifeRegenRecovery or 0)) / 500 +
+					((original.EnergyShieldRegenRecovery or 0) - (modified.EnergyShieldRegenRecovery or 0)) / 1000 +
+					((original.DeflectionRating or 0) - (modified.DeflectionRating or 0)) / m_max(2000, modified.DeflectionRating or 0) * 0.3 +
+					((original.DeflectChance or 0) - (modified.DeflectChance or 0)) / 100 * 0.6 +
+					((original.EffectiveBlockChance or 0) - (modified.EffectiveBlockChance or 0)) / 100 * 0.8 +
+					((original.EffectiveSpellBlockChance or 0) - (modified.EffectiveSpellBlockChance or 0)) / 100 * 0.5 +
+					((original.AilmentThreshold or 0) - (modified.AilmentThreshold or 0)) / m_max(1000, modified.AilmentThreshold or 0) * 0.15 +
+					((original.ElementalAilmentThreshold or 0) - (modified.ElementalAilmentThreshold or 0)) / m_max(1000, modified.ElementalAilmentThreshold or 0) * 0.15 +
+					((original.StunThreshold or 0) - (modified.StunThreshold or 0)) / m_max(1000, modified.StunThreshold or 0) * 0.15
+
+	-- Account for Evasion chance EHP gain directly
+	local baseEvadeMult = 1 / m_max(0.05, 1 - (modified.EvadeChance or 0) / 100)
+	local newEvadeMult = 1 / m_max(0.05, 1 - (original.EvadeChance or 0) / 100)
+	defence = defence + (newEvadeMult - baseEvadeMult) / baseEvadeMult * 0.5
+
+	-- Account for Elemental and Chaos Resistance EHP gain (1 / (1 - res))
+	for _, resInfo in ipairs({ { "FireResist", 0.25 }, { "ColdResist", 0.25 }, { "LightningResist", 0.25 }, { "ChaosResist", 0.15 } }) do
+		local stat, weight = resInfo[1], resInfo[2]
+		local baseResMult = 1 / m_max(0.05, 1 - (modified[stat] or 0) / 100)
+		local newResMult = 1 / m_max(0.05, 1 - (original[stat] or 0) / 100)
+		defence = defence + (newResMult - baseResMult) / baseResMult * weight
+	end
+
+	-- Account for Energy Shield recharge delay reduction when character has ES
+	if (modified.EnergyShield or 0) > 0 and (modified.EnergyShieldRechargeDelay or 0) > 0 and (original.EnergyShieldRechargeDelay or 0) > 0 then
+		defence = defence + (modified.EnergyShieldRechargeDelay - original.EnergyShieldRechargeDelay) / modified.EnergyShieldRechargeDelay * 0.15
+	end
+
+	local modifiedDps = (modified.CombinedDPS or 0) + (modified.Minion and modified.Minion.CombinedDPS or 0)
+	local dpsIncr = (original.CombinedDPS or 0) + (original.Minion and original.Minion.CombinedDPS or 0) - modifiedDps
+	local offence = modifiedDps > 0 and (dpsIncr / modifiedDps) or 0
+	if math.abs(offence) < 0.0001 then
+		-- Surface offensive nodes whose impact is on single-stack / max-stack Poison or Impale mechanics
+		if (modified.PoisonMaxStackDPS or 0) > 0 and (original.PoisonMaxStackDPS or 0) ~= modified.PoisonMaxStackDPS then
+			offence = (original.PoisonMaxStackDPS - modified.PoisonMaxStackDPS) / modified.PoisonMaxStackDPS * 0.5
+		elseif (modified.PoisonSingleDPS or 0) > 0 and (original.PoisonSingleDPS or 0) ~= modified.PoisonSingleDPS then
+			offence = (original.PoisonSingleDPS - modified.PoisonSingleDPS) / modified.PoisonSingleDPS * 0.5
+		elseif (modified.ImpaleStoredDamage or 0) > 0 and (original.ImpaleStoredDamage or 0) ~= modified.ImpaleStoredDamage then
+			offence = (original.ImpaleStoredDamage - modified.ImpaleStoredDamage) / modified.ImpaleStoredDamage * 0.35
+		elseif (modified.ImpaleExtractPerHit or 0) > 0 and (original.ImpaleExtractPerHit or 0) ~= modified.ImpaleExtractPerHit then
+			offence = (original.ImpaleExtractPerHit - modified.ImpaleExtractPerHit) / modified.ImpaleExtractPerHit * 0.35
+		end
+	end
+	return offence, defence
 end
 
 function CalcsTabClass:GetMiscCalculator()

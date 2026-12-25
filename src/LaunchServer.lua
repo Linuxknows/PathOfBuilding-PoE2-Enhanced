@@ -5,10 +5,17 @@ local luaSocket = require("socket")
 local server = luaSocket.tcp4()
 local function bindSocket()
 	local res, err
-	-- `reuseaddr` being true here would allow other applications to reuse the same port
-	server:setoption("reuseaddr", false)
-	-- Bind to localhost explicitly instead of all interfaces because LuaSocket doesn't recognize something running on localhost as conflicting with `*` or `0.0.0.0`
-	res, err = server:bind("localhost", 49082) or server:bind("localhost", 49083) or server:bind("localhost", 49084)
+	-- Enable reuseaddr so rapid retries on Linux don't fail on TIME_WAIT sockets
+	pcall(function() server:setoption("reuseaddr", true) end)
+	-- Try each registered PoB OAuth callback port cleanly via pcall
+	for _, tryPort in ipairs({ 49082, 49083, 49084 }) do
+		local ok, bRes, bErr = pcall(function() return server:bind("localhost", tryPort) end)
+		if ok and bRes then
+			res, err = bRes, nil
+			break
+		end
+		err = ok and bErr or bRes
+	end
 	if not res then
 		server:close()
 	else
@@ -202,7 +209,7 @@ end
 -- Connections are still handled one at a time. That is sufficient here because the server only needs one valid
 -- callback, while the retry behavior protects it from unrelated connections.
 local attempt = 1
-local stopAt = os.time() + 60
+local stopAt = os.time() + 180
 local errMsg
 local shouldRetry, code, state = true, nil, nil
 while (os.time() < stopAt) and shouldRetry do

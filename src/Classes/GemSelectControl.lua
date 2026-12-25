@@ -113,7 +113,7 @@ function GemSelectClass:PopulateGemList()
 		if not gemData.grantedEffect.fromItem and not gemData.grantedEffect.fromTree and (self.sortGemsBy and gemData.tags[self.sortGemsBy] == true or not self.sortGemsBy) then
 			local levelRequirement = (gemData.grantedEffect.levels and gemData.grantedEffect.levels[1] and gemData.grantedEffect.levels[1].levelRequirement) or 1
 			if characterLevel >= levelRequirement or not matchLevel then
-				if self.skillsTab.showLegacyGems or not (self.skillsTab.showLegacyGems and gemData.grantedEffect.legacy) then
+				if self.skillsTab.showLegacyGems or not (gemData.isBeta or gemData.grantedEffect.isBeta) then
 					self.gems["Default:" .. gemId] = gemData
 				end
 			end
@@ -123,7 +123,7 @@ end
 
 function GemSelectClass:FilterSupport(gemId, gemData)
 	local showSupportTypes = self.skillsTab.showSupportGemTypes
-	if gemData.grantedEffect.legacy and not self.skillsTab.showLegacyGems then
+	if (gemData.isBeta or gemData.grantedEffect.isBeta) and not self.skillsTab.showLegacyGems then
 		return false
 	end
 	return (not gemData.grantedEffect.support
@@ -562,7 +562,7 @@ function GemSelectClass:Draw(viewPort, noTooltip)
 					SetDrawColor(colorCodes.INTELLIGENCE)
 				end
 			end
-			local gemText = gemData and gemData.name or "<No matches>"
+			local gemText = gemData and ((gemData.isBeta or gemData.grantedEffect.isBeta) and ("[Beta] " .. gemData.name) or gemData.name) or "<No matches>"
 			DrawString(0, y, "LEFT", height - 4, "VAR", gemText)
 			if gemData then
 				if gemData.grantedEffect.support and self.sortCache.canSupport[gemId] and self.sortCache.dpsColor[gemId] ~= "" then

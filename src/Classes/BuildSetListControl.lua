@@ -92,7 +92,7 @@ function BuildSetListClass:CustomLoadout(build)
 	end
 	local controls = {}
 	local specNameLookup = self.buildSetService:SpecNameLookup()
-	local buildName = build.specId > 0 and self.buildMode.treeTab.specList[build.specId].title or "New Loadout"
+	local buildName = (build.specId > 0 and self.buildMode.treeTab.specList[build.specId] and self.buildMode.treeTab.specList[build.specId].title) or "New Loadout"
 	controls.label = new("LabelControl"):LabelControl(nil, { 0, 20, 0, 16 }, "^7Enter name for this loadout:")
 	controls.edit = new("EditControl"):EditControl(nil, { 0, 40, 350, 20 }, buildName, nil, nil, 100, function(buf)
 		controls.save.enabled = specNameLookup[buf] == nil and buf:match("%S")
@@ -172,7 +172,12 @@ end
 function BuildSetListClass:GetRowValue(column, index, spec)
 	if column == 1 then
 		local used = spec:CountAllocNodes()
-		return (spec.treeVersion ~= latestTreeVersion and ("[" .. treeVersions[spec.treeVersion].display .. "] ") or "")
+		local verInfo = treeVersions[spec.treeVersion]
+		local verDisplay = verInfo and verInfo.display or spec.treeVersion
+		if verInfo and verInfo.isBeta and not verDisplay:find("Beta", 1, true) then
+			verDisplay = verDisplay .. " (Beta)"
+		end
+		return (spec.treeVersion ~= latestTreeVersion and ("[" .. verDisplay .. "] ") or "")
 			.. (spec.title or "Default")
 			..
 			" (" ..

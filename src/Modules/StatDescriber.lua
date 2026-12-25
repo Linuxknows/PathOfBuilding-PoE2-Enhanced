@@ -177,6 +177,15 @@ local function applySpecial(val, spec)
 		val[spec.v].min = val[spec.v].min / 10
 		val[spec.v].max = val[spec.v].max / 10
 		val[spec.v].fmt = ".2f"
+	elseif spec.k == "degrees_per_second_to_degrees_2dp_if_required" then
+		local minVal = val[spec.v].min ~= 0 and round(360 / val[spec.v].min, 2) or 0
+		local maxVal = val[spec.v].max ~= 0 and round(360 / val[spec.v].max, 2) or 0
+		if minVal > maxVal then
+			minVal, maxVal = maxVal, minVal
+		end
+		val[spec.v].min = minVal
+		val[spec.v].max = maxVal
+		val[spec.v].fmt = "g"
 	elseif spec.k == "30%_of_value" then
 		val[spec.v].min = val[spec.v].min * 0.3
 		val[spec.v].max = val[spec.v].max * 0.3

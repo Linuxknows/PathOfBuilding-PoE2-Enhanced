@@ -135,9 +135,14 @@ function SkillsTabClass:SkillsTab(build)
 		self.showSupportGemTypes = value.show
 	end)
 	self.controls.showSupportGemTypesLabel = new("LabelControl"):LabelControl({ "RIGHT", self.controls.showSupportGemTypes, "LEFT" }, { -4, 0, 0, 16 }, "^7Show support gems:")
-	self.controls.showLegacyGems = new("CheckBoxControl"):CheckBoxControl({ "TOPLEFT", self.controls.groupList, "BOTTOMLEFT" }, { optionInputsX, optionInputsY + 166, 20 }, "^7Show legacy gems:", function(state)
+	self.controls.showLegacyGems = new("CheckBoxControl"):CheckBoxControl({ "TOPLEFT", self.controls.groupList, "BOTTOMLEFT" }, { optionInputsX, optionInputsY + 166, 20 }, "^7Show Beta gems:", function(state)
 		self.showLegacyGems = state
-	end)
+		for _, slot in ipairs(self.gemSlots or { }) do
+			if slot.nameSpec and slot.nameSpec.PopulateGemList then
+				slot.nameSpec:PopulateGemList()
+			end
+		end
+	end, "Include pre-1.0 Beta gems that are no longer available in Path of Exile 2 1.0.")
 
 	-- Socket group details
 	if main.portraitMode then
@@ -1687,7 +1692,10 @@ function SkillsTabClass:AddSocketGroupTooltip(tooltip, socketGroup)
 		end
 		tooltip:AddLine(16, "^7Active Skill #"..index..":")
 		for _, skillEffect in ipairs(activeSkill.effectList) do
-			tooltip:AddLine(20, string.format("%s%s ^7%d%s/%d%s%s",
+			local ge = skillEffect.grantedEffect or (skillEffect.gemData and skillEffect.gemData.grantedEffect)
+			local isBeta = (skillEffect.gemData and skillEffect.gemData.isBeta) or (ge and (ge.isBeta or ge.legacy))
+			tooltip:AddLine(20, string.format("%s%s%s ^7%d%s/%d%s%s",
+				isBeta and "^xB0B0B0[Beta] " or "",
 				data.skillColorMap[skillEffect.grantedEffect.color or skillEffect.gemData and skillEffect.gemData.grantedEffect.color] or colorCodes.NORMAL,
 				skillEffect.srcInstance.nameSpec or skillEffect.grantedEffect.name,
 				skillEffect.srcInstance and skillEffect.srcInstance.level or skillEffect.level,
@@ -1738,7 +1746,9 @@ function SkillsTabClass:AddSocketGroupTooltip(tooltip, socketGroup)
 					reason = "(Cannot apply to any of the active skills)"
 				end
 			end
-			tooltip:AddLine(20, string.format("%s%s ^7%d%s/%d%s %s",
+			local isBeta = (gemInstance.gemData and gemInstance.gemData.isBeta) or (grantedEffect and (grantedEffect.isBeta or grantedEffect.legacy))
+			tooltip:AddLine(20, string.format("%s%s%s ^7%d%s/%d%s %s",
+				isBeta and "^xB0B0B0[Beta] " or "",
 				gemInstance.color,
 				(gemInstance.grantedEffect and gemInstance.grantedEffect.name) or (gemInstance.gemData and gemInstance.gemData.name) or gemInstance.nameSpec,
 				displayEffect.srcInstance and displayEffect.srcInstance.level or displayEffect.level,

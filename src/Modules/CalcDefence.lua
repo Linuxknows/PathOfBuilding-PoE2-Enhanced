@@ -776,15 +776,17 @@ end
 local function calcRecoup(output, breakdown, modDB, recoup, recoupType, damageType)
 	output[damageType .. recoupType .. "Recoup"] = recoup * output[recoupType .. "RecoveryRateMod"]
 	output["anyRecoup"] = output["anyRecoup"] + output[damageType .. recoupType .. "Recoup"]
+	local recoupDurationMult = 1 / m_max(calcLib.mod(modDB, nil, "RecoupSpeed"), 0.01)
+	local recoupDuration = ((modDB:Flag(nil, "4Second" .. recoupType .. "Recoup") or modDB:Flag(nil, "4SecondRecoup")) and 4 or 8) * recoupDurationMult
 	if breakdown then
 		if output[recoupType .. "RecoveryRateMod"] ~= 1 then
 			breakdown[damageType .. recoupType .. "Recoup"] = {
 				s_format("%d%% ^8(base)", recoup),
 				s_format("* %.2f ^8(recovery rate modifier)", output[recoupType .. "RecoveryRateMod"]),
-				s_format("= %.1f%% over %d seconds", output[damageType .. recoupType .. "Recoup"], (modDB:Flag(nil, "4Second" .. recoupType .. "Recoup") or modDB:Flag(nil, "4SecondRecoup")) and 4 or 8)
+				s_format("= %.1f%% over %.2f seconds", output[damageType .. recoupType .. "Recoup"], recoupDuration)
 			}
 		else
-			breakdown[damageType .. recoupType .. "Recoup"] = { s_format("%d%% over %d seconds", output[damageType .. recoupType .. "Recoup"], (modDB:Flag(nil, "4Second" .. recoupType .. "Recoup") or modDB:Flag(nil, "4SecondRecoup")) and 4 or 8) }
+			breakdown[damageType .. recoupType .. "Recoup"] = { s_format("%d%% over %.2f seconds", output[damageType .. recoupType .. "Recoup"], recoupDuration) }
 		end
 	end
 end
@@ -1564,13 +1566,30 @@ function calcs.defence(env, actor)
 			end
 		end
 
-		output.DeflectionRating = modDB:Sum("BASE", nil, "DeflectionRating") + (output.Evasion * modDB:Sum("BASE", nil, "EvasionGainAsDeflection") / 100 + output.Armour * modDB:Sum("BASE", nil, "ArmourGainAsDeflection") / 100) * calcLib.mod(modDB, nil, "DeflectionRating")
+		local missingArmourDeflection = 0
+		if modDB:Flag(nil, "DeflectionFromMissingArmour") and not modDB:Flag(nil, "ArmourCannotBeBroken") then
+			if modDB:Flag(nil, "Condition:ArmourFullyBroken") or modDB:Flag(nil, "Condition:FullyBrokenArmour") then
+				missingArmourDeflection = m_max(output.Armour or 0, 0)
+			else
+				local brokenStack = m_max(modDB:Sum("BASE", nil, "Multiplier:ArmourBreakStack"), 0)
+				if brokenStack > 0 then
+					missingArmourDeflection = m_min(m_max(output.Armour or 0, 0), brokenStack)
+				end
+			end
+		end
+		output.DeflectionRating = (modDB:Sum("BASE", nil, "DeflectionRating") + missingArmourDeflection + output.Evasion * modDB:Sum("BASE", nil, "EvasionGainAsDeflection") / 100 + output.Armour * modDB:Sum("BASE", nil, "ArmourGainAsDeflection") / 100) * calcLib.mod(modDB, nil, "DeflectionRating")
 		output.DeflectChance = calcs.deflectChance(output.DeflectionRating, enemyAccuracy)
-		if modDB:Flag(nil, "DeflectIsLucky") then
+		if (modDB:Flag(nil, "DeflectAllInStealth") and modDB:Flag(nil, "Condition:InStealth"))
+			or (modDB:Flag(nil, "DeflectAllWithEnduranceCharges") and (output.EnduranceCharges or 0) > 0) then
+			output.DeflectChance = 100
+		elseif modDB:Flag(nil, "DeflectIsLucky") or (modDB:Flag(nil, "LuckyDeflectOnStealthBreak") and modDB:Flag(nil, "Condition:StealthBrokenRecently")) then
 			local notDeflect = 1 - output.DeflectChance / 100
 			output.DeflectChance = (1 - notDeflect * notDeflect) * 100
 		end
-		output.DeflectEffect = m_min(m_max(data.misc.DeflectEffect + modDB:Sum("BASE", nil, "DeflectEffect"), 0), 100)
+		local deflectEffectBase = data.misc.DeflectEffect + modDB:Sum("BASE", nil, "DeflectEffect")
+		local deflectEffectInc = modDB:Sum("INC", nil, "DeflectEffect")
+		local deflectEffectMore = modDB:More(nil, "DeflectEffect")
+		output.DeflectEffect = m_min(m_max(deflectEffectBase * (1 + deflectEffectInc / 100) * deflectEffectMore, 0), 100)
 		if breakdown then
 			breakdown.DeflectChance = {
 				s_format("Enemy level: %d ^8(%s the Configuration tab)", env.enemyLevel, env.configInput.enemyLevel and "overridden from" or "can be overridden in"),
@@ -1763,16 +1782,17 @@ function calcs.defence(env, actor)
 
 	if output.EnergyShieldRechargeAppliesToLife or output.EnergyShieldRechargeAppliesToEnergyShield then
 		local inc = modDB:Sum("INC", nil, "EnergyShieldRecharge")
-		local more = modDB:More(nil, "EnergyShieldRecharge")
+		local rechargeIncMult = m_max(1 + inc / 100, 0)
+		local more = m_max(modDB:More(nil, "EnergyShieldRecharge"), 0)
 		if output.EnergyShieldRechargeAppliesToLife then
-			local recharge = output.Life * data.misc.EnergyShieldRechargeBase * (1 + inc/100) * more
+			local recharge = m_max(output.Life * data.misc.EnergyShieldRechargeBase * rechargeIncMult * more, 0)
 			output.LifeRecharge = round(recharge * output.LifeRecoveryRateMod, 1)
 			if breakdown then
 				breakdown.LifeRecharge = { }
 				breakdown.multiChain(breakdown.LifeRecharge, {
 					label = "Recharge rate:",
 					base = { "%.1f ^8(%.1f%% per second)", output.Life * data.misc.EnergyShieldRechargeBase, data.misc.EnergyShieldRechargeBase * 100 },
-					{ "%.2f ^8(increased/reduced)", 1 + inc/100 },
+					{ "%.2f ^8(increased/reduced)", rechargeIncMult },
 					{ "%.2f ^8(more/less)", more },
 					total = s_format("= %.1f ^8per second", recharge),
 				})
@@ -1785,14 +1805,14 @@ function calcs.defence(env, actor)
 			end
 		end
 		if output.EnergyShieldRechargeAppliesToEnergyShield then
-			local recharge = output.EnergyShield * data.misc.EnergyShieldRechargeBase * (1 + inc/100) * more
+			local recharge = m_max(output.EnergyShield * data.misc.EnergyShieldRechargeBase * rechargeIncMult * more, 0)
 			output.EnergyShieldRecharge = round(recharge * output.EnergyShieldRecoveryRateMod, 1)
 			if breakdown then
 				breakdown.EnergyShieldRecharge = { }
 				breakdown.multiChain(breakdown.EnergyShieldRecharge, {
 					label = "Recharge rate:",
 					base = { "%.1f ^8(%.1f%% per second)", output.EnergyShield * data.misc.EnergyShieldRechargeBase, data.misc.EnergyShieldRechargeBase * 100 },
-					{ "%.2f ^8(increased/reduced)", 1 + inc/100 },
+					{ "%.2f ^8(increased/reduced)", rechargeIncMult },
 					{ "%.2f ^8(more/less)", more },
 					total = s_format("= %.1f ^8per second", recharge),
 				})
@@ -1804,13 +1824,14 @@ function calcs.defence(env, actor)
 				})
 			end
 		end
-		local rechargeBase = modDB:Override(nil, "EnergyShieldRechargeBase") or (data.misc.EnergyShieldRechargeDelay + modDB:Sum("BASE", nil, "EnergyShieldRechargeFaster"))
-		output.EnergyShieldRechargeDelay = rechargeBase / (1 + modDB:Sum("INC", nil, "EnergyShieldRechargeFaster") / 100)
+		local rechargeBase = modDB:Override(nil, "EnergyShieldRechargeBase") or m_max(data.misc.EnergyShieldRechargeDelay + modDB:Sum("BASE", nil, "EnergyShieldRechargeFaster"), 0)
+		local rechargeFasterMod = m_max(1 + modDB:Sum("INC", nil, "EnergyShieldRechargeFaster") / 100, 0.01)
+		output.EnergyShieldRechargeDelay = rechargeBase / rechargeFasterMod
 		if breakdown then
 			if output.EnergyShieldRechargeDelay ~= rechargeBase then
 				breakdown.EnergyShieldRechargeDelay = {
 					s_format("%.2fs ^8(base)", rechargeBase),
-					s_format("/ %.2f ^8(faster start)", 1 + modDB:Sum("INC", nil, "EnergyShieldRechargeFaster") / 100),
+					s_format("/ %.2f ^8(faster start)", rechargeFasterMod),
 					s_format("= %.2fs", output.EnergyShieldRechargeDelay)
 				}
 			end
@@ -1822,9 +1843,13 @@ function calcs.defence(env, actor)
 	do
 		-- base Life/Mana/Energy Shield Recoup calcs
 		output["anyRecoup"] = 0
+		local deflectedFrac = m_min(m_max(output.DeflectChance or 0, 0), 100) / 100
+		local deflectedCfg = { skillCond = { DeflectedHit = true } }
 		local recoupTypeList = {"Life", "Mana", "EnergyShield"}
 		for _, recoupType in ipairs(recoupTypeList) do
-			local recoup = modDB:Sum("BASE", nil, recoupType.."Recoup")
+			local baseRecoup = modDB:Sum("BASE", nil, recoupType.."Recoup")
+			local deflectedExtra = modDB:Sum("BASE", deflectedCfg, recoupType.."Recoup") - baseRecoup
+			local recoup = baseRecoup + deflectedExtra * deflectedFrac
 			calcRecoup(output, breakdown, modDB, recoup, recoupType, "")
 
 			if modDB:Flag(nil, "Add"..recoupType.."RecoupToEnergyShieldRecoup") then -- Sacrosanctum
@@ -1835,7 +1860,9 @@ function calcs.defence(env, actor)
 		-- iterate over each damageType and add to base Life/Mana/Energy Shield Recoup
 		for _, recoupType in ipairs(recoupTypeList) do
 			for _, damageType in ipairs(dmgTypeList) do
-				local recoup = modDB:Sum("BASE", nil, damageType..recoupType.."Recoup")
+				local baseRecoup = modDB:Sum("BASE", nil, damageType..recoupType.."Recoup")
+				local deflectedExtra = modDB:Sum("BASE", deflectedCfg, damageType..recoupType.."Recoup") - baseRecoup
+				local recoup = baseRecoup + deflectedExtra * deflectedFrac
 				calcRecoup(output, breakdown, modDB, recoup, recoupType, damageType)
 
 				if modDB:Flag(nil, "Add"..recoupType.."RecoupToEnergyShieldRecoup") then -- Sacrosanctum
@@ -1965,8 +1992,14 @@ function calcs.defence(env, actor)
 		end
 	end
 
-	-- TODO: Calculate elemental ailment threshold by refactoring calcLib.val to allow for multiple mods, similar to calcLib.mod
+	-- Calculate generic and Elemental Ailment Thresholds separately (generic modifiers apply to both)
 	output.AilmentThreshold = calcLib.val(modDB, "AilmentThreshold")
+	do
+		local base = modDB:Sum("BASE", nil, "AilmentThreshold", "ElementalAilmentThreshold")
+		local inc = modDB:Sum("INC", nil, "AilmentThreshold", "ElementalAilmentThreshold")
+		local more = modDB:More(nil, "AilmentThreshold", "ElementalAilmentThreshold")
+		output.ElementalAilmentThreshold = m_floor(base * (1 + inc / 100) * more)
+	end
 	for _, ailment in ipairs(data.nonElementalAilmentTypeList) do
 		output[ailment.."AvoidChance"] = modDB:Flag(nil, ailment.."Immune") and 100 or m_floor(m_min(modDB:Sum("BASE", nil, "Avoid"..ailment, "AvoidAilments"), 100))
 	end
@@ -2277,7 +2310,21 @@ function calcs.buildDefenceEstimations(env, actor)
 			end
 
 			-- Add min-max enemy damage from mods
-			enemyDamage = enemyDamage + (enemyDB:Sum("BASE", enemyCfg, (damageType.."Min")) + enemyDB:Sum("BASE", enemyCfg, (damageType.."Max"))) / 2
+			local enemyMinMod = enemyDB:Sum("BASE", enemyCfg, (damageType.."Min"))
+			local enemyMaxMod = enemyDB:Sum("BASE", enemyCfg, (damageType.."Max"))
+			enemyDamage = enemyDamage + (enemyMinMod + enemyMaxMod) / 2
+			local unluckyProb = m_min(100, (modDB:Flag(nil, "EnemyDamageIsUnlucky") or modDB:Flag(nil, "Enemy"..damageType.."DamageIsUnlucky")) and 100 or modDB:Sum("BASE", nil, "EnemyDamageUnluckyChance")) / 100
+			local unluckyMult = 1
+			if env.mode_effective and unluckyProb > 0 and enemyDamage > 0 then
+				if enemyMinMod ~= enemyMaxMod and (enemyMinMod + enemyMaxMod) / 2 >= enemyDamage then
+					local unluckyAvg = (2 * enemyMinMod + enemyMaxMod) / 3
+					unluckyMult = ((1 - unluckyProb) * enemyDamage + unluckyProb * unluckyAvg) / enemyDamage
+				else
+					local spread = (damageType == "Lightning") and 0.8 or 0.2
+					unluckyMult = 1 - unluckyProb * spread / 3
+				end
+				enemyDamage = enemyDamage * unluckyMult
+			end
 
 			-- Conversion and Gain As Mods
 			local conversionTotal = 0
@@ -2619,7 +2666,14 @@ function calcs.buildDefenceEstimations(env, actor)
 			takenMult = (output[damageType.."SpellTakenHitMult"] + output[damageType.."AttackTakenHitMult"]) / 2
 			spellSuppressMult = output.EffectiveSpellSuppressionChance == 100 and (1 - output.SpellSuppressionEffect / 100 / 2) or 1
 		end
-		local deflectMulti = output.DeflectChance == 100 and (1 - output.DeflectEffect / 100) or 1
+		local critDeflectBonus = modDB:Sum("BASE", nil, "DeflectCritDamagePrevent")
+		local effectiveDeflectEffect = output.DeflectEffect
+		if critDeflectBonus ~= 0 and output.EnemyCritEffect and output.EnemyCritEffect > 1 then
+			local critFrac = (output.EnemyCritEffect - 1) / output.EnemyCritEffect
+			local critDeflectEffect = m_min(m_max(output.DeflectEffect + critDeflectBonus * (1 + modDB:Sum("INC", nil, "DeflectEffect") / 100) * modDB:More(nil, "DeflectEffect"), 0), 100)
+			effectiveDeflectEffect = output.DeflectEffect * (1 - critFrac) + critDeflectEffect * critFrac
+		end
+		local deflectMulti = output.DeflectChance == 100 and (1 - effectiveDeflectEffect / 100) or 1
 		output[damageType.."EffectiveAppliedArmour"] = effectiveAppliedArmour
 		output[damageType.."ResistTakenHitMulti"] = resMult
 		local afterReductionMulti = takenMult * spellSuppressMult * deflectMulti
@@ -2741,6 +2795,17 @@ function calcs.buildDefenceEstimations(env, actor)
 		output.StunThreshold = (stunThresholdBase + StunThresholdModBase) * StunThresholdInc * StunThresholdMore
 
 		local notAvoidChance = modDB:Flag(nil, "StunImmune") and 0 or 100 - m_min(modDB:Sum("BASE", nil, "AvoidStun"), 100)
+		local deflectedStunAvoided = false
+		if notAvoidChance > 0 and (output.DeflectChance or 0) > 0 then
+			local deflectedCfg = { skillCond = { DeflectedHit = true } }
+			local deflectedImmune = modDB:Flag(nil, "AvoidLightStunWhenDeflected") or modDB:Flag(deflectedCfg, "StunImmune")
+			local deflectedNotAvoid = deflectedImmune and 0 or (100 - m_min(modDB:Sum("BASE", deflectedCfg, "AvoidStun"), 100))
+			if deflectedNotAvoid < notAvoidChance then
+				local deflectFrac = m_min(m_max(output.DeflectChance, 0), 100) / 100
+				notAvoidChance = notAvoidChance * (1 - deflectFrac) + deflectedNotAvoid * deflectFrac
+				deflectedStunAvoided = true
+			end
+		end
 		if output.EnergyShield > output["totalTakenHit"] and not env.modDB:Flag(nil, "EnergyShieldProtectsMana") then
 			notAvoidChance = notAvoidChance * 0.5
 		end
@@ -3281,7 +3346,14 @@ function calcs.buildDefenceEstimations(env, actor)
 				DamageIn.EnergyShieldWhenHit = (DamageIn.EnergyShieldWhenHit or 0) + output.EnergyShieldOnSuppress * ( damageCategoryConfig == "Average" and 0.5 or 1 )
 				DamageIn.LifeWhenHit = (DamageIn.LifeWhenHit or 0) + output.LifeOnSuppress * ( damageCategoryConfig == "Average" and 0.5 or 1 )
 			end
-			local effectiveDeflectMulti = output.DeflectChance < 100 and 1 - output.DeflectChance * output.DeflectEffect / 10000 or 1
+			local critDeflectBonus = modDB:Sum("BASE", nil, "DeflectCritDamagePrevent")
+			local effectiveDeflectEffect = output.DeflectEffect
+			if critDeflectBonus ~= 0 and output.EnemyCritEffect and output.EnemyCritEffect > 1 then
+				local critFrac = (output.EnemyCritEffect - 1) / output.EnemyCritEffect
+				local critDeflectEffect = m_min(m_max(output.DeflectEffect + critDeflectBonus * (1 + modDB:Sum("INC", nil, "DeflectEffect") / 100) * modDB:More(nil, "DeflectEffect"), 0), 100)
+				effectiveDeflectEffect = output.DeflectEffect * (1 - critFrac) + critDeflectEffect * critFrac
+			end
+			local effectiveDeflectMulti = output.DeflectChance < 100 and 1 - output.DeflectChance * effectiveDeflectEffect / 10000 or 1
 			-- extra avoid chance
 			if damageCategoryConfig == "Projectile" or damageCategoryConfig == "SpellProjectile" then
 				ExtraAvoidChance = ExtraAvoidChance + output.AvoidProjectilesChance
@@ -3445,7 +3517,7 @@ function calcs.buildDefenceEstimations(env, actor)
 		end
 		local recoupTypeList = {"Life", "Mana", "EnergyShield"}
 		for i, recoupType in ipairs(recoupTypeList) do
-			local recoupTime = (modDB:Flag(nil, "4Second"..recoupType.."Recoup") or modDB:Flag(nil, "4SecondRecoup")) and 4 or 8
+			local recoupTime = ((modDB:Flag(nil, "4Second"..recoupType.."Recoup") or modDB:Flag(nil, "4SecondRecoup")) and 4 or 8) / m_max(calcLib.mod(modDB, nil, "RecoupSpeed"), 0.01)
 			output["Total"..recoupType.."RecoupRecovery"] = (output[recoupType.."Recoup"] or 0) / 100 * totalDamage
 			if (output["Elemental"..recoupType.."Recoup"] or 0) > 0 and totalElementalDamage > 0 then
 				output["Total"..recoupType.."RecoupRecovery"] = output["Total"..recoupType.."RecoupRecovery"] + output["Elemental"..recoupType.."Recoup"] / 100 * totalElementalDamage

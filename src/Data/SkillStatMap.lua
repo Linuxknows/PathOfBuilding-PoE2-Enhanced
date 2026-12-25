@@ -4,7 +4,7 @@
 -- Stat data (c) Grinding Gear Games
 --
 return function(mod, flag, skill)
-	return {
+	local statMap = {
 --
 -- Skill data modifiers
 --
@@ -700,7 +700,7 @@ return function(mod, flag, skill)
 	mod("DazeChance", "BASE", nil),
 },
 ["cannot_be_stunned_while_leeching"] = {
-	mod("AvoidStun", "BASE", 100, { type = "Condition", var = "Leeching"}),
+	mod("AvoidStun", "BASE", 100, 0, 0, { type = "Condition", var = "Leeching"}),
 },
 ["base_avoid_stun_%"] = {
 	mod("AvoidStun", "BASE", nil),
@@ -2505,6 +2505,52 @@ return function(mod, flag, skill)
 ["impale_debuff_effect_+%"] = {
 	mod("ImpaleEffect", "INC", nil)
 },
+["impale_magnitude_+%"] = {
+	mod("ImpaleEffect", "INC", nil)
+},
+["active_skill_impale_magnitude_+%_final"] = {
+	mod("ImpaleEffect", "MORE", nil)
+},
+["inflict_impale_X_times_on_hit"] = {
+	flag("AlwaysImpale"),
+	mod("ImpaleStacksPerHitBase", "MAX", nil),
+	flag("CannotExtractImpale"),
+},
+["ice_crystal_explosion_impales_X_times_on_hit"] = {
+	flag("AlwaysImpale"),
+	mod("ImpaleStacksPerHitBase", "MAX", nil),
+	flag("CannotExtractImpale"),
+},
+["cannot_impale"] = {
+	flag("CannotImpale"),
+},
+["cannot_extract_impale"] = {
+	flag("CannotExtractImpale"),
+},
+["extract_up_to_X_additional_impale_stacks_on_hit"] = {
+	mod("ImpaleExtractCount", "BASE", nil),
+},
+["spells_can_extract_impale"] = {
+	flag("SpellsCanExtractImpale"),
+},
+["impales_are_spectral"] = {
+	flag("SpectralImpale"),
+},
+["base_cold_damage_can_impale"] = {
+	flag("ColdCanImpale"),
+},
+["ice_crystal_explosion_cold_damage_can_impale"] = {
+	flag("ColdCanImpale"),
+},
+["base_modifiers_to_number_of_projectiles_instead_apply_to_number_of_impales_inflicted"] = {
+	flag("ProjectileCountAppliesToImpaleStacks"),
+},
+["graven_stakes_explosion_hit_damage_+%_final_per_impale_on_attached_target"] = {
+	mod("Damage", "MORE", nil, ModFlag.Hit, 0, { type = "Multiplier", var = "ImpaleStacks", actor = "enemy" }),
+},
+["blade_vortex_damage_+%_final_per_additional_impale_extracted"] = {
+	mod("Damage", "MORE", nil, 0, 0, { type = "Multiplier", var = "ImpalesExtracted" }),
+},
 ["spell_impale_on_crit_%_chance"] = {
 	mod("ImpaleChance", "BASE", nil, ModFlag.Spell, 0, { type = "Condition", var = "CriticalStrike" })
 },
@@ -3524,4 +3570,9 @@ return function(mod, flag, skill)
 	-- Display Only
 },
 }
+local extraLoader = LoadModule("Data/SkillStatMapPoE2Extra")
+if extraLoader then
+	extraLoader(statMap, mod, flag, skill)
+end
+return statMap
 end

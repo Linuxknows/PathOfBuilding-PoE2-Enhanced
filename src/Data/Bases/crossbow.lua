@@ -247,7 +247,7 @@ itemBases["Metadata/Items/Weapons/TwoHandWeapons/Crossbows/FourCrossbowVerisium3
 	socketLimit = 4,
 	tags = { crossbow = true, default = true, ezomyte_basetype = true, ranged = true, runeforged = true, two_hand_weapon = true, twohand = true, weapon = true, },
 	implicitModTypes = { },
-	weapon = { PhysicalMin = 4, PhysicalMax = 40, LightningMin = 25, LightningMax = 230, LightningMax = 67, CritChanceBase = 5, AttackRateBase = 1.5, Range = 120, ReloadTimeBase = 0.75, },
+	weapon = { PhysicalMin = 4, PhysicalMax = 40, LightningMin = 25, LightningMax = 230, CritChanceBase = 5, AttackRateBase = 1.5, Range = 120, ReloadTimeBase = 0.75, },
 	req = { level = 38, str = 39, dex = 39, },
 }
 itemBases["Metadata/Items/Weapons/TwoHandWeapons/Crossbows/FourCrossbowVerisium5a"] = {

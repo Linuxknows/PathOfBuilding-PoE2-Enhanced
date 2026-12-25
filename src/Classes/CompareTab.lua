@@ -789,8 +789,13 @@ function CompareTabClass:InitControls()
 	-- Build version dropdown list (shared between left and right)
 	self.treeVersionDropdownList = {}
 	for _, num in ipairs(treeVersionList) do
+		local verInfo = treeVersions[num]
+		local lbl = verInfo and verInfo.display or num
+		if verInfo and verInfo.isBeta and not lbl:find("Beta", 1, true) then
+			lbl = lbl .. " (Beta)"
+		end
 		t_insert(self.treeVersionDropdownList, {
-			label = treeVersions[num].display,
+			label = lbl,
 			value = num
 		})
 	end
@@ -905,6 +910,9 @@ function CompareTabClass:InitControls()
 		end
 	end)
 	self.controls.leftVersionSelect.shown = treeFooterShown
+	self.controls.leftVersionSelect.maxDroppedWidth = 220
+	self.controls.leftVersionSelect.enableDroppedWidth = true
+	self.controls.leftVersionSelect:CheckDroppedWidth(true)
 
 	-- Left search (footer, side-by-side only)
 	self.controls.leftTreeSearch = new("EditControl"):EditControl({ "TOPLEFT", self.controls.leftFooterAnchor, "TOPLEFT" }, { 0, 0, 200, 20 }, "", "Search", "%c", 100, function(buf)
@@ -938,6 +946,9 @@ function CompareTabClass:InitControls()
 		end
 	end)
 	self.controls.rightVersionSelect.shown = treeFooterShown
+	self.controls.rightVersionSelect.maxDroppedWidth = 220
+	self.controls.rightVersionSelect.enableDroppedWidth = true
+	self.controls.rightVersionSelect:CheckDroppedWidth(true)
 
 	-- Copy compared tree to primary build
 	self.controls.copySpecBtn = new("ButtonControl"):ButtonControl({ "LEFT", self.controls.rightVersionSelect, "RIGHT" }, { 4, 0, 76, 20 }, "Copy tree", function()
@@ -1738,6 +1749,13 @@ function CompareTabClass:Draw(viewPort, inputEvents)
 		return 0
 	end
 
+	-- Compact set-selector widths cleanly at narrower viewports
+	local setSelectW = viewPort.width < 900 and m_max(72, m_floor((viewPort.width - 280) / 4)) or 150
+	self.controls.compareSpecSelect.width = setSelectW
+	self.controls.compareSkillSetSelect.width = setSelectW
+	self.controls.compareItemSetSelect.width = setSelectW
+	self.controls.compareConfigSetSelect.width = setSelectW
+
 	local contentVP = {
 		x = viewPort.x,
 		y = viewPort.y + LAYOUT.controlBarHeight,
@@ -1963,7 +1981,16 @@ function CompareTabClass:LayoutTreeView(contentVP, compareEntry)
 
 	if self.treeOverlayMode then
 		-- ========== OVERLAY MODE LAYOUT ==========
-		local specWidth = m_min(m_floor(contentVP.width * 0.25), 200)
+		local halfW = m_floor(contentVP.width / 2) - 6
+		local verW = halfW < 420 and 96 or 100
+		local copyW = halfW < 420 and 60 or 76
+		local copyUseW = halfW < 420 and 82 or 100
+		local leftSpecW = m_max(90, m_min(m_floor(contentVP.width * 0.25), halfW - verW - 10))
+		local rightSpecW = m_max(80, m_min(m_floor(contentVP.width * 0.25), halfW - verW - copyW - copyUseW - 14))
+		self.controls.leftVersionSelect.width = verW
+		self.controls.rightVersionSelect.width = verW
+		self.controls.copySpecBtn.width = copyW
+		self.controls.copySpecUseBtn.width = copyUseW
 
 		self.treeLayout = {
 			overlay = true,
@@ -1987,12 +2014,12 @@ function CompareTabClass:LayoutTreeView(contentVP, compareEntry)
 		-- Position spec/version in header row 1
 		self.controls.leftSpecSelect.x = contentVP.x + 4
 		self.controls.leftSpecSelect.y = contentVP.y + 8
-		self.controls.leftSpecSelect.width = specWidth
+		self.controls.leftSpecSelect.width = leftSpecW
 
 		local rightSpecX = contentVP.x + m_floor(contentVP.width / 2) + 4
 		self.controls.rightSpecSelect.x = rightSpecX
 		self.controls.rightSpecSelect.y = contentVP.y + 8
-		self.controls.rightSpecSelect.width = specWidth
+		self.controls.rightSpecSelect.width = rightSpecW
 
 		-- Overlay checkbox in header row 2
 		self.controls.treeOverlayCheck.x = contentVP.x + LAYOUT.treeOverlayCheckX
@@ -2006,7 +2033,15 @@ function CompareTabClass:LayoutTreeView(contentVP, compareEntry)
 		-- ========== SIDE-BY-SIDE MODE LAYOUT ==========
 		local halfWidth = m_floor(contentVP.width / 2) - 2
 		local rightAbsX = contentVP.x + halfWidth + 4
-		local specWidth = m_min(m_floor(halfWidth * 0.55), 200)
+		local verW = halfWidth < 420 and 96 or 100
+		local copyW = halfWidth < 420 and 60 or 76
+		local copyUseW = halfWidth < 420 and 82 or 100
+		local leftSpecW = m_max(90, m_min(m_floor(halfWidth * 0.55), halfWidth - verW - 10))
+		local rightSpecW = m_max(80, m_min(m_floor(halfWidth * 0.55), halfWidth - verW - copyW - copyUseW - 14))
+		self.controls.leftVersionSelect.width = verW
+		self.controls.rightVersionSelect.width = verW
+		self.controls.copySpecBtn.width = copyW
+		self.controls.copySpecUseBtn.width = copyUseW
 
 		self.treeLayout = {
 			overlay = false,
@@ -2034,11 +2069,11 @@ function CompareTabClass:LayoutTreeView(contentVP, compareEntry)
 		-- Position spec/version in header row 1
 		self.controls.leftSpecSelect.x = contentVP.x + 4
 		self.controls.leftSpecSelect.y = contentVP.y + 8
-		self.controls.leftSpecSelect.width = specWidth
+		self.controls.leftSpecSelect.width = leftSpecW
 
 		self.controls.rightSpecSelect.x = contentVP.x + m_floor(contentVP.width / 2) + 4
 		self.controls.rightSpecSelect.y = contentVP.y + 8
-		self.controls.rightSpecSelect.width = specWidth
+		self.controls.rightSpecSelect.width = rightSpecW
 
 		-- Overlay checkbox in header row 2
 		self.controls.treeOverlayCheck.x = contentVP.x + LAYOUT.treeOverlayCheckX
@@ -3313,7 +3348,7 @@ function CompareTabClass:DrawSummary(vp, compareEntry)
 	-- The list has a fixed height and its own internal scrollbar for rows.
 	-- Width matches the table columns (720) plus scrollbar (20px border/scroll area).
 	local listHeight = 250
-	local listWidth = 740
+	local listWidth = m_min(740, m_max(320, vp.width - LAYOUT.powerReportLeft - 24))
 	listControl.x = vp.x + LAYOUT.powerReportLeft
 	listControl.y = vp.y + headerReserve + drawY
 	listControl.width = listWidth
