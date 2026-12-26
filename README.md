@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/icon.png" alt="Plan of Exile 2" width="160" />
+</p>
+
 # Plan of Exile 2 (`v2.0.0`)
 
 ![Windows](https://img.shields.io/badge/Windows-x64%20.exe%20Installer%20%26%20Portable-0078D6?style=for-the-badge&logo=windows&logoColor=white)
@@ -19,7 +23,11 @@ Grab the package for your OS from the [Releases](https://github.com/Linuxknows/P
 | **macOS (Intel x64)** | **`Plan-of-Exile-2-macOS-x64.zip`** | Unzip and double-click **`Install Plan of Exile 2.command`** (or drag `Plan of Exile 2.app` to Applications). |
 | **Linux (x86_64)** | **`Plan-of-Exile-2-v2.0.0-Linux.zip`** | Unzip and run `./install.sh` (native dark OSD progress window + completion notification; installs `plan-of-exile-2` & `pob2`). |
 
-## Plan of Exile 2 (`v2.0.0`) Screenshots
+#<p align="center">
+  <img src="docs/icon.png" alt="Plan of Exile 2" width="160" />
+</p>
+
+# Plan of Exile 2 (`v2.0.0`) Screenshots
 
 ### 1:1 Equipment Paper Doll, Sockets, Roll Ranges & Full Live Hover Comparison
 ![Equipment Paper Doll, Sockets, Roll Ranges & Live Hover Comparison](docs/screenshots/equipment-studio.png)

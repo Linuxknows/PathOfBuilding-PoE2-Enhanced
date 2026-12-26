@@ -96,6 +96,13 @@ html, body {
   font-size: 20px;
   text-shadow: 0 0 10px rgba(214, 178, 113, 0.55);
 }
+.brand-icon {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 6px rgba(214, 178, 113, 0.35));
+}
 .brand-title {
   font-family: Georgia, "Times New Roman", serif;
   font-size: 14px;

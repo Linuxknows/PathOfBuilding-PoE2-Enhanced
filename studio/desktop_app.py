@@ -114,8 +114,17 @@ def run_gtk4_webkit6(url: str, on_close) -> bool:
             if gtk_settings is not None:
                 gtk_settings.set_property("gtk-application-prefer-dark-theme", True)
 
+            try:
+                Gtk.Window.set_default_icon_name("plan-of-exile-2")
+            except Exception:
+                pass
+
             win = Gtk.ApplicationWindow(application=self)
             win.set_title("Plan of Exile 2 — Path of Exile 2 Build Planner")
+            try:
+                win.set_icon_name("plan-of-exile-2")
+            except Exception:
+                pass
             win.set_default_size(1600, 960)
 
             webview = WebKit.WebView()
@@ -177,6 +186,12 @@ def run_gtk3_webkit2(url: str, on_close) -> bool:
 
     win = Gtk.Window(title="Plan of Exile 2 — Path of Exile 2 Build Planner")
     win.set_default_size(1600, 960)
+    icon_png = STUDIO_DIR / "icon.png"
+    if icon_png.is_file():
+        try:
+            win.set_icon_from_file(str(icon_png))
+        except Exception:
+            pass
     win.connect("destroy", lambda *_args: (on_close(), Gtk.main_quit()))
 
     webview = WebKit2.WebView()

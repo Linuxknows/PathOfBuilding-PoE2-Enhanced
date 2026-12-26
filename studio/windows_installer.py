@@ -47,6 +47,7 @@ def _create_windows_shortcut(shortcut_path: Path, target_exe: Path, work_dir: Pa
         f"$s = $ws.CreateShortcut('{str(shortcut_path).replace(chr(39), chr(39)*2)}'); "
         f"$s.TargetPath = '{str(target_exe).replace(chr(39), chr(39)*2)}'; "
         f"$s.WorkingDirectory = '{str(work_dir).replace(chr(39), chr(39)*2)}'; "
+        f"$s.IconLocation = '{str(target_exe).replace(chr(39), chr(39)*2)},0'; "
         f"$s.Description = '{desc.replace(chr(39), chr(39)*2)}'; "
         "$s.Save()"
     )
@@ -65,6 +66,16 @@ class WindowsInstallerOSD:
         self.root.geometry("540x270")
         self.root.resizable(False, False)
         self.root.configure(bg="#0e1017")
+        for _ico_cand in (
+            Path(getattr(sys, "_MEIPASS", "")) / "icon.ico",
+            Path(__file__).resolve().parent / "icon.ico",
+        ):
+            if _ico_cand.is_file():
+                try:
+                    self.root.iconbitmap(default=str(_ico_cand))
+                except Exception:
+                    pass
+                break
 
         # Center on screen
         self.root.update_idletasks()

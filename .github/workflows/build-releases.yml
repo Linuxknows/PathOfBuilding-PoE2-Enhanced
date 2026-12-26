@@ -52,6 +52,7 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --onedir --windowed `
             --name "Plan-of-Exile-2" `
+            --icon "studio/icon.ico" `
             --paths "studio" `
             --hidden-import "server" `
             --hidden-import "icon_fetcher" `
@@ -88,6 +89,8 @@ jobs:
           Copy-Item -Force $portableZip "$env:RUNNER_TEMP\payload.zip"
           pyinstaller --noconfirm --clean --onefile --windowed `
             --name "Plan-of-Exile-2-Windows-x64-Setup" `
+            --icon "studio/icon.ico" `
+            --add-data "studio/icon.ico;." `
             --add-data "$env:RUNNER_TEMP\payload.zip;." `
             studio/windows_installer.py
           Copy-Item -Force "dist\Plan-of-Exile-2-Windows-x64-Setup.exe" "release-out\Plan-of-Exile-2-Windows-x64-Setup.exe"
@@ -142,6 +145,7 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --onedir --windowed \
             --name "Plan of Exile 2" \
+            --icon "studio/icon.icns" \
             --osx-bundle-identifier "io.github.linuxknows.planofexile2" \
             --paths "studio" \
             --hidden-import "server" \
