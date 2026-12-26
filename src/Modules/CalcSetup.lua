@@ -2589,13 +2589,64 @@ function calcs.initEnv(build, mode, override, specEnv)
 				end
 
 				if index == env.mainSocketGroup and #socketGroupSkillList > 0 then
-					-- Select the main skill from this socket group
+					-- Select the main skill from this socket group.
+					-- If no explicit sub-skill was saved yet and sub-skill #1 is a non-damaging
+					-- container/totem/buff wrapper (e.g. Shockwave Totem, Ancestral Warrior Totem + Slam,
+					-- Siege/Artillery Ballista, Dark Effigy, Walking Calamity, Toxic Domain), default to
+					-- the first damaging sub-skill so DPS calculates automatically!
+					local function pickDefaultActiveSkillIndex(skillList)
+						if #skillList <= 1 then
+							return 1
+						end
+						local function isNonDamagingWrapper(sk)
+							local ae = sk and sk.activeEffect
+							local ge = ae and ae.grantedEffect
+							local ssIdx = ae and ((env.mode == "CALCS" and ae.statSetCalcs and ae.statSetCalcs.index) or (ae.statSet and ae.statSet.index)) or 1
+							local ss = ge and ge.statSets and ge.statSets[ssIdx]
+							if not ss then return false end
+							if sk.skillTypes and sk.skillTypes[SkillType.Minion] then
+								return false
+							end
+							-- Meta skills (Ancestral Warrior Totem, Spell Totem, Cast on Crit/Freeze/Shock, etc.)
+							-- wrap a socketed active skill in skillList[2+] that deals the actual damage.
+							if ge.skillTypes and ge.skillTypes[SkillType.Meta] then
+								return true
+							end
+							-- Buff/utility wrapper spells (e.g. Charged Staff, Dark Effigy, Lunar Blessing) without Hit/Damage/DoT/Attack
+							-- wrap a damaging additionalGrantedEffect in skillList[2+].
+							if ge.skillTypes and not ge.skillTypes[SkillType.Damage] and not ge.skillTypes[SkillType.Hit] and not ge.skillTypes[SkillType.DamageOverTime] and not ge.skillTypes[SkillType.Attack] then
+								return true
+							end
+							if ss.stats then
+								for _, s in ipairs(ss.stats) do
+									if s == "base_deal_no_damage" then
+										return true
+									end
+								end
+							end
+							if ge.skillTypes and (ge.skillTypes[SkillType.SummonsTotem] or ge.skillTypes[SkillType.Triggers]) and not (ss.baseFlags and (ss.baseFlags.hit or ss.baseFlags.attack or ss.baseFlags.spell)) then
+								return true
+							end
+							if not (ss.baseFlags and (ss.baseFlags.hit or ss.baseFlags.attack or ss.baseFlags.spell or ss.baseFlags.dot)) then
+								return true
+							end
+							return false
+						end
+						if isNonDamagingWrapper(skillList[1]) then
+							for si = 2, #skillList do
+								if not isNonDamagingWrapper(skillList[si]) then
+									return si
+								end
+							end
+						end
+						return 1
+					end
 					local activeSkillIndex
 					if env.mode == "CALCS" then
-						group.mainActiveSkillCalcs = m_min(#socketGroupSkillList, group.mainActiveSkillCalcs or 1)
+						group.mainActiveSkillCalcs = m_min(#socketGroupSkillList, group.mainActiveSkillCalcs or pickDefaultActiveSkillIndex(socketGroupSkillList))
 						activeSkillIndex = group.mainActiveSkillCalcs
 					else
-						activeSkillIndex = m_min(#socketGroupSkillList, group.mainActiveSkill or 1)
+						activeSkillIndex = m_min(#socketGroupSkillList, group.mainActiveSkill or pickDefaultActiveSkillIndex(socketGroupSkillList))
 						if env.mode == "MAIN" then
 							group.mainActiveSkill = activeSkillIndex
 						end

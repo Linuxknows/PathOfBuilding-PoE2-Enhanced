@@ -98,6 +98,20 @@ local function getSkillAsset(name)
 	return nil
 end
 
+local function getEffectiveOutputDps(o)
+	if not o then return 0, false end
+	local minO = o.Minion
+	local minDps = minO and m_max(minO.CombinedDPS or 0, minO.TotalDPS or 0, minO.TotalDotDPS or 0, minO.AverageDamage or 0) or 0
+	local playerDps = m_max(o.CombinedDPS or 0, o.TotalDPS or 0, o.TotalDotDPS or 0)
+	if playerDps <= 0 and minDps > 0 then
+		return minDps, true
+	end
+	if playerDps <= 0 and (o.AverageDamage or 0) > 0 then
+		return o.AverageDamage, false
+	end
+	return playerDps, false
+end
+
 local function fmtCompact(n)
 	n = tonumber(n) or 0
 	local absN = m_abs(n)
@@ -150,6 +164,74 @@ local function truncStr(s, maxChars)
 		i = lastEnd + 1
 	end
 	return s
+end
+
+local function buildSkillPartOptions(grp, activeGem, ge)
+	local opts = { }
+	local curIdx = 1
+	local curActiveIdx = (grp and grp.mainActiveSkill) or 1
+	local dsl = grp and grp.displaySkillList
+	if dsl and #dsl > 1 then
+		for ai, sk in ipairs(dsl) do
+			local ae = sk and sk.activeEffect
+			local sge = ae and ae.grantedEffect
+			local srcInst = ae and ae.srcInstance
+			local sname = (sge and sge.name) or ("Skill " .. ai)
+			local sets = (sge and sge.statSets) or { }
+			local curSS = (srcInst and srcInst.statSet and sge and srcInst.statSet[sge.id])
+				or (ae and ae.statSet and ae.statSet.index) or 1
+			if #sets > 1 then
+				for si, ss in ipairs(sets) do
+					t_insert(opts, {
+						label = s_format("%s: %s", truncStr(sname, 12), ss.label or ("Part " .. si)),
+						activeSkillIdx = ai,
+						statSetIdx = si,
+						grantedEffectId = sge and sge.id,
+						srcInstance = srcInst,
+					})
+					if ai == curActiveIdx and si == curSS then
+						curIdx = #opts
+					end
+				end
+			else
+				t_insert(opts, {
+					label = sname,
+					activeSkillIdx = ai,
+					statSetIdx = 1,
+					grantedEffectId = sge and sge.id,
+					srcInstance = srcInst,
+				})
+				if ai == curActiveIdx then
+					curIdx = #opts
+				end
+			end
+		end
+	elseif ge and ge.statSets and #ge.statSets > 1 then
+		local ae = dsl and dsl[1] and dsl[1].activeEffect
+		local curStatSet = (activeGem and activeGem.statSet and activeGem.statSet[ge.id])
+			or (ae and ae.statSet and ae.statSet.index) or 1
+		for si, ss in ipairs(ge.statSets) do
+			t_insert(opts, {
+				label = ss.label or ("Part " .. si),
+				activeSkillIdx = 1,
+				statSetIdx = si,
+				grantedEffectId = ge.id,
+				srcInstance = activeGem,
+			})
+			if si == curStatSet then
+				curIdx = #opts
+			end
+		end
+	else
+		t_insert(opts, {
+			label = (ge and ge.statSets and ge.statSets[1] and ge.statSets[1].label) or "Single Part",
+			activeSkillIdx = 1,
+			statSetIdx = 1,
+			grantedEffectId = ge and ge.id,
+			srcInstance = activeGem,
+		})
+	end
+	return opts, curIdx
 end
 
 local function isBetaGem(gemData, grantedEffect)
@@ -445,7 +527,7 @@ function SkillSlotsTabClass:SkillSlotsTab(build)
 	end)
 	self.controls.qualPlus.shown = hasSelectedGroup
 	self.controls.partSelect = new("DropDownControl"):DropDownControl(nil, { 0, 0, 140, 20 }, { { label = "Default", index = 1 } }, function(index, value)
-		self:SetSelectedSkillPart(value and value.index or index)
+		self:SetSelectedSkillPart(value or index)
 	end)
 	self.controls.partSelect.shown = hasSelectedGroup
 	self.controls.partSelect.enabled = function()
@@ -620,20 +702,8 @@ function SkillSlotsTabClass:SyncInspectorControls()
 	local activeGem, _, _ = splitSocketGroup(grp)
 	local ge = getGrantedEffect(activeGem)
 
-	-- Update Skill Part dropdown
-	local partList = { }
-	local curIdx = 1
-	if ge and ge.statSets and #ge.statSets > 1 then
-		local curStatSet = (activeGem and activeGem.statSet and activeGem.statSet[ge.id]) or 1
-		for si, ss in ipairs(ge.statSets) do
-			t_insert(partList, { label = ss.label or ("Part " .. si), index = si })
-			if si == curStatSet then
-				curIdx = si
-			end
-		end
-	else
-		t_insert(partList, { label = (ge and ge.statSets and ge.statSets[1] and ge.statSets[1].label) or "Single Part", index = 1 })
-	end
+	-- Update Skill Part dropdown (unified across both multi-effect displaySkillList and statSets!)
+	local partList, curIdx = buildSkillPartOptions(grp, activeGem, ge)
 	self.controls.partSelect:SetList(partList)
 	self.controls.partSelect.selIndex = curIdx
 
@@ -699,16 +769,39 @@ function SkillSlotsTabClass:AdjustSelectedActiveGem(field, delta)
 	self:CommitAndRecalc(grp, true)
 end
 
-function SkillSlotsTabClass:SetSelectedSkillPart(partIdx)
+function SkillSlotsTabClass:SetSelectedSkillPart(partIdxOrOpt)
 	local grp = self:GetSelectedGroup()
 	if not grp then return end
 	local activeGem = splitSocketGroup(grp)
 	local ge = getGrantedEffect(activeGem)
-	if not activeGem or not ge or not ge.statSets or not ge.statSets[partIdx] then return end
+	local opt
+	if type(partIdxOrOpt) == "table" then
+		opt = partIdxOrOpt
+	else
+		local list = self.controls.partSelect and self.controls.partSelect.list
+		opt = list and list[partIdxOrOpt]
+	end
+	if opt then
+		if opt.activeSkillIdx then
+			grp.mainActiveSkill = opt.activeSkillIdx
+			grp.mainActiveSkillCalcs = opt.activeSkillIdx
+		end
+		local inst = opt.srcInstance or activeGem
+		local geId = opt.grantedEffectId or (ge and ge.id)
+		if inst and geId and opt.statSetIdx then
+			inst.statSet = inst.statSet or { }
+			inst.statSetCalcs = inst.statSetCalcs or { }
+			inst.statSet[geId] = opt.statSetIdx
+			inst.statSetCalcs[geId] = opt.statSetIdx
+		end
+		self:CommitAndRecalc(grp, true)
+		return
+	end
+	if not activeGem or not ge or not ge.statSets or not ge.statSets[partIdxOrOpt] then return end
 	activeGem.statSet = activeGem.statSet or { }
 	activeGem.statSetCalcs = activeGem.statSetCalcs or { }
-	activeGem.statSet[ge.id] = partIdx
-	activeGem.statSetCalcs[ge.id] = partIdx
+	activeGem.statSet[ge.id] = partIdxOrOpt
+	activeGem.statSetCalcs[ge.id] = partIdxOrOpt
 	self:CommitAndRecalc(grp, true)
 end
 
@@ -718,15 +811,11 @@ function SkillSlotsTabClass:CycleSkillPart(groupIdx)
 	if not grp then return end
 	local activeGem = splitSocketGroup(grp)
 	local ge = getGrantedEffect(activeGem)
-	if not activeGem or not ge or not ge.statSets or #ge.statSets <= 1 then return end
-	activeGem.statSet = activeGem.statSet or { }
-	activeGem.statSetCalcs = activeGem.statSetCalcs or { }
-	local cur = activeGem.statSet[ge.id] or 1
-	local nxt = (cur % #ge.statSets) + 1
-	activeGem.statSet[ge.id] = nxt
-	activeGem.statSetCalcs[ge.id] = nxt
+	local opts, curIdx = buildSkillPartOptions(grp, activeGem, ge)
+	if #opts <= 1 then return end
+	local nxt = opts[(curIdx % #opts) + 1]
 	self.selectedGroupIdx = groupIdx
-	self:CommitAndRecalc(grp, true)
+	self:SetSelectedSkillPart(nxt)
 end
 
 function SkillSlotsTabClass:CycleSelectedWeaponSet()
@@ -920,9 +1009,14 @@ function SkillSlotsTabClass:RefreshGroupMetrics(force)
 		local m = {
 			combinedDPS = 0,
 			hitDPS = 0,
+			avgHit = 0,
 			poisonDPS = 0,
 			poisonMaxStackDPS = 0,
 			maxPoisonStacks = 0,
+			bleedDPS = 0,
+			igniteDPS = 0,
+			aftershockChance = 0,
+			isMinion = false,
 			critChance = 0,
 			critMulti = 0,
 			speed = 0,
@@ -950,15 +1044,22 @@ function SkillSlotsTabClass:RefreshGroupMetrics(force)
 		if env and env.player and env.player.output then
 			local o = env.player.output
 			local ms = env.player.mainSkill
-			m.combinedDPS = o.CombinedDPS or o.TotalDPS or 0
-			m.hitDPS = o.TotalDPS or 0
-			m.poisonDPS = o.TotalPoisonDPS or o.PoisonDPS or 0
-			m.poisonMaxStackDPS = o.PoisonMaxStackDPS or 0
-			m.maxPoisonStacks = o.PoisonStacksMax or o.PoisonStacks or 1
-			m.critChance = o.CritChance or 0
-			m.critMulti = o.CritMultiplier or 1
-			m.speed = o.Speed or 0
-			m.hitChance = o.HitChance or 0
+			local effDps, isMinion = getEffectiveOutputDps(o)
+			local srcO = (isMinion and o.Minion) or o
+			m.isMinion = isMinion
+			m.combinedDPS = effDps
+			m.hitDPS = srcO.TotalDPS or 0
+			m.avgHit = srcO.AverageDamage or 0
+			m.poisonDPS = srcO.TotalPoisonDPS or srcO.PoisonDPS or 0
+			m.poisonMaxStackDPS = srcO.PoisonMaxStackDPS or 0
+			m.maxPoisonStacks = srcO.PoisonStacksMax or srcO.PoisonStacks or 1
+			m.bleedDPS = srcO.BleedDPS or 0
+			m.igniteDPS = srcO.IgniteDPS or 0
+			m.aftershockChance = srcO.AftershockChance or 0
+			m.critChance = srcO.CritChance or 0
+			m.critMulti = srcO.CritMultiplier or 1
+			m.speed = srcO.Speed or 0
+			m.hitChance = srcO.HitChance or 0
 			m.manaCost = o.ManaCost or 0
 			m.mainSkill = ms
 			if ms and ms.skillData and ms.skillData.spiritReservationFlat and ms.skillData.spiritReservationFlat > 0 then
@@ -972,7 +1073,7 @@ function SkillSlotsTabClass:RefreshGroupMetrics(force)
 					end
 				end
 			end
-			if m.combinedDPS <= 0 and m.poisonMaxStackDPS <= 0 then
+			if m.combinedDPS <= 0 and m.poisonMaxStackDPS <= 0 and m.avgHit <= 0 then
 				m.isBuffOnly = true
 			end
 		end
@@ -998,7 +1099,7 @@ function SkillSlotsTabClass:GetCutterColLabel(col)
 	else
 		if col == 1 then return "Support Gem" .. arrow
 		elseif col == 2 then return "DPS %" .. arrow
-		elseif col == 3 then return "Max Psn" .. arrow
+		elseif col == 3 then return (self.cutterCol3Label or "Avg Hit") .. arrow
 		else return "Attr" .. arrow
 		end
 	end
@@ -1195,8 +1296,18 @@ function SkillSlotsTabClass:RefreshCutterList(force)
 		end
 	end
 
-	local baseDps = base.CombinedDPS or 0
-	local baseMaxPsn = base.PoisonMaxStackDPS or 0
+	local baseDps, baseIsMinion = getEffectiveOutputDps(base)
+	local baseSrc = (baseIsMinion and base.Minion) or base
+	local secMode, secBase, secColor
+	if (baseSrc.PoisonMaxStackDPS or 0) > 0 then
+		secMode = "POISON"; secBase = baseSrc.PoisonMaxStackDPS; secColor = colorCodes.CHAOS; self.cutterCol3Label = "Max Psn"
+	elseif (baseSrc.BleedDPS or 0) > 0 then
+		secMode = "BLEED"; secBase = baseSrc.BleedDPS; secColor = colorCodes.NEGATIVE; self.cutterCol3Label = "Bleed"
+	elseif (baseSrc.IgniteDPS or 0) > 0 then
+		secMode = "IGNITE"; secBase = baseSrc.IgniteDPS; secColor = colorCodes.FIRE; self.cutterCol3Label = "Ignite"
+	else
+		secMode = "AVG"; secBase = baseSrc.AverageDamage or 0; secColor = colorCodes.POSITIVE; self.cutterCol3Label = baseIsMinion and "Min Hit" or "Avg Hit"
+	end
 	local includeIncompat = (filterId == "ALL")
 	local slotIdx = replaceListIdx or (#grp.gemList + 1)
 	local savedGem = replaceListIdx and grp.gemList[replaceListIdx] or nil
@@ -1215,7 +1326,7 @@ function SkillSlotsTabClass:RefreshCutterList(force)
 				local pal = getGemPalette(gemData, ge)
 				local lvl = skillsTab:ProcessGemLevel(gemData)
 				local qual = skillsTab.defaultGemQuality or 0
-				local dpsPct, psnPct = 0, 0
+				local dpsPct, secPct = 0, 0
 				local out = nil
 				if compat then
 					grp.gemList[slotIdx] = {
@@ -1233,8 +1344,14 @@ function SkillSlotsTabClass:RefreshCutterList(force)
 					local ok, res = pcall(calcFunc, nil, false, fastCalcOptions, true)
 					if ok and res then
 						out = res
-						dpsPct = baseDps > 0 and ((res.CombinedDPS or 0) - baseDps) / baseDps * 100 or 0
-						psnPct = baseMaxPsn > 0 and ((res.PoisonMaxStackDPS or 0) - baseMaxPsn) / baseMaxPsn * 100 or 0
+						local resDps = getEffectiveOutputDps(res)
+						local resSrc = (baseIsMinion and res.Minion) or res
+						dpsPct = baseDps > 0 and (resDps - baseDps) / baseDps * 100 or 0
+						local resSec = secMode == "POISON" and (resSrc.PoisonMaxStackDPS or 0)
+							or (secMode == "BLEED" and (resSrc.BleedDPS or 0))
+							or (secMode == "IGNITE" and (resSrc.IgniteDPS or 0))
+							or (resSrc.AverageDamage or 0)
+						secPct = secBase > 0 and (resSec - secBase) / secBase * 100 or 0
 					end
 				end
 				local noteStr
@@ -1260,13 +1377,13 @@ function SkillSlotsTabClass:RefreshCutterList(force)
 					incompatReason = (not compat) and "Cannot support the selected active skill." or nil,
 					compareOut = out,
 					sortNum2 = compat and dpsPct or -99999,
-					sortNum3 = compat and psnPct or -99999,
+					sortNum3 = compat and secPct or -99999,
 					sortNum4 = ge.isLineage and 0 or (ge.color or 4),
 					col1 = (compat and pal.code or "^x666666") .. gemData.name .. betaBadge,
 					col2 = compat and fmtSignedPct(dpsPct) or "^x666666--",
-					col3 = (compat and baseMaxPsn > 0) and (
-						m_abs(psnPct) >= 0.05
-							and s_format("%s%+.1f%%", psnPct >= 0 and colorCodes.CHAOS or colorCodes.NEGATIVE, psnPct)
+					col3 = (compat and secBase > 0) and (
+						m_abs(secPct) >= 0.05
+							and s_format("%s%+.1f%%", secPct >= 0 and secColor or colorCodes.NEGATIVE, secPct)
 							or "^80.0%"
 					) or "^8-",
 					col4 = noteStr,
@@ -2668,14 +2785,14 @@ function SkillSlotsTabClass:Draw(viewPort, inputEvents)
 				local maxTitleChars = rowGeom.compact and 12 or (rowGeom.medium and 16 or 20)
 				DrawString(nameColX, ry + 8, "LEFT", rowGeom.compact and 13 or 15, "FONTIN SC", titleCol .. truncStr(skillTitle, maxTitleChars))
 
-				-- Line 2: Part selector pill (if multi-part) + Mana/Spirit cost + Source tag
+				-- Line 2: Part / Sub-Skill selector pill (supports both multi-effect skills like Shockwave Totem / Ancestral Warrior Totem and multi-part statSets like Rolling Slam / Gas Arrow!)
 				local metaX = nameColX
 				local metaY = ry + 28
 				local hasPill = false
-				if ge and ge.statSets and #ge.statSets > 1 then
+				local partOpts, curPartOptIdx = buildSkillPartOptions(grp, activeGem, ge)
+				if #partOpts > 1 then
 					hasPill = true
-					local curPartIdx = (activeGem and activeGem.statSet and activeGem.statSet[ge.id]) or 1
-					local partName = (ge.statSets[curPartIdx] and ge.statSets[curPartIdx].label) or ("Part " .. curPartIdx)
+					local partName = (partOpts[curPartOptIdx] and partOpts[curPartOptIdx].label) or "Part"
 					local pillTxt = truncStr(partName, rowGeom.compact and 7 or 12) .. " v"
 					local pw = m_min(rowGeom.nameColW - 2, m_max(38, DrawStringWidth(11, "VAR", pillTxt) + 10))
 					if rowGeom.compact then
@@ -2811,16 +2928,26 @@ function SkillSlotsTabClass:Draw(viewPort, inputEvents)
 					DrawString(rightEdge, ry + 38, "RIGHT_X", rowGeom.compact and 10 or 11, "VAR", grp.enabled and "^x72E08AActive" or "^x806060Disabled")
 				else
 					local dpsCol = grp.enabled and "^xF2E4C4" or "^x6C6860"
-					DrawString(rightEdge, ry + 11, "RIGHT_X", rowGeom.compact and 13 or 16, "FONTIN SC", dpsCol .. fmtCompact(gm.combinedDPS) .. " DPS")
+					local dpsSuffix = gm.isMinion and " MinDPS" or " DPS"
+					DrawString(rightEdge, ry + 11, "RIGHT_X", rowGeom.compact and 13 or 16, "FONTIN SC", dpsCol .. fmtCompact(gm.combinedDPS) .. dpsSuffix)
 					if (gm.poisonMaxStackDPS or 0) > 0 then
 						local stacks = m_floor(gm.maxPoisonStacks or 1)
 						local psnFmt = rowGeom.compact and "^xC47CF2Psn %s x%d" or "^xC47CF2Max Psn: %s (x%d)"
 						DrawString(rightEdge, ry + 32, "RIGHT_X", rowGeom.compact and 10 or 11, "VAR",
 							s_format(psnFmt, fmtCompact(gm.poisonMaxStackDPS), stacks))
-					else
-						local hitFmt = rowGeom.compact and "^xA0A6B4%s | %.0f%%c" or "^xA0A6B4Hit %s | %.1f%% Crit"
+					elseif (gm.bleedDPS or 0) > 0 then
 						DrawString(rightEdge, ry + 32, "RIGHT_X", rowGeom.compact and 10 or 11, "VAR",
-							s_format(hitFmt, fmtCompact(gm.hitDPS), gm.critChance or 0))
+							s_format("^xE06060Bleed: %s DPS", fmtCompact(gm.bleedDPS)))
+					elseif (gm.igniteDPS or 0) > 0 then
+						DrawString(rightEdge, ry + 32, "RIGHT_X", rowGeom.compact and 10 or 11, "VAR",
+							s_format("^xFF8833Ignite: %s DPS", fmtCompact(gm.igniteDPS)))
+					elseif (gm.aftershockChance or 0) > 0 then
+						DrawString(rightEdge, ry + 32, "RIGHT_X", rowGeom.compact and 10 or 11, "VAR",
+							s_format("^xE8B858Avg %s | %d%% AS", fmtCompact(gm.avgHit), m_floor(gm.aftershockChance)))
+					else
+						local hitFmt = rowGeom.compact and "^xA0A6B4%s | %.0f%%c" or "^xA0A6B4Avg %s | %.1f%% Crit"
+						DrawString(rightEdge, ry + 32, "RIGHT_X", rowGeom.compact and 10 or 11, "VAR",
+							s_format(hitFmt, fmtCompact(gm.avgHit or gm.hitDPS), gm.critChance or 0))
 					end
 					local spdFmt = rowGeom.compact and "^x88847C%.2f/s" or "^x88847C%.2f/s | %.0f%% Hit"
 					DrawString(rightEdge, ry + 49, "RIGHT_X", rowGeom.compact and 10 or 11, "VAR",
@@ -2898,14 +3025,33 @@ function SkillSlotsTabClass:Draw(viewPort, inputEvents)
 		local compactBox = (boxW < 380)
 		local ultraCompactBox = (boxW < 240)
 		local statFontH = ultraCompactBox and 10 or (compactBox and 11 or 12)
-		local psnMaxVal = (selGm.poisonMaxStackDPS or 0) > 0
-			and (ultraCompactBox and s_format("%s x%d", fmtCompact(selGm.poisonMaxStackDPS), m_floor(selGm.maxPoisonStacks or 1))
+		local r1RightLbl, r1RightVal, r2RightLbl, r2RightVal
+		if (selGm.poisonMaxStackDPS or 0) > 0 then
+			r1RightLbl = ultraCompactBox and "PsnMax:" or (compactBox and "Max Psn:" or "Max-Stack Poison:")
+			r1RightVal = "^xC47CF2" .. (ultraCompactBox and s_format("%s x%d", fmtCompact(selGm.poisonMaxStackDPS), m_floor(selGm.maxPoisonStacks or 1))
 				or s_format("%s (x%d)", fmtCompact(selGm.poisonMaxStackDPS), m_floor(selGm.maxPoisonStacks or 1)))
-			or "-"
+			r2RightLbl = compactBox and "Psn/Stk:" or "Poison DPS / Stack:"
+			r2RightVal = "^xB67AE8" .. ((selGm.poisonDPS or 0) > 0 and fmtCompact(selGm.poisonDPS) or "-")
+		elseif (selGm.bleedDPS or 0) > 0 or (selGm.igniteDPS or 0) > 0 then
+			r1RightLbl = (selGm.bleedDPS or 0) >= (selGm.igniteDPS or 0) and "Bleed DPS:" or "Ignite DPS:"
+			r1RightVal = (selGm.bleedDPS or 0) >= (selGm.igniteDPS or 0) and ("^xE06060" .. fmtCompact(selGm.bleedDPS)) or ("^xFF8833" .. fmtCompact(selGm.igniteDPS))
+			r2RightLbl = compactBox and "Avg Hit:" or "Average Hit:"
+			r2RightVal = "^7" .. fmtCompact(selGm.avgHit or 0)
+		else
+			r1RightLbl = compactBox and "Avg Hit:" or "Average Hit:"
+			r1RightVal = "^7" .. fmtCompact(selGm.avgHit or 0)
+			if (selGm.aftershockChance or 0) > 0 then
+				r2RightLbl = compactBox and "Aftershk:" or "Aftershock Chance:"
+				r2RightVal = s_format("^xE8B858%d%%", m_floor(selGm.aftershockChance))
+			else
+				r2RightLbl = compactBox and "Dot/Ail:" or "Bleed / Ignite:"
+				r2RightVal = "^8-"
+			end
+		end
 
 		local rows = {
-			{ compactBox and "Combined:" or "Combined DPS:", "^xF5E3BC" .. fmtCompact(selGm.combinedDPS), ultraCompactBox and "PsnMax:" or (compactBox and "Max Psn:" or "Max-Stack Poison:"), "^xC47CF2" .. psnMaxVal },
-			{ ultraCompactBox and "Hit:" or "Hit DPS:", "^7" .. fmtCompact(selGm.hitDPS), compactBox and "Psn/Stk:" or "Poison DPS / Stack:", "^xB67AE8" .. ((selGm.poisonDPS or 0) > 0 and fmtCompact(selGm.poisonDPS) or "-") },
+			{ selGm.isMinion and (compactBox and "Minion:" or "Minion DPS:") or (compactBox and "Combined:" or "Combined DPS:"), "^xF5E3BC" .. fmtCompact(selGm.combinedDPS), r1RightLbl, r1RightVal },
+			{ ultraCompactBox and "Hit:" or "Hit DPS:", "^7" .. fmtCompact(selGm.hitDPS), r2RightLbl, r2RightVal },
 			{ compactBox and "Crit:" or "Crit Chance / Multi:", s_format("^7%.1f%% x %.0f%%", selGm.critChance or 0, (selGm.critMulti or 1) * 100), compactBox and "Speed:" or "Attack / Cast Speed:", s_format("^7%.2f/s", selGm.speed or 0) },
 			{ compactBox and "Hit %:" or "Hit Chance:", s_format("^7%.0f%%", selGm.hitChance or 0), compactBox and "Cost:" or "Mana / Spirit Cost:", (selGm.spiritCost or 0) > 0 and s_format("^x66D9D9%d Sp", selGm.spiritCost) or s_format("^x72A8F8%d Mn", m_floor((selGm.manaCost or 0) + 0.5)) },
 		}

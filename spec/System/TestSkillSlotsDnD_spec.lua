@@ -212,13 +212,23 @@ describe("TestSkillSlotsDnD", function()
 			local miscSpy = spy.on(build.calcsTab, "GetMiscCalculator")
 			local rawMiscSpy = spy.on(build.calcsTab.calcs, "getMiscCalculator")
 
-			-- Select empty sockets 3 and 4 in group 3 (Toxic Domain has 2 supports in sockets 1..2)
-			tab:SelectSkillGroup(3, 3, false)
+			-- Select two guaranteed empty support sockets in group 3 regardless of how many supports are slotted
+			local grp3 = build.skillsTab.socketGroupList[3]
+			local supportCount = 0
+			for _, g in ipairs(grp3.gemList) do
+				local ge = g.gemData and g.gemData.grantedEffect
+				if ge and ge.support then
+					supportCount = supportCount + 1
+				end
+			end
+			local emptySlot1 = supportCount + 1
+			local emptySlot2 = supportCount + 2
+			tab:SelectSkillGroup(3, emptySlot1, false)
 			tab:RefreshCutterList(false)
 			miscSpy.calls = {}
 			rawMiscSpy.calls = {}
 
-			tab:SelectSkillGroup(3, 4, false)
+			tab:SelectSkillGroup(3, emptySlot2, false)
 			tab:RefreshCutterList(false)
 
 			assert.spy(miscSpy).was_not_called()

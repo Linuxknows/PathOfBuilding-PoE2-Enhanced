@@ -1,8 +1,17 @@
-# Path of Building 2 — Enhanced 1.0 Edition
+# Path of Building 2 — Enhanced 1.0 Edition (`v1.0.1-enhanced`)
 
 > **Variant & Upstream Attribution:** This repository is an **independent variant** built on the [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`) community fork of the original [Path of Building](https://github.com/Openarl/PathOfBuilding) created by **Openarl (David Gowor)** under the MIT License ([LICENSE.md](LICENSE.md)). The Linux release bundle also packages [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building) for native Linux execution. Not officially affiliated with Grinding Gear Games or Path of Building Community.
 
-## What's New in Enhanced 1.0
+## What's New in `v1.0.1-enhanced`
+- **Multi-Class, Titan, Minion, Totem & Meta Skill DPS Fixes:**
+  - Automatically resolves PoE 2's `dps_display_statset_index` and skips non-damaging container wrappers (`Shockwave Totem`, `Ancestral Warrior Totem + Sunder/Slams`, `Spell Totem`, `Cast on Crit/Freeze/Shock`, `Rolling Slam`, `Siege/Artillery Ballista`, `Tempest Bell`, `Charged Staff`, `Spearfield`, `Dark Effigy`, `Walking Calamity`, `Herald of Ice/Thunder/Blood`, `Ancestral/Infernal Cry`, and more) so skills calculate real DPS out of the box without manual part hunting.
+  - Fixed **`Giant's Blood`** (and `Instruments of Power`, `Lord of the Wilds`, `Arcane Archery`) character import/allocation so off-hand shields and dual 2H weapons are no longer stripped before `OnFrame`.
+  - Wired Titan's **`Mountain Splitter`** (`ThirdSlamThreeAftershocks`) into `AftershockChance` (`+100%` average aftershock chance for self-used non-fissure Slams).
+  - Full **Minion**, **Bleed/Ignite**, **Armour/Block**, and **Energy Shield** support across both `SkillSlotsTab` and `PlannerTab`, plus real PoE 2 `1.0` crafted templates for Maces, Crossbows, Quarterstaves, Spears, Talismans, Wands, Sceptres, Shields, Bucklers, Foci, and Armour/ES gear.
+- **Show All Possible Gear in Gear Planner:** Removed hidden score cutoffs, weapon-type locks, and 120-row truncation; added `All Gear`, `All + Bases`, `Base Items`, and `My Build Items` pools.
+- **Maximized Launch & Resize Crash Fix:** Patched UTF-8 byte-boundary truncation in Lua and `rusty-path-of-building` (`from_utf8_lossy` + start-maximized window + `0x0` resize guard).
+
+## Core Features in Enhanced 1.0
 - **In-Game PoE 2 Skill Slots Tab (`src/Classes/SkillSlotsTab.lua`):** Authentic Path of Exile 2 `G`-screen layout with official bundled gem artwork, 5-socket linked support chains, live Spirit orb & meter, clickable Skill Part selector, searchable/sortable Support & Active Gem Cutter scored live against your equipped gear, and **smooth drag-and-drop** (drag gems from the Cutter into sockets, move/swap supports across sockets & rows, and drag skill rows to reorder).
 - **Gear & Tree Planner Tab (`src/Classes/PlannerTab.lua`):** Simplified build planner with 60+ crafted rare templates, unique scanning, search bars, clickable column sorting, Support Gem choices, and **drag-and-drop gear equipping & compatible-slot swapping** across `PlannerTab` and `ItemsTab` (`Ring 1` <-> `Ring 2`, `Weapon 1` <-> `Weapon 2`, `Charm 1` <-> `Charm 2`).
 - **Full PoE 2 `1.0` Calculation & Mod Support:** Audited `CalcOffence`, `CalcDefence`, `CalcPerform`, `CalcSetup`, `ModParser`, `SkillStatMap`, and `StatDescriber` — eliminating `(Not supported in PoB yet)` gems (`134 -> 0`) and unparsed runes (`7 -> 0`).

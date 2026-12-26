@@ -2954,10 +2954,22 @@ function ItemsTabClass:IsItemValidForSlot(item, slotName, itemSet, flagState)
 			lordOfTheWilds = flagState.lordOfTheWilds
 			arcaneArchery = flagState.arcaneArchery
 		elseif self.build.calcsTab and self.build.calcsTab.mainEnv then
-			giantsBlood = self.build.calcsTab.mainEnv.modDB:Flag(nil, "GiantsBlood")
-			instrumentsOfPower = self.build.calcsTab.mainEnv.modDB:Flag(nil, "InstrumentsOfPower")
-			lordOfTheWilds = self.build.calcsTab.mainEnv.modDB:Flag(nil, "LordOfTheWilds")
-			arcaneArchery = self.build.calcsTab.mainEnv.modDB:Flag(nil, "ArcaneArchery")
+			local envDB = self.build.calcsTab.mainEnv.modDB
+			giantsBlood = envDB:Flag(nil, "GiantsBlood")
+			instrumentsOfPower = envDB:Flag(nil, "InstrumentsOfPower")
+			lordOfTheWilds = envDB:Flag(nil, "LordOfTheWilds")
+			arcaneArchery = envDB:Flag(nil, "ArcaneArchery")
+			-- Also check live allocated passive nodes (essential during character import or immediately after allocating Giant's Blood before OnFrame rebuilds mainEnv)
+			if self.build.spec and self.build.spec.allocNodes then
+				for _, node in pairs(self.build.spec.allocNodes) do
+					if node and node.modList then
+						if not giantsBlood and node.modList:Flag(nil, "GiantsBlood") then giantsBlood = true end
+						if not instrumentsOfPower and node.modList:Flag(nil, "InstrumentsOfPower") then instrumentsOfPower = true end
+						if not lordOfTheWilds and node.modList:Flag(nil, "LordOfTheWilds") then lordOfTheWilds = true end
+						if not arcaneArchery and node.modList:Flag(nil, "ArcaneArchery") then arcaneArchery = true end
+					end
+				end
+			end
 		end
 		if weapon1Base.type == "Bow" then
 			return item.type == "Quiver" or (arcaneArchery and item.type == "Wand")

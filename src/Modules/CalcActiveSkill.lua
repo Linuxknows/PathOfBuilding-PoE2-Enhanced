@@ -140,13 +140,57 @@ function calcs.mergeSkillInstanceMods(env, modList, skillEffect, statSet, extraS
 end
 
 -- A saved stat set may have been removed. Keep the selection used by the dropdown and future saves in sync.
-function calcs.resolveStatSetIndex(grantedEffect, selections, key)
-	local index = selections and selections[key]
-	if index and not grantedEffect.statSets[index] then
-		selections[key] = 1
+local function statSetHasNoDamage(statSet)
+	if not statSet or not statSet.stats then
+		return false
+	end
+	for _, s in ipairs(statSet.stats) do
+		if s == "base_deal_no_damage" then
+			return true
+		end
+	end
+	return false
+end
+
+local function defaultStatSetIndex(grantedEffect)
+	local statSets = grantedEffect and grantedEffect.statSets
+	if not statSets or #statSets <= 1 then
 		return 1
 	end
-	return index or 1
+	local first = statSets[1]
+	-- Respect PoE 2's own `dps_display_statset_index` (0-based -> Lua 1-based) when present (e.g. Rolling Slam -> First Slam)
+	if first and first.constantStats then
+		for _, cs in ipairs(first.constantStats) do
+			if cs[1] == "dps_display_statset_index" and type(cs[2]) == "number" then
+				local targetIdx = cs[2] + 1
+				if statSets[targetIdx] and not statSetHasNoDamage(statSets[targetIdx]) then
+					return targetIdx
+				end
+			end
+		end
+	end
+	-- If statSets[1] explicitly deals no damage (container/setup part like Tempest Bell, Spearfield, Heralds),
+	-- default to the first damaging statSet so DPS calculates out of the box!
+	if first and statSetHasNoDamage(first) and not (grantedEffect.skillTypes and grantedEffect.skillTypes[SkillType.Minion]) then
+		for i = 2, #statSets do
+			if not statSetHasNoDamage(statSets[i]) then
+				return i
+			end
+		end
+	end
+	return 1
+end
+
+function calcs.resolveStatSetIndex(grantedEffect, selections, key)
+	local index = selections and selections[key]
+	if index and grantedEffect.statSets[index] then
+		return index
+	end
+	local fallback = defaultStatSetIndex(grantedEffect)
+	if index and selections then
+		selections[key] = fallback
+	end
+	return fallback
 end
 
 -- Create an active skill using the given active gem and list of support gems

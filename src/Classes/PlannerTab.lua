@@ -19,10 +19,14 @@ local s_format = string.format
 local FOCUS_MODES = {
 	{ id = "BALANCED", label = "Balanced (All-Round)" },
 	{ id = "DPS", label = "Max DPS" },
-	{ id = "POISON", label = "Poison Ceiling" },
 	{ id = "EHP", label = "Survivability (EHP)" },
 	{ id = "RESIST", label = "Fix Resistances" },
+	{ id = "ARMOUR", label = "Armour & Block" },
 	{ id = "EVASION", label = "Evasion & Deflection" },
+	{ id = "ES", label = "Energy Shield" },
+	{ id = "POISON", label = "Poison Ceiling" },
+	{ id = "BLEED_IGNITE", label = "Bleed & Ignite" },
+	{ id = "MINION", label = "Minion Power" },
 	{ id = "IMPALE", label = "Impale Power" },
 }
 
@@ -69,9 +73,15 @@ local AFFIX_BENCHMARKS = {
 	{ id = "allres", label = "+25% All Ele Res", role = "defence", line = "+25% to all Elemental Resistances" },
 	{ id = "chaosres", label = "+25% Chaos Res", role = "defence", line = "+25% to Chaos Resistance" },
 	{ id = "life", label = "+60 Max Life", role = "defence", line = "+60 to maximum Life" },
+	{ id = "armour", label = "+400 Armour", role = "defence", line = "+400 to Armour" },
 	{ id = "evasion", label = "+300 Evasion", role = "defence", line = "+300 to Evasion Rating" },
-	{ id = "armour", label = "+300 Armour", role = "defence", line = "+300 to Armour" },
 	{ id = "es", label = "+120 Energy Shield", role = "defence", line = "+120 to maximum Energy Shield" },
+	{ id = "block", label = "+10% Block Chance", role = "defence", line = "+10% to Block chance" },
+	{ id = "meleedmg", label = "+25% Melee Damage", role = "offence", line = "25% increased Melee Damage" },
+	{ id = "spelldmg", label = "+25% Spell Damage", role = "offence", line = "25% increased Spell Damage" },
+	{ id = "miniondmg", label = "+25% Minion Damage", role = "offence", line = "Minions deal 25% increased Damage" },
+	{ id = "bleedmag", label = "+25% Bleed Mag", role = "offence", line = "25% increased Magnitude of Bleeding you inflict" },
+	{ id = "ignitemag", label = "+25% Ignite Mag", role = "offence", line = "25% increased Magnitude of Ignite you inflict" },
 	{ id = "poisonch", label = "+25% Poison Chance", role = "offence", line = "25% chance to Poison on Hit" },
 	{ id = "poisonmag", label = "+25% Poison Mag", role = "offence", line = "25% increased Magnitude of Poison you inflict" },
 	{ id = "ias", label = "+15% Attack Speed", role = "offence", line = "15% increased Attack Speed" },
@@ -93,6 +103,24 @@ local RING_TEMPLATES = {
 
 local CRAFTED_RARE_TEMPLATES = {
 	["Weapon 1"] = {
+		-- Warrior / Titan (2H & 1H Maces)
+		{ name = "Crafted Endgame Phys + Melee Ruination Maul", base = "Ruination Maul", mods = { "170% increased Physical Damage", "Adds 42 to 78 Physical Damage", "+5 to Level of all Melee Skills", "14% increased Attack Speed", "+32 to Strength" } },
+		{ name = "Crafted Mid-Tier Phys + Stun Fanatic Greathammer", base = "Fanatic Greathammer", mods = { "145% increased Physical Damage", "Adds 32 to 62 Physical Damage", "+4 to Level of all Melee Skills", "12% increased Attack Speed", "35% increased Stun Buildup" } },
+		{ name = "Crafted Fire / Slam Tawhoan Greatclub", base = "Tawhoan Greatclub", mods = { "155% increased Physical Damage", "Adds 45 to 85 Fire Damage", "+4 to Level of all Melee Skills", "35% increased Elemental Damage with Attacks", "+30 to Strength" } },
+		{ name = "Crafted 1H Phys + Melee Fortified Hammer", base = "Fortified Hammer", mods = { "160% increased Physical Damage", "Adds 24 to 46 Physical Damage", "+4 to Level of all Melee Skills", "15% increased Attack Speed", "+28 to Strength" } },
+		-- Mercenary (Crossbows)
+		{ name = "Crafted Endgame Phys + Proj Siege Crossbow", base = "Siege Crossbow", mods = { "165% increased Physical Damage", "Adds 34 to 64 Physical Damage", "+4 to Level of all Projectile Skills", "16% increased Attack Speed", "25% increased Reload Speed" } },
+		{ name = "Crafted Tri-Ele Extravagant Crossbow", base = "Extravagant Crossbow", mods = { "Adds 40 to 78 Fire Damage", "Adds 36 to 68 Cold Damage", "Adds 10 to 130 Lightning Damage", "16% increased Attack Speed", "+3.2% to Critical Hit Chance" } },
+		-- Monk (Quarterstaves)
+		{ name = "Crafted Endgame Phys + Crit Aegis Quarterstaff", base = "Aegis Quarterstaff", mods = { "165% increased Physical Damage", "Adds 30 to 58 Physical Damage", "+3.5% to Critical Hit Chance", "+30% to Critical Damage Bonus", "16% increased Attack Speed" } },
+		-- Huntress (Spears)
+		{ name = "Crafted Phys + Crit + Speed Grand Spear", base = "Grand Spear", mods = { "160% increased Physical Damage", "Adds 26 to 48 Physical Damage", "+3.4% to Critical Hit Chance", "16% increased Attack Speed", "+3 to Level of all Projectile Skills" } },
+		-- Druid / Shapeshift (Talismans)
+		{ name = "Crafted Endgame Phys + Attack Maji Talisman", base = "Maji Talisman", mods = { "165% increased Physical Damage", "Adds 32 to 60 Physical Damage", "+4 to Level of all Melee Skills", "14% increased Attack Speed", "+30 to Strength" } },
+		-- Sorceress / Witch (Wands & Sceptres)
+		{ name = "Crafted +4 Spell + Cast Speed Dueling Wand", base = "Dueling Wand", mods = { "+4 to Level of all Spell Skills", "95% increased Spell Damage", "22% increased Cast Speed", "45% increased Critical Hit Chance for Spells", "+95 to maximum Mana" } },
+		{ name = "Crafted +4 Minion + Spirit Hallowed Sceptre", base = "Hallowed Sceptre", mods = { "+4 to Level of all Minion Skills", "45% increased Spirit", "Allies in your Presence deal 45% increased Damage", "Allies in your Presence have 18% increased Attack Speed", "+30 to Intelligence" } },
+		-- Ranger (Bows)
 		{ name = "Crafted Mid-Tier Phys Dualstring Bow", base = "Dualstring Bow", mods = { "145% increased Physical Damage", "Adds 22 to 40 Physical Damage", "16% increased Attack Speed", "+28% to Critical Damage Bonus", "+3 to Level of all Projectile Skills" } },
 		{ name = "Crafted Endgame Phys + Speed Gemini Bow", base = "Gemini Bow", mods = { "170% increased Physical Damage", "Adds 30 to 52 Physical Damage", "18% increased Attack Speed", "+4 to Level of all Projectile Skills", "+3.5% to Critical Hit Chance" } },
 		{ name = "Crafted Chaos / Poison Cultist Bow", base = "Cultist Bow", mods = { "140% increased Physical Damage", "Adds 24 to 44 Chaos Damage", "15% increased Attack Speed", "+3 to Level of all Projectile Skills", "25% chance to Poison on Hit" } },
@@ -101,6 +129,13 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted Tri-Ele + Speed Zealot Bow", base = "Zealot Bow", mods = { "Adds 35 to 68 Fire Damage", "Adds 32 to 60 Cold Damage", "Adds 8 to 110 Lightning Damage", "18% increased Attack Speed", "+3.2% to Critical Hit Chance" } },
 	},
 	["Weapon 2"] = {
+		-- Warrior / Titan Shields & Bucklers
+		{ name = "Crafted High-Armour + Block + Life Tawhoan Tower Shield", base = "Tawhoan Tower Shield", mods = { "+135 to maximum Life", "130% increased Armour", "+180 to Armour", "35% increased Block chance", "+35% to Fire Resistance", "+35% to Lightning Resistance" } },
+		{ name = "Crafted Armour/Eva + Tri-Res Golden Targe", base = "Golden Targe", mods = { "+120 to maximum Life", "115% increased Armour and Evasion", "30% increased Block chance", "+34% to Fire Resistance", "+34% to Cold Resistance", "+34% to Lightning Resistance" } },
+		{ name = "Crafted High-Evasion + Block Desert Buckler", base = "Desert Buckler", mods = { "+110 to maximum Life", "120% increased Evasion Rating", "30% increased Block chance", "+35% to Cold Resistance", "+35% to Lightning Resistance" } },
+		-- Sorceress / Witch Foci
+		{ name = "Crafted +2 Spell + High-ES + Cast Speed Tasalian Focus", base = "Tasalian Focus", mods = { "+2 to Level of all Spell Skills", "85% increased Spell Damage", "125% increased Energy Shield", "16% increased Cast Speed", "+34% to Cold Resistance", "+34% to Lightning Resistance" } },
+		-- Ranger Quivers
 		{ name = "Crafted Poison + Bow Dmg + IAS Toxic Quiver", base = "Toxic Quiver", mods = { "Adds 10 to 18 Physical Damage to Attacks", "38% increased Damage with Bow Skills", "12% increased Attack Speed", "25% increased Magnitude of Poison you inflict", "+2 to Level of all Projectile Skills" } },
 		{ name = "Crafted Endgame +2 Proj + Poison + Speed Quiver", base = "Toxic Quiver", mods = { "Adds 13 to 24 Physical Damage to Attacks", "45% increased Damage with Bow Skills", "14% increased Attack Speed", "+2 to Level of all Projectile Skills", "28% increased Magnitude of Poison you inflict", "+28% to Critical Damage Bonus" } },
 		{ name = "Crafted Crit + Bow Dmg + IAS Visceral Quiver", base = "Visceral Quiver", mods = { "Adds 11 to 20 Physical Damage to Attacks", "42% increased Damage with Bow Skills", "13% increased Attack Speed", "35% increased Critical Hit Chance for Attacks", "+32% to Critical Damage Bonus" } },
@@ -108,6 +143,8 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted Flat Phys + Chaos + Life Broadhead Quiver", base = "Broadhead Quiver", mods = { "Adds 12 to 22 Physical Damage to Attacks", "36% increased Damage with Bow Skills", "+28 to Dexterity", "12% increased Attack Speed", "+2 to Level of all Projectile Skills" } },
 	},
 	["Helmet"] = {
+		{ name = "Crafted High-Armour + Life + Tri-Res Imperial Greathelm", base = "Imperial Greathelm", mods = { "+130 to maximum Life", "125% increased Armour", "+120 to Armour", "+36% to Fire Resistance", "+36% to Cold Resistance", "+34% to Lightning Resistance" } },
+		{ name = "Crafted +2 Minion + ES + Tri-Res Cryptic Crown", base = "Cryptic Crown", mods = { "+2 to Level of all Minion Skills", "+95 to maximum Life", "115% increased Armour and Energy Shield", "+35% to Cold Resistance", "+35% to Lightning Resistance", "+30% to Fire Resistance" } },
 		{ name = "Crafted High-Evasion Tri-Res + Life Hood", base = "Hunter Hood", mods = { "+105 to maximum Life", "+35% to Cold Resistance", "+35% to Lightning Resistance", "+30% to Fire Resistance", "110% increased Evasion Rating", "+95 to Evasion Rating" } },
 		{ name = "Crafted Evasion + Chaos Res + Life Cap", base = "Freebooter Cap", mods = { "+100 to maximum Life", "+23% to Chaos Resistance", "+35% to Cold Resistance", "+35% to Lightning Resistance", "105% increased Evasion Rating" } },
 		{ name = "Crafted Crit + Life + Dual-Res Hood", base = "Leatherbound Hood", mods = { "+95 to maximum Life", "28% increased Critical Hit Chance", "+35% to Cold Resistance", "+35% to Lightning Resistance", "95% increased Evasion Rating" } },
@@ -115,6 +152,8 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted Accuracy + Life + High-Res Helm", base = "Kamasan Tiara", mods = { "+95 to maximum Life", "+260 to Accuracy Rating", "+36% to Cold Resistance", "+36% to Lightning Resistance", "+20% to Chaos Resistance" } },
 	},
 	["Body Armour"] = {
+		{ name = "Crafted Titan High-Armour + Life + Tri-Res Plate", base = "Ornate Plate", mods = { "+155 to maximum Life", "140% increased Armour", "+240 to Armour", "+38% to Fire Resistance", "+38% to Cold Resistance", "+36% to Lightning Resistance" } },
+		{ name = "Crafted Armour + Spirit + Chaos Res Plate", base = "Ornate Plate", mods = { "+48 to Spirit", "+145 to maximum Life", "125% increased Armour", "+25% to Chaos Resistance", "+36% to Fire Resistance", "+36% to Lightning Resistance" } },
 		{ name = "Crafted High-Evasion Tri-Res + Life Jacket", base = "Falconer's Jacket", mods = { "+125 to maximum Life", "+38% to Cold Resistance", "+38% to Lightning Resistance", "+34% to Fire Resistance", "130% increased Evasion Rating", "+140 to Evasion Rating" } },
 		{ name = "Crafted +50 Spirit + Evasion + Tri-Res Jacket", base = "Sleek Jacket", mods = { "+50 to Spirit", "+115 to maximum Life", "+36% to Cold Resistance", "+36% to Lightning Resistance", "+32% to Fire Resistance", "115% increased Evasion Rating" } },
 		{ name = "Crafted Evasion + Chaos Res + Spirit Vest", base = "Studded Vest", mods = { "+45 to Spirit", "+110 to maximum Life", "+25% to Chaos Resistance", "+36% to Cold Resistance", "+36% to Lightning Resistance", "110% increased Evasion Rating" } },
@@ -122,6 +161,7 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted High-ES + Spirit + Tri-Res Robe", base = "Hexer's Robe", mods = { "+48 to Spirit", "+110 to maximum Life", "120% increased Energy Shield", "+35% to Cold Resistance", "+35% to Lightning Resistance", "+30% to Fire Resistance" } },
 	},
 	["Gloves"] = {
+		{ name = "Crafted +2 Melee + Flat Phys + Life + Armour Gauntlets", base = "Blacksteel Gauntlets", mods = { "+2 to Level of all Melee Skills", "+95 to maximum Life", "Adds 12 to 22 Physical Damage to Attacks", "12% increased Attack Speed", "+35% to Fire Resistance", "+35% to Lightning Resistance" } },
 		{ name = "Crafted IAS + Flat Phys + Tri-Res + Life Bracers", base = "Fine Bracers", mods = { "+80 to maximum Life", "14% increased Attack Speed", "Adds 9 to 16 Physical Damage to Attacks", "+34% to Cold Resistance", "+34% to Lightning Resistance", "+28% to Fire Resistance" } },
 		{ name = "Crafted Poison/Flat + IAS + Chaos Res Wraps", base = "Gauze Wraps", mods = { "+75 to maximum Life", "13% increased Attack Speed", "Adds 10 to 18 Physical Damage to Attacks", "+22% to Chaos Resistance", "+34% to Cold Resistance", "+34% to Lightning Resistance" } },
 		{ name = "Crafted Crit Bonus + IAS + Life + Res Gloves", base = "Intricate Gloves", mods = { "+75 to maximum Life", "12% increased Attack Speed", "+28% to Critical Damage Bonus", "+35% to Cold Resistance", "+35% to Lightning Resistance", "Adds 8 to 15 Physical Damage to Attacks" } },
@@ -129,6 +169,7 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted +2 Melee/Proj + Flat Phys + Life Mitts", base = "Bolstered Mitts", mods = { "+80 to maximum Life", "12% increased Attack Speed", "Adds 11 to 19 Physical Damage to Attacks", "+32% to Cold Resistance", "+32% to Lightning Resistance" } },
 	},
 	["Boots"] = {
+		{ name = "Crafted 30% MS + Armour + Life + Tri-Res Sabatons", base = "Blacksteel Sabatons", mods = { "30% increased Movement Speed", "+110 to maximum Life", "120% increased Armour and Evasion", "+36% to Fire Resistance", "+36% to Cold Resistance", "+34% to Lightning Resistance" } },
 		{ name = "Crafted 30% MS + Tri-Res + High-Life Shoes", base = "Hunting Shoes", mods = { "30% increased Movement Speed", "+95 to maximum Life", "+36% to Cold Resistance", "+36% to Lightning Resistance", "+30% to Fire Resistance", "95% increased Evasion Rating" } },
 		{ name = "Crafted 30% MS + Chaos Res + Evasion Boots", base = "Lizardscale Boots", mods = { "30% increased Movement Speed", "+90 to maximum Life", "+24% to Chaos Resistance", "+35% to Cold Resistance", "+35% to Lightning Resistance", "110% increased Evasion Rating" } },
 		{ name = "Crafted 25% MS + High-Evasion + Dual-Res Boots", base = "Laced Boots", mods = { "25% increased Movement Speed", "+85 to maximum Life", "125% increased Evasion Rating", "+36% to Cold Resistance", "+36% to Lightning Resistance" } },
@@ -136,6 +177,9 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted 30% MS + ES/Eva + Dual-Res Shoes", base = "Frayed Shoes", mods = { "30% increased Movement Speed", "+80 to maximum Life", "+75 to maximum Energy Shield", "+35% to Cold Resistance", "+35% to Lightning Resistance" } },
 	},
 	["Amulet"] = {
+		{ name = "Crafted +3 Melee Skills + Life + Str + Res Amber Amulet", base = "Amber Amulet", mods = { "+3 to Level of all Melee Skills", "+95 to maximum Life", "+34 to Strength", "+16% to all Elemental Resistances", "+34% to Fire Resistance" } },
+		{ name = "Crafted +3 Spell Skills + Spirit + ES + Res Solar Amulet", base = "Solar Amulet", mods = { "+3 to Level of all Spell Skills", "+40 to Spirit", "+85 to maximum Energy Shield", "16% increased Cast Speed", "+16% to all Elemental Resistances" } },
+		{ name = "Crafted +3 Minion Skills + Spirit + Life + Res Solar Amulet", base = "Solar Amulet", mods = { "+3 to Level of all Minion Skills", "+45 to Spirit", "+85 to maximum Life", "+16% to all Elemental Resistances", "+32% to Cold Resistance" } },
 		{ name = "Crafted +45 Spirit + Life + Tri-Res Solar Amulet", base = "Solar Amulet", mods = { "+45 to Spirit", "+85 to maximum Life", "+16% to all Elemental Resistances", "+34% to Cold Resistance", "+34% to Lightning Resistance" } },
 		{ name = "Crafted +2 Proj Skills + Life + All Res Amulet", base = "Stellar Amulet", mods = { "+2 to Level of all Projectile Skills", "+85 to maximum Life", "+16% to all Elemental Resistances", "+32% to Cold Resistance", "+32% to Lightning Resistance" } },
 		{ name = "Crafted +3 Proj Skills + Spirit + Life Amulet", base = "Solar Amulet", mods = { "+3 to Level of all Projectile Skills", "+35 to Spirit", "+80 to maximum Life", "+15% to all Elemental Resistances", "+28% to Lightning Resistance" } },
@@ -167,6 +211,20 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted Guard + Reduced Charges Antidote Charm", base = "Antidote Charm", mods = { "Also grants 180 Guard", "20% reduced Charges per use" } },
 	},
 }
+
+local function getEffectiveDps(out)
+	if not out then return 0, false end
+	local minO = out.Minion
+	local minDps = minO and m_max(minO.CombinedDPS or 0, minO.TotalDPS or 0, minO.TotalDotDPS or 0, minO.AverageDamage or 0) or 0
+	local playerDps = m_max(out.CombinedDPS or 0, out.TotalDPS or 0, out.TotalDotDPS or 0)
+	if playerDps <= 0 and minDps > 0 then
+		return minDps, true
+	end
+	if playerDps <= 0 and (out.AverageDamage or 0) > 0 then
+		return out.AverageDamage, false
+	end
+	return playerDps, false
+end
 
 local function fmtCompact(num)
 	if not num then return "0" end
@@ -1218,12 +1276,13 @@ end
 
 function PlannerTabClass:ScoreSupportRowsFromCache(evalList, base, focusId)
 	wipeTable(self.allGemRows)
-	local baseDps = base.CombinedDPS or 0
+	local baseDps = getEffectiveDps(base)
 	local baseMaxPsn = base.PoisonMaxStackDPS or 0
 	for _, entry in ipairs(evalList) do
 		local gemData = entry.gemData
 		local out = entry.out
-		local dpsPct = baseDps > 0 and ((out.CombinedDPS or 0) - baseDps) / baseDps * 100 or 0
+		local outDps = getEffectiveDps(out)
+		local dpsPct = baseDps > 0 and (outDps - baseDps) / baseDps * 100 or 0
 		local psnCapPct = baseMaxPsn > 0 and ((out.PoisonMaxStackDPS or 0) - baseMaxPsn) / baseMaxPsn * 100 or 0
 		local singlePsnPct = (base.PoisonSingleDPS or 0) > 0 and ((out.PoisonSingleDPS or 0) - base.PoisonSingleDPS) / base.PoisonSingleDPS * 100 or 0
 		local impalePct = (base.ImpaleDPS or 0) > 0 and ((out.ImpaleDPS or 0) - base.ImpaleDPS) / base.ImpaleDPS * 100 or 0
@@ -1369,7 +1428,7 @@ end
 
 function PlannerTabClass:BenchmarkAffixes(calcFunc, base)
 	local results = { }
-	local baseDps = base.CombinedDPS or 0
+	local baseDps = getEffectiveDps(base)
 	local baseEhp = base.TotalEHP or 0
 	local baseMaxPoison = base.PoisonMaxStackDPS or 0
 	for _, b in ipairs(AFFIX_BENCHMARKS) do
@@ -1382,7 +1441,8 @@ function PlannerTabClass:BenchmarkAffixes(calcFunc, base)
 			local fakeNode = { id = -9001, type = "Normal", dn = "PlannerAffix", allocMode = 0, modList = ml }
 			local out = calcFunc({ addNodes = { [fakeNode] = true } })
 			if out then
-				local dpsPct = baseDps > 0 and ((out.CombinedDPS or 0) - baseDps) / baseDps * 100 or 0
+				local outDps = getEffectiveDps(out)
+				local dpsPct = baseDps > 0 and (outDps - baseDps) / baseDps * 100 or 0
 				local ehpPct = baseEhp > 0 and ((out.TotalEHP or 0) - baseEhp) / baseEhp * 100 or 0
 				local poisonCapPct = baseMaxPoison > 0 and ((out.PoisonMaxStackDPS or 0) - baseMaxPoison) / baseMaxPoison * 100 or 0
 				local impalePct = (base.ImpaleStoredDamage or 0) > 0 and ((out.ImpaleStoredDamage or 0) - base.ImpaleStoredDamage) / base.ImpaleStoredDamage * 100 or 0
@@ -1407,19 +1467,25 @@ function PlannerTabClass:BenchmarkAffixes(calcFunc, base)
 end
 
 function PlannerTabClass:ScoreComparison(focusId, out, base)
-	local baseDps = base.CombinedDPS or 0
-	local dpsPct = baseDps > 0 and ((out.CombinedDPS or 0) - baseDps) / baseDps * 100 or 0
+	local baseDps, isMinion = getEffectiveDps(base)
+	local outDps = getEffectiveDps(out)
+	local dpsPct = baseDps > 0 and (outDps - baseDps) / baseDps * 100 or 0
 	local baseEhp = base.TotalEHP or 0
 	local ehpPct = baseEhp > 0 and ((out.TotalEHP or 0) - baseEhp) / baseEhp * 100 or 0
 	local basePoisonCap = base.PoisonMaxStackDPS or 0
 	local poisonCapPct = basePoisonCap > 0 and ((out.PoisonMaxStackDPS or 0) - basePoisonCap) / basePoisonCap * 100 or 0
 	local baseSinglePoison = base.PoisonSingleDPS or 0
 	local singlePoisonPct = baseSinglePoison > 0 and ((out.PoisonSingleDPS or 0) - baseSinglePoison) / baseSinglePoison * 100 or 0
+	local bleedPct = (base.BleedDPS or 0) > 0 and ((out.BleedDPS or 0) - base.BleedDPS) / base.BleedDPS * 100 or 0
+	local ignitePct = (base.IgniteDPS or 0) > 0 and ((out.IgniteDPS or 0) - base.IgniteDPS) / base.IgniteDPS * 100 or 0
 	local resGain = ((out.FireResist or 0) - (base.FireResist or 0))
 		+ ((out.ColdResist or 0) - (base.ColdResist or 0))
 		+ ((out.LightningResist or 0) - (base.LightningResist or 0))
 		+ ((out.ChaosResist or 0) - (base.ChaosResist or 0))
 	local spiritGain = (out.Spirit or 0) - (base.Spirit or 0)
+	local armourPct = (base.Armour or 0) > 0 and ((out.Armour or 0) - base.Armour) / base.Armour * 100 or 0
+	local blockGain = (out.EffectiveBlockChance or out.BlockChance or 0) - (base.EffectiveBlockChance or base.BlockChance or 0)
+	local esPct = (base.EnergyShield or 0) > 0 and ((out.EnergyShield or 0) - base.EnergyShield) / base.EnergyShield * 100 or 0
 	local evaPct = (base.Evasion or 0) > 0 and ((out.Evasion or 0) - base.Evasion) / base.Evasion * 100 or 0
 	local deflectGain = (out.DeflectChance or 0) - (base.DeflectChance or 0)
 	local impaleMagPct = (base.ImpaleStoredDamage or 0) > 0 and ((out.ImpaleStoredDamage or 0) - base.ImpaleStoredDamage) / base.ImpaleStoredDamage * 100 or 0
@@ -1427,21 +1493,27 @@ function PlannerTabClass:ScoreComparison(focusId, out, base)
 	local impaleDpsPct = (base.ImpaleDPS or 0) > 0 and ((out.ImpaleDPS or 0) - base.ImpaleDPS) / base.ImpaleDPS * 100 or 0
 
 	local score
-	if focusId == "DPS" then
-		score = dpsPct + (dpsPct == 0 and (singlePoisonPct * 0.4 + poisonCapPct * 0.25) or 0)
+	if focusId == "DPS" or focusId == "MINION" then
+		score = dpsPct + (dpsPct == 0 and (singlePoisonPct * 0.4 + poisonCapPct * 0.25 + bleedPct * 0.35 + ignitePct * 0.35) or 0)
 	elseif focusId == "POISON" then
 		score = poisonCapPct * 0.75 + dpsPct * 0.5 + singlePoisonPct * 0.5
+	elseif focusId == "BLEED_IGNITE" then
+		score = m_max(bleedPct, ignitePct) * 0.8 + dpsPct * 0.5
 	elseif focusId == "EHP" then
 		score = ehpPct
 	elseif focusId == "RESIST" then
 		score = resGain * 2.0 + ehpPct * 0.5
+	elseif focusId == "ARMOUR" then
+		score = armourPct * 0.8 + blockGain * 3.0 + ehpPct * 0.7
+	elseif focusId == "ES" then
+		score = esPct + ehpPct * 0.6
 	elseif focusId == "EVASION" then
 		score = evaPct + deflectGain * 3.5 + ehpPct * 0.6
 	elseif focusId == "IMPALE" then
 		score = impaleDpsPct + impaleMagPct * 1.2 + impaleExtPct * 1.1 + ((out.ImpaleStacksMax or 0) - (base.ImpaleStacksMax or 0)) * 5
 	else -- BALANCED
-		local effDps = dpsPct + (dpsPct <= 0 and m_max(0, poisonCapPct * 0.45, singlePoisonPct * 0.55, impaleMagPct * 0.35, impaleExtPct * 0.3) or m_max(0, poisonCapPct - dpsPct) * 0.35)
-		local effDef = ehpPct + resGain * 0.35 + deflectGain * 1.2
+		local effDps = dpsPct + (dpsPct <= 0 and m_max(0, poisonCapPct * 0.45, singlePoisonPct * 0.55, bleedPct * 0.45, ignitePct * 0.45, impaleMagPct * 0.35, impaleExtPct * 0.3) or m_max(0, poisonCapPct - dpsPct) * 0.35)
+		local effDef = ehpPct + resGain * 0.35 + deflectGain * 1.2 + blockGain * 1.2
 		local spiritBonus = ((base.SpiritUnreserved or 0) < 0 and spiritGain > 0) and m_min(35, spiritGain * 0.7) or 0
 		score = effDps + effDef * 1.15 + spiritBonus
 	end
@@ -1451,13 +1523,19 @@ function PlannerTabClass:ScoreComparison(focusId, out, base)
 		ehpPct = ehpPct,
 		poisonCapPct = poisonCapPct,
 		singlePoisonPct = singlePoisonPct,
+		bleedPct = bleedPct,
+		ignitePct = ignitePct,
 		resGain = resGain,
 		spiritGain = spiritGain,
+		armourPct = armourPct,
+		blockGain = blockGain,
+		esPct = esPct,
 		evaPct = evaPct,
 		deflectGain = deflectGain,
 		impaleMagPct = impaleMagPct,
 		impaleExtPct = impaleExtPct,
 		impaleDpsPct = impaleDpsPct,
+		isMinion = isMinion,
 	}
 end
 
@@ -1990,22 +2068,46 @@ function PlannerTabClass:RefreshAnalysis(force, budgeted)
 		local skillName = (mainSkill and mainSkill.activeEffect and mainSkill.activeEffect.grantedEffect and mainSkill.activeEffect.grantedEffect.name) or "Main Skill"
 		local statSetLabel = mainSkill and mainSkill.activeEffect and mainSkill.activeEffect.statSet and mainSkill.activeEffect.statSet.label
 		local partStr = (statSetLabel and statSetLabel ~= skillName) and (" [" .. statSetLabel .. "]") or ((mainSkill and mainSkill.skillPartName) and (" [" .. mainSkill.skillPartName .. "]") or "")
-		local dpsPart = s_format("^7%s%s   |   Combined DPS: ^x33FF77%s", skillName, partStr, fmtCompact(base.CombinedDPS or 0))
+		local effBaseDps, isMinionBuild = getEffectiveDps(base)
+		local dpsLabel = isMinionBuild and "Minion DPS" or "Combined DPS"
+		local dpsPart = s_format("^7%s%s   |   %s: ^x33FF77%s", skillName, partStr, dpsLabel, fmtCompact(effBaseDps))
 		if (base.PoisonDPS or 0) > 0 then
 			local avgStacks = (base.PoisonStackPotential or 0) * (base.PoisonStacksMax or 1)
 			dpsPart = dpsPart .. s_format("   ^7|   Poison: ^xD02090%s ^8(Max-Stack: ^7%s ^8@ %.1f/%d stacks)", fmtCompact(base.PoisonDPS), fmtCompact(base.PoisonMaxStackDPS or base.PoisonDPS), avgStacks, base.PoisonStacksMax or 1)
+		elseif (base.BleedDPS or 0) > 0 then
+			dpsPart = dpsPart .. s_format("   ^7|   Bleed: ^xE06060%s   ^8(Avg Hit: ^7%s^8)", fmtCompact(base.BleedDPS), fmtCompact(base.AverageDamage or 0))
+		elseif (base.IgniteDPS or 0) > 0 then
+			dpsPart = dpsPart .. s_format("   ^7|   Ignite: ^xFF8833%s   ^8(Avg Hit: ^7%s^8)", fmtCompact(base.IgniteDPS), fmtCompact(base.AverageDamage or 0))
 		elseif (base.ImpaleDPS or 0) > 0 then
 			dpsPart = dpsPart .. s_format("   ^7|   Impale: ^xCCCCCC%s ^8(%.0f%% stored)", fmtCompact(base.ImpaleDPS), base.ImpaleStoredDamage or 30)
+		elseif (base.AftershockChance or 0) > 0 then
+			dpsPart = dpsPart .. s_format("   ^7|   Avg Hit: ^7%s   ^8(Aftershock: ^xE8B858%d%%^8)", fmtCompact(base.AverageDamage or 0), m_floor(base.AftershockChance))
+		elseif (base.AverageDamage or 0) > 0 then
+			dpsPart = dpsPart .. s_format("   ^7|   Avg Hit: ^7%s   ^8(%.2f/s)", fmtCompact(base.AverageDamage or 0), base.Speed or 0)
 		end
 		self.summaryLine1 = dpsPart
 
 		local spiritCol = (base.SpiritUnreserved or 0) < 0 and colorCodes.NEGATIVE or colorCodes.SPIRIT
+		local defPart
+		local armour = m_floor(base.Armour or 0)
+		local eva = m_floor(base.Evasion or 0)
+		local es = m_floor(base.EnergyShield or 0)
+		local blk = m_floor(base.EffectiveBlockChance or base.BlockChance or 0)
+		if armour >= eva and armour >= es and armour > 0 then
+			defPart = blk > 0
+				and s_format("^7Arm: ^xD8C090%s ^8(%d%% Blk)", fmtCompact(armour), blk)
+				or s_format("^7Arm: ^xD8C090%s ^8(%d%% DR)", fmtCompact(armour), m_floor(base.PhysicalDamageReduction or 0))
+		elseif es >= eva and es > 0 then
+			defPart = s_format("^7ES: %s%s", colorCodes.ES or "^x66CCFF", fmtCompact(es))
+		else
+			defPart = s_format("^7Eva: %s%d ^8(%d%%)", colorCodes.EVASION, eva, m_floor(base.EvadeChance or 0))
+		end
 		self.summaryLine2 = s_format(
-			"^7EHP: ^x33FF77%s   ^7Life: %s%d   ^7Spirit: %s%d/%d   ^7Eva: %s%d ^8(%d%%)   ^7Res: %sF:%d%%  %sC:%d%%  %sL:%d%%  %sCh:%d%%",
+			"^7EHP: ^x33FF77%s   ^7Life: %s%d   ^7Spirit: %s%d/%d   %s   ^7Res: %sF:%d%%  %sC:%d%%  %sL:%d%%  %sCh:%d%%",
 			fmtCompact(base.TotalEHP or 0),
 			colorCodes.LIFE, m_floor(base.Life or 0),
 			spiritCol, m_floor(base.SpiritUnreserved or 0), m_floor(base.Spirit or 0),
-			colorCodes.EVASION, m_floor(base.Evasion or 0), m_floor(base.EvadeChance or 0),
+			defPart,
 			resColor(base.FireResist), m_floor(base.FireResist or 0),
 			resColor(base.ColdResist), m_floor(base.ColdResist or 0),
 			resColor(base.LightningResist), m_floor(base.LightningResist or 0),
@@ -2058,7 +2160,7 @@ function PlannerTabClass:RefreshAnalysis(force, budgeted)
 
 		local prevSelectedSlot = self.selectedGear and self.selectedGear.slot
 		wipeTable(self.gearRows)
-		local baseDps = base.CombinedDPS or 0
+		local baseDps = getEffectiveDps(base)
 		local baseEhp = base.TotalEHP or 0
 		for slotIdx, slotDef in ipairs(GEAR_SLOTS) do
 			local slot = self.build.itemsTab and self.build.itemsTab.slots[slotDef.slot]
@@ -2082,7 +2184,8 @@ function PlannerTabClass:RefreshAnalysis(force, budgeted)
 				if slotDef.role ~= "utility" then
 					local without = calcFunc({ repSlotName = slotDef.slot, repItem = nil })
 					if without then
-						row.dpsShare = baseDps > 0 and (baseDps - (without.CombinedDPS or 0)) / baseDps * 100 or 0
+						local withoutDps = getEffectiveDps(without)
+						row.dpsShare = baseDps > 0 and (baseDps - withoutDps) / baseDps * 100 or 0
 						row.ehpShare = baseEhp > 0 and (baseEhp - (without.TotalEHP or 0)) / baseEhp * 100 or 0
 					end
 					row.totalImpact = row.dpsShare + row.ehpShare

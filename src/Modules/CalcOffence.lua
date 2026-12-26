@@ -4333,6 +4333,10 @@ function calcs.offence(env, actor, activeSkill)
 		output.AftershockEffect = 1
 		if activeSkill.skillTypes[SkillType.Slam] and not skillData.cannotCauseAftershock then
 			output.AftershockChance = skillModList:Sum("BASE", cfg, "AftershockChance")
+			-- Titan Ascendancy (Mountain Splitter): Every 3rd non-fissure Slam you use yourself causes 3 additional Aftershocks (+1.0 avg Aftershock / +100% chance)
+			if skillModList:Flag(cfg, "ThirdSlamThreeAftershocks") and activeSkill.skillTypes[SkillType.Slam] and not activeSkill.skillTypes[SkillType.CreatesFissure] and not activeSkill.skillTypes[SkillType.OtherThingUsesSkill] and not skillFlags.totem and not skillFlags.triggered then
+				output.AftershockChance = output.AftershockChance + 100
+			end
 			output.AftershockEffect = 1 + output.AftershockChance / 100
 		end
 
