@@ -135,6 +135,40 @@ def run_gtk4_webkit6(url: str, on_close) -> bool:
             # Suppress default browser context menu so right-click unsocketing works natively
             webview.connect("context-menu", lambda *_args: True)
 
+            # Open external links (target="_blank" or non-localhost http/https) in the user's browser
+            def _open_external(uri: str) -> None:
+                if uri and uri.startswith(("http://", "https://")) and not uri.startswith(("http://127.0.0.1", "http://localhost")):
+                    try:
+                        Gio.AppInfo.launch_default_for_uri(uri, None)
+                    except Exception:
+                        webbrowser.open(uri)
+
+            def _on_create(_wv, nav_action):
+                try:
+                    uri = nav_action.get_request().get_uri()
+                    _open_external(uri)
+                except Exception:
+                    pass
+                return None
+
+            def _on_decide_policy(_wv, decision, decision_type):
+                try:
+                    if decision_type in (
+                        WebKit.PolicyDecisionType.NAVIGATION_ACTION,
+                        WebKit.PolicyDecisionType.NEW_WINDOW_ACTION,
+                    ):
+                        uri = decision.get_navigation_action().get_request().get_uri()
+                        if uri and uri.startswith(("http://", "https://")) and not uri.startswith(("http://127.0.0.1", "http://localhost")):
+                            decision.ignore()
+                            _open_external(uri)
+                            return True
+                except Exception:
+                    pass
+                return False
+
+            webview.connect("create", _on_create)
+            webview.connect("decide-policy", _on_decide_policy)
+
             # Dark obsidian background before page paint
             rgba = Gdk.RGBA()
             rgba.parse("#090a0d")

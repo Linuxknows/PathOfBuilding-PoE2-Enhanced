@@ -852,6 +852,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             "/api/import/code",
             "/api/debug/snapshot",
             "/api/trade/search",
+            "/api/open_external",
         ):
             self._send_json(
                 HTTPStatus.NOT_FOUND,
@@ -888,6 +889,26 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             payload = json.loads(raw_body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"Invalid JSON: {exc}"})
+            return
+
+        if path == "/api/open_external":
+            try:
+                target_url = str((payload or {}).get("url") or "").strip()
+                if not target_url.startswith(("https://", "http://")):
+                    raise ValueError("Invalid URL scheme")
+                if sys.platform.startswith("linux") and shutil.which("xdg-open"):
+                    subprocess.Popen(
+                        ["xdg-open", target_url],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                else:
+                    webbrowser.open(target_url)
+                self._send_json(HTTPStatus.OK, {"ok": True, "result": {"opened": target_url}})
+            except Exception as exc:
+                self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
             return
 
         if path == "/api/trade/search":

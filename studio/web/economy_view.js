@@ -100,7 +100,7 @@
               <div class="eco-pane-title">Live PoE 2 Trade Market</div>
               <div class="eco-trade-quick">
                 <button id="btnTradeSelectedSlot" class="poe-btn xs gold" title="Search Trade2 for your currently selected Equipment slot">Search My Equipped Slot</button>
-                <a id="ecoTradeWebLink" class="poe-btn xs hidden" target="_blank" rel="noopener noreferrer">Open on pathofexile.com ↗</a>
+                <a id="ecoTradeWebLink" class="poe-btn xs" href="https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast" target="_blank" rel="noopener noreferrer">Open on pathofexile.com ↗</a>
               </div>
             </div>
 
@@ -157,6 +157,20 @@
       document.getElementById("tradeQueryInput").value = q;
       runTradeSearch();
     });
+    document.getElementById("ecoTradeWebLink").addEventListener("click", async (e) => {
+      e.preventDefault();
+      const url = e.currentTarget.getAttribute("href");
+      if (!url) return;
+      try {
+        await fetch("/api/open_external", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+      } catch (_) {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    });
   }
 
   async function loadEconomy(force = false) {
@@ -191,6 +205,10 @@
       if (metaEl) {
         metaEl.textContent =
           `${data.league} · 1 Divine = ${fmtPrice(rates.exaltedPerDivine)} Exalted = ${fmtPrice(rates.chaosPerDivine)} Chaos · Updated ${dt}`;
+      }
+      const webLink = document.getElementById("ecoTradeWebLink");
+      if (webLink && (!ecoState.tradeResult || !ecoState.tradeResult.tradeUrl)) {
+        webLink.href = `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(data.league)}`;
       }
 
       renderHeroTicker();
@@ -468,12 +486,8 @@
     if (!res) return;
 
     if (webLink) {
-      if (res.tradeUrl) {
-        webLink.href = res.tradeUrl;
-        webLink.classList.remove("hidden");
-      } else {
-        webLink.classList.add("hidden");
-      }
+      webLink.href = res.tradeUrl || `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(res.league || ecoState.league || "Standard")}`;
+      webLink.classList.remove("hidden");
     }
 
     const listings = res.listings || [];
