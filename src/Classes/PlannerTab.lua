@@ -235,8 +235,16 @@ local function truncateColoredText(str, size, maxWidth)
 			end
 		end
 		if not token then
-			token = str:sub(i, i)
-			i = i + 1
+			-- Advance by a full UTF-8 codepoint so multi-byte characters are never split mid-sequence
+			local b = str:byte(i) or 0
+			local step = 1
+			if b >= 0xF0 then step = 4
+			elseif b >= 0xE0 then step = 3
+			elseif b >= 0xC0 then step = 2
+			end
+			if i + step - 1 > len then step = len - i + 1 end
+			token = str:sub(i, i + step - 1)
+			i = i + step
 			t_insert(plain, token)
 		end
 		local candidatePlain = table.concat(plain)

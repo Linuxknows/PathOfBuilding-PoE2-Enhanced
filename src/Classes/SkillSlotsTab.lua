@@ -130,7 +130,26 @@ local function truncStr(s, maxChars)
 	if #s <= maxChars then
 		return s
 	end
-	return s:sub(1, m_max(1, maxChars - 1)) .. "."
+	-- UTF-8 safe truncation so multi-byte characters are never split mid-sequence
+	local limit = m_max(1, maxChars - 1)
+	local i, count, lastEnd = 1, 0, 0
+	local len = #s
+	while i <= len do
+		local b = s:byte(i) or 0
+		local step = 1
+		if b >= 0xF0 then step = 4
+		elseif b >= 0xE0 then step = 3
+		elseif b >= 0xC0 then step = 2
+		end
+		if i + step - 1 > len then break end
+		count = count + 1
+		if count > limit then
+			return s:sub(1, lastEnd) .. "."
+		end
+		lastEnd = i + step - 1
+		i = lastEnd + 1
+	end
+	return s
 end
 
 local function isBetaGem(gemData, grantedEffect)
