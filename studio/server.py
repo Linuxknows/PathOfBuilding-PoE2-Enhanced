@@ -50,7 +50,6 @@ STUDIO_DIR, REPO_ROOT = _resolve_studio_paths()
 sys.path.insert(0, str(STUDIO_DIR))
 from economy_api import EconomyTradeClient
 from icon_fetcher import IconFetcher
-from live_tracker import LiveOverlayHub
 from poe_importer import PoEImporter
 from tree_assets import TreeAssetManager
 
@@ -565,12 +564,6 @@ class StudioHTTPServer(ThreadingHTTPServer):
         self.tree_assets = TreeAssetManager(SRC_DIR / "TreeData" / "1_0", self.web_dir.parent / "tree_cache")
         self.economy_client = EconomyTradeClient()
         super().__init__(server_address, handler_class)
-        self.live_hub = LiveOverlayHub(
-            engine=engine,
-            economy_client=self.economy_client,
-            server_port=int(self.server_address[1]),
-            studio_dir=STUDIO_DIR,
-        )
 
 
 def _resolve_safe_subpath(base_dir: Path, raw_rel_path: str) -> tuple[Path | None, int]:
@@ -758,40 +751,6 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)}, head_only=head_only)
             return
 
-        if path == "/api/live/state":
-            self._send_json(
-                HTTPStatus.OK,
-                {"ok": True, "result": self.server.live_hub.get_snapshot()},
-                cache_control="no-cache",
-                head_only=head_only,
-            )
-            return
-
-        if path == "/api/live/events" and not head_only:
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("Connection", "keep-alive")
-            self.end_headers()
-            q = self.server.live_hub.subscribe()
-            try:
-                init_payload = f"event: state\ndata: {json.dumps(self.server.live_hub.get_snapshot(), separators=(',', ':'))}\n\n"
-                self.wfile.write(init_payload.encode("utf-8"))
-                self.wfile.flush()
-                while True:
-                    try:
-                        chunk = q.get(timeout=15.0)
-                        self.wfile.write(chunk.encode("utf-8"))
-                        self.wfile.flush()
-                    except Exception:
-                        self.wfile.write(b": keepalive\n\n")
-                        self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError, OSError):
-                pass
-            finally:
-                self.server.live_hub.unsubscribe(q)
-            return
-
         if path == "/api/tree/manifest":
             try:
                 mf = self.server.tree_assets.get_manifest()
@@ -893,10 +852,6 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             "/api/import/code",
             "/api/debug/snapshot",
             "/api/trade/search",
-            "/api/live/overlay",
-            "/api/live/settings",
-            "/api/live/scan",
-            "/api/live/clear_scan",
         ):
             self._send_json(
                 HTTPStatus.NOT_FOUND,
@@ -951,45 +906,6 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, {"ok": True, "result": res})
             except Exception as exc:
                 self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
-            return
-
-        if path == "/api/live/overlay":
-            try:
-                act = str((payload or {}).get("action") or "toggle").lower()
-                if act == "start":
-                    res = self.server.live_hub.launch_overlay()
-                elif act == "stop":
-                    res = self.server.live_hub.stop_overlay()
-                else:
-                    if self.server.live_hub.is_overlay_running():
-                        res = self.server.live_hub.stop_overlay()
-                    else:
-                        res = self.server.live_hub.launch_overlay()
-                self._send_json(HTTPStatus.OK, {"ok": True, "result": res})
-            except Exception as exc:
-                self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
-            return
-
-        if path == "/api/live/settings":
-            try:
-                res = self.server.live_hub.update_settings(payload if isinstance(payload, dict) else {})
-                self._send_json(HTTPStatus.OK, {"ok": True, "result": res})
-            except Exception as exc:
-                self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
-            return
-
-        if path == "/api/live/scan":
-            try:
-                raw_txt = str((payload or {}).get("rawText") or "")
-                res = self.server.live_hub.scan_raw_item(raw_txt, source=str((payload or {}).get("source") or "manual"))
-                self._send_json(HTTPStatus.OK, {"ok": True, "result": res})
-            except Exception as exc:
-                self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
-            return
-
-        if path == "/api/live/clear_scan":
-            self.server.live_hub.clear_scan()
-            self._send_json(HTTPStatus.OK, {"ok": True, "result": {"cleared": True}})
             return
 
         if path == "/api/debug/snapshot":
@@ -1084,10 +1000,6 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        try:
-            self.server.live_hub.on_rpc_result(method.strip(), response)
-        except Exception:
-            pass
         self._send_json(HTTPStatus.OK, response)
 
 
@@ -1169,10 +1081,6 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         stop_event.set()
     finally:
-        try:
-            http_server.live_hub.stop()
-        except Exception:
-            pass
         engine.stop()
         http_server.shutdown()
         http_server.server_close()

@@ -2197,48 +2197,6 @@ function wireEvents() {
   document.getElementById("btnOptionsModal")?.addEventListener("click", () => {
     if (window.OptionsModal && window.OptionsModal.open) window.OptionsModal.open();
   });
-  const hudBtn = document.getElementById("btnHudOverlay");
-  const syncHudBtn = async () => {
-    if (!hudBtn) return;
-    try {
-      const r = await fetch("/api/live/state");
-      const j = await r.json();
-      const running = !!(j.ok && j.result && j.result.overlayRunning);
-      const locked = !!(j.ok && j.result && j.result.overlaySettings && j.result.overlaySettings.clickThrough);
-      hudBtn.classList.toggle("hud-live", running);
-      hudBtn.textContent = running ? (locked ? "HUD ● 🔒" : "HUD ● Live") : "Live HUD";
-    } catch (_) {}
-  };
-  hudBtn?.addEventListener("click", async (e) => {
-    try {
-      // Shift+Click unlocks click-through if locked; normal click toggles HUD overlay on/off
-      if (e.shiftKey) {
-        await fetch("/api/live/settings", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ clickThrough: false }),
-        });
-        showToast(`<span class="txt-pos">In-Game HUD click-through unlocked</span>`);
-        syncHudBtn();
-        return;
-      }
-      const r = await fetch("/api/live/overlay", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "toggle" }),
-      });
-      const j = await r.json();
-      if (!j.ok) throw new Error(j.error || "Overlay toggle failed");
-      showToast(j.result?.running
-        ? `<span class="txt-pos">Live In-Game HUD Overlay launched (hover any item in PoE 2 &amp; press Ctrl+C!)</span>`
-        : `<span>Live In-Game HUD Overlay closed</span>`);
-      setTimeout(syncHudBtn, 250);
-    } catch (err) {
-      showToast(`<span class="txt-neg">HUD Error: ${esc(err.message || err)}</span>`);
-    }
-  });
-  setInterval(syncHudBtn, 4000);
-  syncHudBtn();
   document.getElementById("btnDebugView")?.addEventListener("click", () => {
     if (window.DebugView && window.DebugView.toggle) window.DebugView.toggle();
   });
