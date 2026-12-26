@@ -4,30 +4,27 @@
 
 # Plan of Exile 2 (`v2.0.0`)
 
-![Windows](https://img.shields.io/badge/Windows-x64%20.exe%20Installer%20%26%20Portable-0078D6?style=for-the-badge&logo=windows&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-x64%20.exe%20Installer-0078D6?style=for-the-badge&logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel%20.app-000000?style=for-the-badge&logo=apple&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-x86__64%20Native%20GTK4%20App%20%2B%20OSD%20Installer-FCC624?style=for-the-badge&logo=linux&logoColor=black)
 
-> **Cross-Platform Support (Windows · macOS · Linux):** **Plan of Exile 2** runs natively as a standalone dark desktop build planner on **Windows 10/11 (`.exe` installer & portable)**, **macOS (Apple Silicon & Intel `.app`)**, and **Linux (GTK4 / WebKitGTK 6.0)** — all powered by a persistent live LuaJIT Path of Building 2 calculation engine.
+> **Cross-Platform Support (Windows · macOS · Linux):** **Plan of Exile 2** runs natively as a standalone dark desktop build planner on **Windows 10/11 (`.exe` installer)**, **macOS (Apple Silicon & Intel `.app`)**, and **Linux (GTK4 / WebKitGTK 6.0)** — all powered by a persistent live LuaJIT Path of Building 2 calculation engine.
 >
 > **Variant & Upstream Attribution:** **Plan of Exile 2** is an **independent variant** built on the [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`) community fork of the original [Path of Building](https://github.com/Openarl/PathOfBuilding) created by **Openarl (David Gowor)** under the MIT License ([LICENSE.md](LICENSE.md)). The Linux release bundle also packages [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building) for classic native Linux execution. Not officially affiliated with Grinding Gear Games or Path of Building Community.
 
 ## Download & Quick Install — All Operating Systems
 
-Grab the package for your OS from the [Releases](https://github.com/Linuxknows/Plan-of-Exile-2/releases) page:
+Grab the single download for your OS from the [Releases](https://github.com/Linuxknows/Plan-of-Exile-2/releases) page (just **3 builds total** — Windows, macOS, and Linux):
 
 | Operating System | Download Asset | How to Install & Run |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (x64)** | **`Plan-of-Exile-2-Windows-x64-Setup.exe`** *(or Portable `.zip`)* | Double-click the `.exe` — dark PoE 2 OSD progress installer sets up Desktop & Start Menu shortcuts (no Python or LuaJIT install needed). |
-| **macOS (Apple Silicon M1–M4)** | **`Plan-of-Exile-2-macOS-arm64.zip`** | Unzip and double-click **`Install Plan of Exile 2.command`** (OSD installer copies `Plan of Exile 2.app` to Applications & clears quarantine). |
-| **macOS (Intel x64)** | **`Plan-of-Exile-2-macOS-x64.zip`** | Unzip and double-click **`Install Plan of Exile 2.command`** (or drag `Plan of Exile 2.app` to Applications). |
-| **Linux (x86_64)** | **`Plan-of-Exile-2-v2.0.0-Linux.zip`** | Unzip and run `./install.sh` (native dark OSD progress window + completion notification; installs `plan-of-exile-2` & `pob2`). |
+| **Windows 10 / 11 (x64)** | **`Plan-of-Exile-2-v2.0.0-Windows.exe`** | Double-click the `.exe` — dark PoE 2 OSD installer sets up **Plan of Exile 2** (with an **optional** checkbox to also install Classic Path of Building PoE2 Enhanced). |
+| **macOS (Apple Silicon & Intel)** | **`Plan-of-Exile-2-v2.0.0-macOS.zip`** | Unzip and double-click **`Install Plan of Exile 2.command`** — auto-detects Apple Silicon or Intel, clears quarantine, and offers an **optional** choice to also install Classic PoB2 Enhanced. |
+| **Linux (x86_64)** | **`Plan-of-Exile-2-v2.0.0-Linux.zip`** | Unzip and run `./install.sh` — native dark GTK4 OSD installer with an **optional** checkbox to also install Classic PoB2 Enhanced (`pob2`). |
 
-#<p align="center">
-  <img src="docs/icon.png" alt="Plan of Exile 2" width="160" />
-</p>
+> **Optional Classic Mode (Not Mandatory):** Every installer installs **Plan of Exile 2** by default and lets you optionally opt in to **Classic Path of Building (PoE2) Enhanced** (the classic PoB2 window with our `Gear Planner` & `Skill Slots` tabs) if you want both side-by-side.
 
-# Plan of Exile 2 (`v2.0.0`) Screenshots
+## Plan of Exile 2 (`v2.0.0`) Screenshots
 
 ### 1:1 Equipment Paper Doll, Sockets, Roll Ranges & Full Live Hover Comparison
 ![Equipment Paper Doll, Sockets, Roll Ranges & Live Hover Comparison](docs/screenshots/equipment-studio.png)
