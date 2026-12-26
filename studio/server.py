@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lightweight HTTP+JSON server for PoE 2 Build Studio.
+"""Lightweight HTTP+JSON server for Plan of Exile 2.
 
 Pure Python 3 standard library only. Manages a single persistent warm
 LuaJIT child process running `studio/pob_engine.lua` with cwd `<repo>/src`,
@@ -863,7 +863,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                     "server": self.server.engine.get_debug_telemetry(),
                     "client": payload if isinstance(payload, dict) else {},
                 }
-                snap_path = Path(tempfile.gettempdir()) / "pob2-studio-debug.json"
+                snap_path = Path(tempfile.gettempdir()) / "plan-of-exile-debug.json"
                 snap_path.write_text(json.dumps(snap, indent=2), encoding="utf-8")
                 self._send_json(HTTPStatus.OK, {"ok": True, "result": {"path": str(snap_path)}})
             except Exception as exc:
@@ -953,7 +953,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="PoE 2 Build Studio lightweight HTTP+JSON server (127.0.0.1 only)."
+        description="Plan of Exile 2 lightweight HTTP+JSON server (127.0.0.1 only)."
     )
     parser.add_argument(
         "--port",

@@ -55,7 +55,7 @@ osd_notify() {
     local body="$2"
     local urgency="${3:-normal}"
     if [[ "$HAS_DISPLAY" -eq 1 ]] && command -v notify-send >/dev/null 2>&1; then
-        notify-send -a "PoE 2 Build Studio Installer" -u "$urgency" "$title" "$body" 2>/dev/null || true
+        notify-send -a "Plan of Exile 2 Installer" -u "$urgency" "$title" "$body" 2>/dev/null || true
     fi
 }
 
@@ -68,7 +68,7 @@ osd_start() {
     if command -v python3 >/dev/null 2>&1 && python3 -c "import gi; gi.require_version('Gtk', '4.0'); from gi.repository import Gtk" >/dev/null 2>&1; then
         OSD_FIFO="$(mktemp -u /tmp/pob2-osd.XXXXXX.fifo)"
         mkfifo "$OSD_FIFO"
-        python3 - "$OSD_FIFO" "$BIN_DIR/pob2-studio" "$AUTO_CLOSE" <<'PYEOF' >/dev/null 2>&1 &
+        python3 - "$OSD_FIFO" "$BIN_DIR/plan-of-exile-2" "$AUTO_CLOSE" <<'PYEOF' >/dev/null 2>&1 &
 import os, subprocess, sys, threading
 import gi
 gi.require_version("Gtk", "4.0")
@@ -135,7 +135,7 @@ button.gold-btn {
 
 class InstallerOSD(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="io.github.linuxknows.pob2installer")
+        super().__init__(application_id="io.github.linuxknows.planofexile2installer")
         self.win = None
         self.bar = None
         self.step_lbl = None
@@ -156,7 +156,7 @@ class InstallerOSD(Gtk.Application):
         )
 
         self.win = Gtk.ApplicationWindow(application=self)
-        self.win.set_title("PoE 2 Build Studio v2.0.0 — Installer")
+        self.win.set_title("Plan of Exile 2 v2.0.0 — Installer")
         self.win.set_default_size(480, 210)
         self.win.set_resizable(False)
 
@@ -166,12 +166,12 @@ class InstallerOSD(Gtk.Application):
         box.set_margin_start(22)
         box.set_margin_end(22)
 
-        title = Gtk.Label(label="◈  Path of Building 2 — Enhanced v2.0.0")
+        title = Gtk.Label(label="◈  Plan of Exile 2 — v2.0.0")
         title.set_xalign(0)
         title.add_css_class("poe-title")
         box.append(title)
 
-        sub = Gtk.Label(label="Installing PoE 2 Build Studio & Engine")
+        sub = Gtk.Label(label="Installing Plan of Exile 2 & PoB2 Engine")
         sub.set_xalign(0)
         sub.add_css_class("poe-sub")
         box.append(sub)
@@ -201,7 +201,7 @@ class InstallerOSD(Gtk.Application):
         self.btn_box.set_halign(Gtk.Align.END)
         self.btn_box.set_visible(False)
 
-        self.launch_btn = Gtk.Button(label="Launch PoE 2 Build Studio")
+        self.launch_btn = Gtk.Button(label="Launch Plan of Exile 2")
         self.launch_btn.add_css_class("gold-btn")
         self.launch_btn.connect("clicked", self._on_launch)
         self.close_btn = Gtk.Button(label="Done")
@@ -285,7 +285,7 @@ PYEOF
         elif command -v qdbus >/dev/null 2>&1; then QDBUS_BIN="qdbus"
         fi
         if [[ -n "$QDBUS_BIN" ]]; then
-            KDIALOG_REF="$(kdialog --title "PoE 2 Build Studio v2.0.0 — Installer" --progressbar "Preparing installation…" 100 2>/dev/null || true)"
+            KDIALOG_REF="$(kdialog --title "Plan of Exile 2 v2.0.0 — Installer" --progressbar "Preparing installation…" 100 2>/dev/null || true)"
             if [[ -n "$KDIALOG_REF" ]]; then
                 OSD_KIND="kdialog"
                 return
@@ -298,7 +298,7 @@ PYEOF
         OSD_FIFO="$(mktemp -u /tmp/pob2-zenity.XXXXXX.fifo)"
         mkfifo "$OSD_FIFO"
         zenity --progress \
-            --title="PoE 2 Build Studio v2.0.0 — Installer" \
+            --title="Plan of Exile 2 v2.0.0 — Installer" \
             --text="Preparing installation…" \
             --percentage=0 \
             --width=440 \
@@ -357,9 +357,9 @@ osd_finish() {
             $QDBUS_BIN $KDIALOG_REF close >/dev/null 2>&1 || true
             if [[ "$AUTO_CLOSE" -ne 1 ]]; then
                 if [[ "$ok" -eq 1 ]]; then
-                    kdialog --title "PoE 2 Build Studio v2.0.0 — Installed" --msgbox "$msg" >/dev/null 2>&1 &
+                    kdialog --title "Plan of Exile 2 v2.0.0 — Installed" --msgbox "$msg" >/dev/null 2>&1 &
                 else
-                    kdialog --title "PoE 2 Build Studio — Install Error" --error "$msg" >/dev/null 2>&1 &
+                    kdialog --title "Plan of Exile 2 — Install Error" --error "$msg" >/dev/null 2>&1 &
                 fi
             fi
             ;;
@@ -369,18 +369,18 @@ osd_finish() {
             rm -f "$OSD_FIFO" 2>/dev/null || true
             if [[ "$AUTO_CLOSE" -ne 1 ]]; then
                 if [[ "$ok" -eq 1 ]]; then
-                    zenity --info --title="PoE 2 Build Studio v2.0.0 — Installed" --text="$msg" >/dev/null 2>&1 &
+                    zenity --info --title="Plan of Exile 2 v2.0.0 — Installed" --text="$msg" >/dev/null 2>&1 &
                 else
-                    zenity --error --title="PoE 2 Build Studio — Install Error" --text="$msg" >/dev/null 2>&1 &
+                    zenity --error --title="Plan of Exile 2 — Install Error" --text="$msg" >/dev/null 2>&1 &
                 fi
             fi
             ;;
     esac
 
     if [[ "$ok" -eq 1 ]]; then
-        osd_notify "PoE 2 Build Studio v2.0.0 Installed" "$msg" "normal"
+        osd_notify "Plan of Exile 2 v2.0.0 Installed" "$msg" "normal"
     else
-        osd_notify "PoE 2 Build Studio Install Failed" "$msg" "critical"
+        osd_notify "Plan of Exile 2 Install Failed" "$msg" "critical"
     fi
 }
 
@@ -393,7 +393,7 @@ cleanup_on_err() {
 trap cleanup_on_err EXIT
 
 # ---------------- Main Installation Flow ----------------
-echo "==> Installing Path of Building 2 — Enhanced v2.0.0 (PoE 2 Build Studio) to: $PREFIX"
+echo "==> Installing Plan of Exile 2 v2.0.0 to: $PREFIX"
 osd_start
 osd_step 5 "Preparing installation directories…"
 mkdir -p "$PREFIX" "$BIN_DIR" "$APP_DIR"
@@ -417,7 +417,7 @@ osd_step 52 "Copying LuaJIT runtime & specs…"
 [[ -d "$SCRIPT_DIR/runtime" ]] && cp -a "$SCRIPT_DIR/runtime" "$PREFIX/runtime"
 [[ -d "$SCRIPT_DIR/spec" ]] && cp -a "$SCRIPT_DIR/spec" "$PREFIX/spec"
 
-osd_step 66 "Installing PoE 2 Build Studio desktop app…"
+osd_step 66 "Installing Plan of Exile 2 desktop app…"
 cp -a "$SCRIPT_DIR/studio" "$PREFIX/studio"
 chmod +x "$PREFIX/studio/launch.sh" "$PREFIX/studio/desktop_app.py" "$PREFIX/studio/server.py" 2>/dev/null || true
 for f in LICENSE.md README.md manifest.xml manifest.cfg help.txt changelog.txt; do
@@ -460,22 +460,24 @@ EOF
     chmod 0644 "$APP_DIR/pob2.desktop"
 fi
 
-cat > "$BIN_DIR/pob2-studio" <<EOF
+cat > "$BIN_DIR/plan-of-exile-2" <<EOF
 #!/usr/bin/env bash
 exec "$PREFIX/studio/launch.sh" "\$@"
 EOF
-chmod 0755 "$BIN_DIR/pob2-studio"
+chmod 0755 "$BIN_DIR/plan-of-exile-2"
+ln -sfn "$BIN_DIR/plan-of-exile-2" "$BIN_DIR/pob2-studio"
 
-cat > "$APP_DIR/pob2-studio.desktop" <<EOF
+cat > "$APP_DIR/plan-of-exile-2.desktop" <<EOF
 [Desktop Entry]
-Name=PoE 2 Build Studio
-Comment=1:1 Path of Exile 2 Inventory, Stash, Passive Tree, Skills & Live PoB2 Studio
-Exec=$BIN_DIR/pob2-studio
+Name=Plan of Exile 2
+Comment=1:1 Path of Exile 2 Inventory, Stash, Passive Tree, Skills & Live PoB2 Planner
+Exec=$BIN_DIR/plan-of-exile-2
 Terminal=false
 Type=Application
 Categories=Game;Utility;
 EOF
-chmod 0644 "$APP_DIR/pob2-studio.desktop"
+chmod 0644 "$APP_DIR/plan-of-exile-2.desktop"
+rm -f "$APP_DIR/pob2-studio.desktop"
 
 osd_step 96 "Refreshing desktop application database…"
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -484,13 +486,13 @@ fi
 
 osd_step 100 "Installation complete!"
 trap - EXIT
-osd_finish 1 "Installed to $PREFIX. Launch 'PoE 2 Build Studio' (pob2-studio) or 'Path of Building (PoE2)' (pob2)."
+osd_finish 1 "Installed to $PREFIX. Launch 'Plan of Exile 2' (plan-of-exile-2) or 'Path of Building (PoE2)' (pob2)."
 
 echo ""
 echo "Installation complete!"
-echo "  Launch PoE 2 Build Studio (standalone app):  pob2-studio"
-[[ -f "$BIN_DIR/pob2" ]] && echo "  Launch classic Path of Building (PoE2):      pob2"
-echo "  Or open 'PoE 2 Build Studio' from your desktop application menu."
+echo "  Launch Plan of Exile 2 (standalone app):  plan-of-exile-2"
+[[ -f "$BIN_DIR/pob2" ]] && echo "  Launch classic Path of Building (PoE2):   pob2"
+echo "  Or open 'Plan of Exile 2' from your desktop application menu."
 if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
-    echo "  Note: Add '$BIN_DIR' to your PATH to run 'pob2-studio' directly."
+    echo "  Note: Add '$BIN_DIR' to your PATH to run 'plan-of-exile-2' directly."
 fi

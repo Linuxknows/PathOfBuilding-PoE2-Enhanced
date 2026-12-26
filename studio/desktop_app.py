@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standalone cross-platform native desktop application for PoE 2 Build Studio.
+"""Standalone cross-platform native desktop application for Plan of Exile 2.
 
 Embeds the local PoB2 LuaJIT calculation server and renders the 1:1 PoE 2
 Inventory, Stash, Passive Tree, Skills & Live PoB2 UI inside a native desktop
@@ -54,7 +54,7 @@ def pick_free_port(preferred: int = 47821) -> int:
                 return int(s.getsockname()[1])
             except OSError:
                 continue
-    raise RuntimeError("Could not bind a localhost port for PoE 2 Build Studio.")
+    raise RuntimeError("Could not bind a localhost port for Plan of Exile 2.")
 
 
 def start_embedded_server(port: int) -> tuple[StudioHTTPServer, PoBEngine, threading.Thread]:
@@ -99,7 +99,7 @@ def run_gtk4_webkit6(url: str, on_close) -> bool:
     class PoE2StudioApp(Gtk.Application):
         def __init__(self) -> None:
             super().__init__(
-                application_id="io.github.linuxknows.PoE2BuildStudio",
+                application_id="io.github.linuxknows.PlanOfExile2",
                 flags=Gio.ApplicationFlags.NON_UNIQUE,
             )
             self.win = None
@@ -115,7 +115,7 @@ def run_gtk4_webkit6(url: str, on_close) -> bool:
                 gtk_settings.set_property("gtk-application-prefer-dark-theme", True)
 
             win = Gtk.ApplicationWindow(application=self)
-            win.set_title("Path of Exile 2 — Build Studio")
+            win.set_title("Plan of Exile 2 — Path of Exile 2 Build Planner")
             win.set_default_size(1600, 960)
 
             webview = WebKit.WebView()
@@ -175,7 +175,7 @@ def run_gtk3_webkit2(url: str, on_close) -> bool:
     except Exception:
         return False
 
-    win = Gtk.Window(title="Path of Exile 2 — Build Studio")
+    win = Gtk.Window(title="Plan of Exile 2 — Path of Exile 2 Build Planner")
     win.set_default_size(1600, 960)
     win.connect("destroy", lambda *_args: (on_close(), Gtk.main_quit()))
 
@@ -205,7 +205,7 @@ def run_pywebview(url: str, on_close) -> bool:
         return False
 
     win = webview.create_window(
-        "Path of Exile 2 — Build Studio",
+        "Plan of Exile 2 — Path of Exile 2 Build Planner",
         url=url,
         width=1600,
         height=960,
@@ -248,7 +248,7 @@ def run_browser_app_fallback(url: str) -> bool:
                 proc.wait()
                 return True
     webbrowser.open(url)
-    print(f"[PoE 2 Build Studio] Running at {url} — press Ctrl+C to stop.")
+    print(f"[Plan of Exile 2] Running at {url} — press Ctrl+C to stop.")
     try:
         while True:
             time.sleep(1.0)
@@ -258,7 +258,7 @@ def run_browser_app_fallback(url: str) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="PoE 2 Build Studio — Standalone Desktop App")
+    parser = argparse.ArgumentParser(description="Plan of Exile 2 — Standalone PoE 2 Desktop App")
     parser.add_argument("--port", type=int, default=0, help="Local RPC port (0 = auto)")
     args = parser.parse_args(argv)
 

@@ -1,25 +1,25 @@
-# Path of Building 2 — Enhanced 2.0 Edition (`v2.0.0-enhanced`)
+# Plan of Exile 2 (`v2.0.0`)
 
 ![Windows](https://img.shields.io/badge/Windows-x64%20.exe%20Installer%20%26%20Portable-0078D6?style=for-the-badge&logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel%20.app-000000?style=for-the-badge&logo=apple&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-x86__64%20Native%20GTK4%20App%20%2B%20OSD%20Installer-FCC624?style=for-the-badge&logo=linux&logoColor=black)
 
-> **Cross-Platform Support (Windows · macOS · Linux):** **PoE 2 Build Studio v2.0.0** runs natively as a standalone dark desktop app on **Windows 10/11 (`.exe` installer & portable)**, **macOS (Apple Silicon & Intel `.app`)**, and **Linux (GTK4 / WebKitGTK 6.0)** — all powered by the same live LuaJIT Path of Building 2 calculation engine.
+> **Cross-Platform Support (Windows · macOS · Linux):** **Plan of Exile 2** runs natively as a standalone dark desktop build planner on **Windows 10/11 (`.exe` installer & portable)**, **macOS (Apple Silicon & Intel `.app`)**, and **Linux (GTK4 / WebKitGTK 6.0)** — all powered by a persistent live LuaJIT Path of Building 2 calculation engine.
 >
-> **Variant & Upstream Attribution:** This repository is an **independent variant** built on the [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`) community fork of the original [Path of Building](https://github.com/Openarl/PathOfBuilding) created by **Openarl (David Gowor)** under the MIT License ([LICENSE.md](LICENSE.md)). The Linux release bundle also packages [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building) for native Linux execution. Not officially affiliated with Grinding Gear Games or Path of Building Community.
+> **Variant & Upstream Attribution:** **Plan of Exile 2** is an **independent variant** built on the [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`) community fork of the original [Path of Building](https://github.com/Openarl/PathOfBuilding) created by **Openarl (David Gowor)** under the MIT License ([LICENSE.md](LICENSE.md)). The Linux release bundle also packages [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building) for classic native Linux execution. Not officially affiliated with Grinding Gear Games or Path of Building Community.
 
 ## Download & Quick Install — All Operating Systems
 
-Grab the package for your OS from the [Releases](https://github.com/Linuxknows/PathOfBuilding-PoE2-Enhanced/releases) page:
+Grab the package for your OS from the [Releases](https://github.com/Linuxknows/Plan-of-Exile-2/releases) page:
 
 | Operating System | Download Asset | How to Install & Run |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (x64)** | **`PoE2-Build-Studio-Windows-x64-Setup.exe`** *(or Portable `.zip`)* | Double-click the `.exe` — dark PoE 2 OSD progress installer sets up Desktop & Start Menu shortcuts (no Python or LuaJIT install needed). |
-| **macOS (Apple Silicon M1–M4)** | **`PoE2-Build-Studio-macOS-arm64.zip`** | Unzip and double-click **`Install PoE 2 Build Studio.command`** (OSD installer copies `PoE 2 Build Studio.app` to Applications & clears quarantine). |
-| **macOS (Intel x64)** | **`PoE2-Build-Studio-macOS-x64.zip`** | Unzip and double-click **`Install PoE 2 Build Studio.command`** (or drag `PoE 2 Build Studio.app` to Applications). |
-| **Linux (x86_64)** | **`PathOfBuilding-PoE2-Enhanced-v2.0.0-Linux.zip`** | Unzip and run `./install.sh` (native dark OSD progress window + completion notification; installs `pob2-studio` & `pob2`). |
+| **Windows 10 / 11 (x64)** | **`Plan-of-Exile-2-Windows-x64-Setup.exe`** *(or Portable `.zip`)* | Double-click the `.exe` — dark PoE 2 OSD progress installer sets up Desktop & Start Menu shortcuts (no Python or LuaJIT install needed). |
+| **macOS (Apple Silicon M1–M4)** | **`Plan-of-Exile-2-macOS-arm64.zip`** | Unzip and double-click **`Install Plan of Exile 2.command`** (OSD installer copies `Plan of Exile 2.app` to Applications & clears quarantine). |
+| **macOS (Intel x64)** | **`Plan-of-Exile-2-macOS-x64.zip`** | Unzip and double-click **`Install Plan of Exile 2.command`** (or drag `Plan of Exile 2.app` to Applications). |
+| **Linux (x86_64)** | **`Plan-of-Exile-2-v2.0.0-Linux.zip`** | Unzip and run `./install.sh` (native dark OSD progress window + completion notification; installs `plan-of-exile-2` & `pob2`). |
 
-## PoE 2 Build Studio (`v2.0.0-enhanced`) Screenshots
+## Plan of Exile 2 (`v2.0.0`) Screenshots
 
 ### 1:1 Equipment Paper Doll, Sockets, Roll Ranges & Full Live Hover Comparison
 ![Equipment Paper Doll, Sockets, Roll Ranges & Live Hover Comparison](docs/screenshots/equipment-studio.png)
@@ -33,8 +33,8 @@ Grab the package for your OS from the [Releases](https://github.com/Linuxknows/P
 ### Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes
 ![Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes](docs/screenshots/calcs-notes.png)
 
-## What's New in `v2.0.0-enhanced` — PoE 2 Build Studio
-- **Standalone Native Desktop App (`studio/` — `pob2-studio`):**
+## What's New in `v2.0.0` — Plan of Exile 2
+- **Standalone Native Desktop App (`studio/` — `plan-of-exile-2`):**
   - Launches in a native dark GTK4 / WebKitGTK 6.0 window backed by a persistent warm LuaJIT PoB2 calculation engine (`studio/pob_engine.lua`, `~2s` boot, `~10–20ms` live recalculations).
   - **1:1 PoE 2 Equipment Paper Doll & Live Item Inspector:** Official `poe2db.tw` item & rune artwork (disk-cached locally), Weapon Set `I` ↔ `II` live swapping, 3-Charm bar, Active Flask/Charm `ON/OFF` toggles, overlaid glowing Rune/Soul Core sockets, drag-and-drop equipping/swapping/rune slotting, manual `(min–max)` roll range sliders, and automatic conditional `(if / while / against)` item toggles.
   - **Full Weapon/Offhand/Armour Type & Specific Set Separation:** Dedicated filters for every PoE 2 weapon/offhand/armour type (`Wand` in Weapon 1 & 2, `Set: Cuirass`, `Set: Hammer`, `Set: Greathammer`, `Set: Tower Shield`, `Set: Buckler`, etc.).
@@ -68,15 +68,15 @@ Grab the package for your OS from the [Releases](https://github.com/Linuxknows/P
 - **Automated Headless Verification Suite (`spec/run_headless_specs.lua`):** Run `luajit spec/run_headless_specs.lua` to verify calculations, `1.0` vs `Beta` separation, and skill/gear drag-and-drop end-to-end.
 
 ## Quick Install (Linux x86_64)
-Download **`PathOfBuilding-PoE2-Enhanced-v2.0.0-Linux.zip`** from the [Releases](https://github.com/Linuxknows/PathOfBuilding-PoE2-Enhanced/releases) page, then run:
+Download **`Plan-of-Exile-2-v2.0.0-Linux.zip`** from the [Releases](https://github.com/Linuxknows/Plan-of-Exile-2/releases) page, then run:
 
 ```bash
-unzip PathOfBuilding-PoE2-Enhanced-v2.0.0-Linux.zip
-cd PathOfBuilding-PoE2-Enhanced
+unzip Plan-of-Exile-2-v2.0.0-Linux.zip
+cd Plan-of-Exile-2
 ./install.sh
 ```
 
-- Launch **PoE 2 Build Studio** (standalone native desktop app) with `pob2-studio` or from your desktop application menu.
+- Launch **Plan of Exile 2** (standalone native desktop app) with `plan-of-exile-2` or from your desktop application menu.
 - Launch classic **Path of Building (PoE2)** with `pob2`.
 
 ---

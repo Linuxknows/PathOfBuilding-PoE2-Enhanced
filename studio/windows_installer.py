@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Path of Exile 2 — Build Studio (Windows Dark OSD Progress Installer)
+"""Plan of Exile 2 — Windows Dark OSD Progress Installer
 
-Compiled into `PoE2-Build-Studio-Windows-x64-Setup.exe` via PyInstaller (`--onefile --windowed`).
+Compiled into `Plan-of-Exile-2-Windows-x64-Setup.exe` via PyInstaller (`--onefile --windowed`).
 Displays a dark obsidian-and-gold On-Screen Display (OSD) progress window while installing
-PoE 2 Build Studio into `%LOCALAPPDATA%\\PoE2-Build-Studio`, preserves existing Builds & Settings,
+Plan of Exile 2 into `%LOCALAPPDATA%\\Plan-of-Exile-2`, preserves existing Builds & Settings,
 creates Desktop and Start Menu shortcuts, and provides a 1-click Launch button on completion.
 """
 from __future__ import annotations
@@ -19,9 +19,9 @@ import tkinter as tk
 from tkinter import ttk
 import zipfile
 
-APP_NAME = "PoE 2 Build Studio"
-VERSION = "v2.0.0-enhanced"
-EXE_NAME = "PoE2-Build-Studio.exe"
+APP_NAME = "Plan of Exile 2"
+VERSION = "v2.0.0"
+EXE_NAME = "Plan-of-Exile-2.exe"
 
 
 def _find_payload_zip() -> Path | None:
@@ -59,7 +59,7 @@ def _create_windows_shortcut(shortcut_path: Path, target_exe: Path, work_dir: Pa
 
 class WindowsInstallerOSD:
     def __init__(self) -> None:
-        self.install_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "PoE2-Build-Studio"
+        self.install_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Plan-of-Exile-2"
         self.root = tk.Tk()
         self.root.title(f"{APP_NAME} {VERSION} — Windows Installer")
         self.root.geometry("540x270")
@@ -92,7 +92,7 @@ class WindowsInstallerOSD:
 
         tk.Label(
             outer,
-            text=f"◈  Path of Building 2 — Enhanced {VERSION}",
+            text=f"◈  Plan of Exile 2 {VERSION}",
             font=("Georgia", 13, "bold"),
             fg="#f0d08a",
             bg="#0e1017",
@@ -138,7 +138,7 @@ class WindowsInstallerOSD:
         self.btn_row.pack(fill="x", padx=18, pady=(4, 12))
         self.launch_btn = tk.Button(
             self.btn_row,
-            text="Launch PoE 2 Build Studio",
+            text="Launch Plan of Exile 2",
             font=("Segoe UI", 10, "bold"),
             fg="#f6dfaa",
             bg="#4a3616",
@@ -218,7 +218,7 @@ class WindowsInstallerOSD:
                 if tree_cache.is_dir():
                     shutil.copytree(tree_cache, preserve_dir / "tree_cache", dirs_exist_ok=True)
 
-            self._set_progress(18, "Extracting PoE 2 Build Studio & PoB2 Engine…")
+            self._set_progress(18, "Extracting Plan of Exile 2 & PoB2 Engine…")
             with zipfile.ZipFile(payload, "r") as zf:
                 members = zf.infolist()
                 total = max(1, len(members))

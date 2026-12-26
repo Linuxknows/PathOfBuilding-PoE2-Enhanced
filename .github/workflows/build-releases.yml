@@ -47,11 +47,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyinstaller pywebview pillow zstandard
 
-      - name: Build PoE2-Build-Studio.exe (Windows WebView2 standalone)
+      - name: Build Plan-of-Exile-2.exe (Windows WebView2 standalone)
         shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --onedir --windowed `
-            --name "PoE2-Build-Studio" `
+            --name "Plan-of-Exile-2" `
             --paths "studio" `
             --hidden-import "server" `
             --hidden-import "icon_fetcher" `
@@ -67,7 +67,7 @@ jobs:
         run: |
           $stage = Join-Path $env:RUNNER_TEMP "win-stage"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item -Recurse -Force "dist\PoE2-Build-Studio\*" $stage
+          Copy-Item -Recurse -Force "dist\Plan-of-Exile-2\*" $stage
           New-Item -ItemType Directory -Force -Path "$stage\bin" | Out-Null
           Copy-Item -Force "dist-bin\luajit.exe" "$stage\bin\luajit.exe"
           Copy-Item -Force "dist-bin\lua51.dll" "$stage\bin\lua51.dll"
@@ -81,19 +81,19 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$stage\src\Builds" | Out-Null
 
           New-Item -ItemType Directory -Force -Path "release-out" | Out-Null
-          $portableZip = "release-out\PoE2-Build-Studio-Windows-x64-Portable.zip"
+          $portableZip = "release-out\Plan-of-Exile-2-Windows-x64-Portable.zip"
           Compress-Archive -Path "$stage\*" -DestinationPath $portableZip -Force
 
           # Build single-file Windows Dark OSD Progress Setup.exe embedding the payload zip!
           Copy-Item -Force $portableZip "$env:RUNNER_TEMP\payload.zip"
           pyinstaller --noconfirm --clean --onefile --windowed `
-            --name "PoE2-Build-Studio-Windows-x64-Setup" `
+            --name "Plan-of-Exile-2-Windows-x64-Setup" `
             --add-data "$env:RUNNER_TEMP\payload.zip;." `
             studio/windows_installer.py
-          Copy-Item -Force "dist\PoE2-Build-Studio-Windows-x64-Setup.exe" "release-out\PoE2-Build-Studio-Windows-x64-Setup.exe"
+          Copy-Item -Force "dist\Plan-of-Exile-2-Windows-x64-Setup.exe" "release-out\Plan-of-Exile-2-Windows-x64-Setup.exe"
 
           # SHA256 checksums
-          foreach ($f in @("PoE2-Build-Studio-Windows-x64-Setup.exe", "PoE2-Build-Studio-Windows-x64-Portable.zip")) {
+          foreach ($f in @("Plan-of-Exile-2-Windows-x64-Setup.exe", "Plan-of-Exile-2-Windows-x64-Portable.zip")) {
             $p = Join-Path "release-out" $f
             $h = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower()
             "$h  $f" | Out-File -Encoding ascii "$p.sha256"
@@ -107,10 +107,10 @@ jobs:
           $tag = "${{ github.event.inputs.release_tag }}"
           if (-not $tag) { $tag = "${{ github.ref_name }}" }
           gh release upload $tag `
-            "release-out\PoE2-Build-Studio-Windows-x64-Setup.exe" `
-            "release-out\PoE2-Build-Studio-Windows-x64-Setup.exe.sha256" `
-            "release-out\PoE2-Build-Studio-Windows-x64-Portable.zip" `
-            "release-out\PoE2-Build-Studio-Windows-x64-Portable.zip.sha256" `
+            "release-out\Plan-of-Exile-2-Windows-x64-Setup.exe" `
+            "release-out\Plan-of-Exile-2-Windows-x64-Setup.exe.sha256" `
+            "release-out\Plan-of-Exile-2-Windows-x64-Portable.zip" `
+            "release-out\Plan-of-Exile-2-Windows-x64-Portable.zip.sha256" `
             --clobber
 
   build-macos:
@@ -138,11 +138,11 @@ jobs:
           python3 -m pip install --upgrade pip
           pip install pyinstaller pywebview pillow zstandard pyobjc-framework-WebKit
 
-      - name: Build PoE 2 Build Studio.app (macOS WKWebView standalone)
+      - name: Build Plan of Exile 2.app (macOS WKWebView standalone)
         run: |
           pyinstaller --noconfirm --clean --onedir --windowed \
-            --name "PoE 2 Build Studio" \
-            --osx-bundle-identifier "io.github.linuxknows.poe2buildstudio" \
+            --name "Plan of Exile 2" \
+            --osx-bundle-identifier "io.github.linuxknows.planofexile2" \
             --paths "studio" \
             --hidden-import "server" \
             --hidden-import "icon_fetcher" \
@@ -155,7 +155,7 @@ jobs:
 
       - name: Assemble macOS .app Bundle + OSD Installer ZIP
         run: |
-          APP="dist/PoE 2 Build Studio.app"
+          APP="dist/Plan of Exile 2.app"
           RES="$APP/Contents/Resources"
           mkdir -p "$RES/bin" "$RES/src/Builds"
 
@@ -174,13 +174,13 @@ jobs:
           STAGE="$RUNNER_TEMP/mac-stage"
           mkdir -p "$STAGE"
           cp -a "$APP" "$STAGE/"
-          cp studio/macos_install.command "$STAGE/Install PoE 2 Build Studio.command"
-          chmod +x "$STAGE/Install PoE 2 Build Studio.command"
+          cp studio/macos_install.command "$STAGE/Install Plan of Exile 2.command"
+          chmod +x "$STAGE/Install Plan of Exile 2.command"
 
           mkdir -p release-out
-          OUT_ZIP="release-out/PoE2-Build-Studio-macOS-${{ matrix.arch }}.zip"
+          OUT_ZIP="release-out/Plan-of-Exile-2-macOS-${{ matrix.arch }}.zip"
           (cd "$STAGE" && ditto -c -k --sequesterRsrc --keepParent . "$GITHUB_WORKSPACE/$OUT_ZIP")
-          shasum -a 256 "$OUT_ZIP" | awk '{print $1 "  PoE2-Build-Studio-macOS-${{ matrix.arch }}.zip"}' > "$OUT_ZIP.sha256"
+          shasum -a 256 "$OUT_ZIP" | awk '{print $1 "  Plan-of-Exile-2-macOS-${{ matrix.arch }}.zip"}' > "$OUT_ZIP.sha256"
 
       - name: Upload macOS artifact to GitHub Release
         env:
@@ -189,6 +189,6 @@ jobs:
           TAG="${{ github.event.inputs.release_tag }}"
           if [[ -z "$TAG" ]]; then TAG="${{ github.ref_name }}"; fi
           gh release upload "$TAG" \
-            "release-out/PoE2-Build-Studio-macOS-${{ matrix.arch }}.zip" \
-            "release-out/PoE2-Build-Studio-macOS-${{ matrix.arch }}.zip.sha256" \
+            "release-out/Plan-of-Exile-2-macOS-${{ matrix.arch }}.zip" \
+            "release-out/Plan-of-Exile-2-macOS-${{ matrix.arch }}.zip.sha256" \
             --clobber

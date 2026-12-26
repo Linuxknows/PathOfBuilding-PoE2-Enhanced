@@ -463,10 +463,10 @@
     backdrop.id = "debugViewBackdrop";
     backdrop.className = "dv-backdrop hidden";
     backdrop.innerHTML = `
-      <div class="dv-drawer" role="dialog" aria-modal="true" aria-label="PoE 2 Build Studio Debugger">
+      <div class="dv-drawer" role="dialog" aria-modal="true" aria-label="Plan of Exile 2 Debugger">
         <div class="dv-head">
           <div class="dv-title">
-            <span>🛠 PoE 2 Build Studio Debugger &amp; Diagnostics</span>
+            <span>🛠 Plan of Exile 2 Debugger &amp; Diagnostics</span>
           </div>
           <div style="display:flex;gap:6px;align-items:center">
             <button type="button" class="poe-btn xs" id="dvBtnRefreshAll">↻ Refresh</button>
@@ -939,7 +939,7 @@
     const logs = collectUnifiedLogs().filter((l) => l.level === "error" || l.level === "warn");
 
     const out = [];
-    out.push(`# PoE 2 Build Studio — Debug Report`);
+    out.push(`# Plan of Exile 2 — Debug Report`);
     out.push(`- **Timestamp:** ${new Date().toISOString()}`);
     out.push(`- **Build:** ${d.buildName || (bridge().getState && bridge().getState()?.buildName) || "Unknown"} (Rev #${d.outputRevision || 0})`);
     out.push(`- **Cold Startup:** ${srv.startup_ms ?? tel.startupMs ?? "—"} ms | **LuaJIT Mem:** ${d.luaMemKb ?? "—"} KB | **Python RSS:** ${srv.python_rss_mb ?? "—"} MB`);
@@ -1016,7 +1016,7 @@
       if (!resp.ok || json.ok === false) {
         throw new Error(json.error || `HTTP ${resp.status}`);
       }
-      const savedPath = (json.result && json.result.path) || json.path || "/tmp/pob2-studio-debug.json";
+      const savedPath = (json.result && json.result.path) || json.path || "/tmp/plan-of-exile-debug.json";
       setFootStatus(`Snapshot saved to ${savedPath}`);
       showToast(`<span class="txt-pos">Saved debug snapshot → ${esc(savedPath)}</span>`);
     } catch (err) {

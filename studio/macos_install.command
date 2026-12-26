@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_NAME="PoE 2 Build Studio.app"
+APP_NAME="Plan of Exile 2.app"
 SRC_APP="$SCRIPT_DIR/$APP_NAME"
 TARGET_DIR="/Applications"
 if [[ ! -w "$TARGET_DIR" ]]; then
@@ -28,8 +28,8 @@ step_bar() {
         "$pct" "$msg"
 }
 
-echo "==> Installing $APP_NAME (v2.0.0-enhanced) to $TARGET_DIR"
-notify_mac "PoE 2 Build Studio Installer" "Installing PoE 2 Build Studio v2.0.0…"
+echo "==> Installing $APP_NAME (v2.0.0) to $TARGET_DIR"
+notify_mac "Plan of Exile 2 Installer" "Installing Plan of Exile 2 v2.0.0…"
 step_bar 15 "Checking existing builds & settings…"
 
 TMP_KEEP=""
@@ -57,9 +57,9 @@ fi
 
 step_bar 100 "Installation complete!"
 printf "\n\nInstalled to: %s\n" "$DST_APP"
-notify_mac "PoE 2 Build Studio Installed" "Installed to $TARGET_DIR. Open from Applications or Spotlight."
+notify_mac "Plan of Exile 2 Installed" "Installed to $TARGET_DIR. Open from Applications or Spotlight."
 
-CHOICE="$(osascript -e "button returned of (display dialog \"PoE 2 Build Studio v2.0.0 has been installed to $TARGET_DIR!\" with title \"PoE 2 Build Studio Installer\" buttons {\"Done\", \"Launch Now\"} default button \"Launch Now\")" 2>/dev/null || echo "Done")"
+CHOICE="$(osascript -e "button returned of (display dialog \"Plan of Exile 2 v2.0.0 has been installed to $TARGET_DIR!\" with title \"Plan of Exile 2 Installer\" buttons {\"Done\", \"Launch Now\"} default button \"Launch Now\")" 2>/dev/null || echo "Done")"
 if [[ "$CHOICE" == "Launch Now" ]]; then
     open "$DST_APP"
 fi
