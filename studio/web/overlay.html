@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Plan of Exile 2 — Live In-Game HUD</title>
+  <link rel="icon" type="image/png" href="/web/icon.png" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --gold: #d6b271;
+      --gold-bright: #f5d89a;
+      --pos: #5bd98b;
+      --neg: #f06565;
+      --warn: #e9a94c;
+      --fire: #e87a4a;
+      --cold: #66b8f5;
+      --light: #ebd25e;
+      --chaos: #c676f0;
+      --text: #eae5d9;
+      --muted: #9aa0b0;
+      --hud-alpha: 0.90;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+      color: var(--text);
+      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+      font-size: 12px;
+      overflow: hidden;
+      user-select: none;
+    }
+    .hud-card {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: rgba(11, 13, 19, var(--hud-alpha));
+      border: 1px solid rgba(182, 144, 82, 0.72);
+      border-radius: 10px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(245, 216, 154, 0.16);
+      overflow: hidden;
+    }
+    .hud-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 8px;
+      background: linear-gradient(180deg, rgba(31, 26, 18, 0.95), rgba(15, 17, 24, 0.92));
+      border-bottom: 1px solid rgba(120, 96, 52, 0.55);
+      -webkit-app-region: drag;
+    }
+    .hud-brand {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .hud-brand img {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+    .hud-title-wrap { min-width: 0; }
+    .hud-title {
+      font-family: Georgia, serif;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gold-bright);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hud-sub {
+      font-size: 10px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hud-controls {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      -webkit-app-region: no-drag;
+    }
+    .hud-btn {
+      background: rgba(25, 29, 41, 0.88);
+      color: var(--text);
+      border: 1px solid rgba(90, 98, 122, 0.55);
+      border-radius: 4px;
+      padding: 2px 5px;
+      font-size: 10px;
+      cursor: pointer;
+      line-height: 1.25;
+    }
+    .hud-btn:hover { border-color: var(--gold); color: var(--gold-bright); }
+    .hud-btn.active { background: rgba(110, 82, 32, 0.55); border-color: var(--gold); color: var(--gold-bright); }
+    .hud-btn.danger:hover { border-color: var(--neg); color: var(--neg); }
+
+    .zone-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px 8px;
+      background: rgba(18, 21, 31, 0.85);
+      border-bottom: 1px solid rgba(55, 62, 82, 0.45);
+      font-size: 10px;
+    }
+    .zone-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: #c5cbe0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .zone-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--pos);
+      flex-shrink: 0;
+    }
+    .zone-dot.boss { background: var(--neg); box-shadow: 0 0 6px var(--neg); }
+    .zone-dot.idle { background: #6b7285; }
+    .clip-pill {
+      font-size: 9px;
+      padding: 1px 5px;
+      border-radius: 99px;
+      border: 1px solid rgba(91, 217, 139, 0.4);
+      color: var(--pos);
+      background: rgba(91, 217, 139, 0.10);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .hud-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 7px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .hud-body::-webkit-scrollbar { width: 4px; }
+    .hud-body::-webkit-scrollbar-thumb { background: rgba(150, 125, 78, 0.45); border-radius: 4px; }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 5px;
+    }
+    .stat-tile {
+      background: rgba(21, 25, 36, 0.88);
+      border: 1px solid rgba(64, 72, 95, 0.5);
+      border-radius: 6px;
+      padding: 5px 7px;
+    }
+    .stat-tile.dps { border-color: rgba(182, 144, 82, 0.45); }
+    .stat-lbl { font-size: 9px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); }
+    .stat-val { font-size: 14px; font-weight: 700; color: var(--gold-bright); line-height: 1.2; }
+    .stat-val.life { color: #f07171; }
+    .stat-val.ehp { color: #79d8a2; }
+    .stat-sub { font-size: 10px; color: #a7aec2; margin-top: 1px; }
+
+    .res-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+    .res-chip {
+      text-align: center;
+      padding: 3px 4px;
+      border-radius: 5px;
+      background: rgba(20, 24, 34, 0.9);
+      border: 1px solid rgba(60, 68, 88, 0.55);
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .res-chip.uncapped { border-color: rgba(240, 101, 101, 0.7); background: rgba(240, 101, 101, 0.14); }
+    .res-chip .rk { font-size: 9px; font-weight: 500; opacity: 0.8; margin-right: 2px; }
+    .res-fire { color: var(--fire); }
+    .res-cold { color: var(--cold); }
+    .res-light { color: var(--light); }
+    .res-chaos { color: var(--chaos); }
+
+    .section-box {
+      background: rgba(18, 21, 31, 0.9);
+      border: 1px solid rgba(66, 74, 96, 0.55);
+      border-radius: 6px;
+      padding: 6px 7px;
+    }
+    .section-box.scan-box {
+      border-color: rgba(214, 178, 113, 0.85);
+      background: linear-gradient(180deg, rgba(35, 28, 17, 0.94), rgba(17, 20, 29, 0.94));
+      box-shadow: 0 0 12px rgba(214, 178, 113, 0.18);
+    }
+    .sec-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.45px;
+      color: var(--gold);
+    }
+    .scan-item-name {
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+    .rar-UNIQUE { color: #d67e36; }
+    .rar-RARE { color: #f0df78; }
+    .rar-MAGIC { color: #8c99ff; }
+    .rar-NORMAL { color: #d8d8d8; }
+
+    .scan-meta {
+      font-size: 10px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .delta-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      max-height: 140px;
+      overflow-y: auto;
+    }
+    .delta-line {
+      font-size: 11px;
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      line-height: 1.3;
+    }
+    .pos { color: var(--pos); }
+    .neg { color: var(--neg); }
+    .neu { color: #c4c9d8; }
+
+    .scan-actions {
+      display: flex;
+      gap: 5px;
+      margin-top: 6px;
+    }
+    .scan-actions .hud-btn { flex: 1; padding: 4px 6px; font-weight: 600; }
+
+    .change-group {
+      padding: 4px 0;
+      border-bottom: 1px dashed rgba(70, 78, 100, 0.45);
+    }
+    .change-group:last-child { border-bottom: none; padding-bottom: 0; }
+    .cg-hdr {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+    .cg-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px;
+    }
+    .cg-chip {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .cg-chip.pos { color: var(--pos); background: rgba(91, 217, 139, 0.12); }
+    .cg-chip.neg { color: var(--neg); background: rgba(240, 101, 101, 0.13); }
+
+    .empty-hint {
+      font-size: 10px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .compact-hide { display: block; }
+    body.compact .compact-hide { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="hud-card" id="hudCard">
+    <div class="hud-header">
+      <div class="hud-brand">
+        <img src="/web/icon.png" alt="Plan of Exile 2" />
+        <div class="hud-title-wrap">
+          <div class="hud-title" id="hudBuildName">Plan of Exile 2 HUD</div>
+          <div class="hud-sub" id="hudBuildMeta">Connecting to live engine…</div>
+        </div>
+      </div>
+      <div class="hud-controls">
+        <button class="hud-btn" id="btnCorner" title="Cycle screen corner (Top-Right / Top-Left / Bottom-Right / Bottom-Left)">↗</button>
+        <button class="hud-btn" id="btnOpacity" title="Cycle HUD opacity">◐</button>
+        <button class="hud-btn" id="btnCompact" title="Toggle compact mode">▾</button>
+        <button class="hud-btn" id="btnLock" title="Lock click-through (unlock from main Plan of Exile 2 window)">🔓</button>
+        <button class="hud-btn danger" id="btnClose" title="Close HUD Overlay">✕</button>
+      </div>
+    </div>
+
+    <div class="zone-bar">
+      <div class="zone-pill" id="zonePill">
+        <span class="zone-dot idle" id="zoneDot"></span>
+        <span id="zoneText">Waiting for PoE 2 zone…</span>
+      </div>
+      <span class="clip-pill" title="Hover any item in PoE 2 and press Ctrl+C for instant stat-change comparison">Ctrl+C Live</span>
+    </div>
+
+    <div class="hud-body">
+      <div class="stats-grid">
+        <div class="stat-tile dps">
+          <div class="stat-lbl" id="lblDps">Combined DPS</div>
+          <div class="stat-val" id="valDps">—</div>
+          <div class="stat-sub" id="subDps">Hit — · DoT —</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-lbl">Total EHP / Life</div>
+          <div class="stat-val ehp" id="valEhp">—</div>
+          <div class="stat-sub" id="subDef">Life — · Eva —</div>
+        </div>
+      </div>
+
+      <div class="res-strip" id="resStrip">
+        <div class="res-chip res-fire"><span class="rk">F</span><span id="rFire">—</span></div>
+        <div class="res-chip res-cold"><span class="rk">C</span><span id="rCold">—</span></div>
+        <div class="res-chip res-light"><span class="rk">L</span><span id="rLight">—</span></div>
+        <div class="res-chip res-chaos"><span class="rk">Ch</span><span id="rChaos">—</span></div>
+      </div>
+
+      <!-- Instant Ctrl+C In-Game Item Comparison Card -->
+      <div class="section-box scan-box" id="scanBox" style="display:none;">
+        <div class="sec-hdr">
+          <span>⚡ Live In-Game Item Scan</span>
+          <button class="hud-btn" id="btnDismissScan" title="Dismiss">✕</button>
+        </div>
+        <div class="scan-item-name" id="scanItemName"></div>
+        <div class="scan-meta" id="scanMeta"></div>
+        <div class="delta-list" id="scanDeltaList"></div>
+        <div class="scan-actions">
+          <button class="hud-btn active" id="btnScanEquip">Equip in Planner</button>
+          <button class="hud-btn" id="btnScanStash">+ Stash</button>
+        </div>
+      </div>
+
+      <!-- Live Stat Change Feed -->
+      <div class="section-box compact-hide">
+        <div class="sec-hdr">
+          <span>Live Stat Changes</span>
+          <span id="feedCount" style="color:var(--muted);font-weight:500;">Live</span>
+        </div>
+        <div id="changesFeed">
+          <div class="empty-hint">
+            Change gear, runes, passives, or skills in Plan of Exile 2 — or hover any item in PoE 2 and press <b>Ctrl+C</b> — to see live stat changes here.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CORNERS = [
+      { id: "top-right", icon: "↗" },
+      { id: "bottom-right", icon: "↘" },
+      { id: "bottom-left", icon: "↙" },
+      { id: "top-left", icon: "↖" },
+    ];
+    const OPACITIES = [0.92, 0.78, 0.62, 0.98];
+
+    let curState = null;
+    let opacityIdx = 0;
+
+    function fmtNum(v) {
+      if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+      const n = Number(v);
+      const a = Math.abs(n);
+      if (a >= 1e6) return (n / 1e6).toFixed(2) + "M";
+      if (a >= 1e4) return (n / 1e3).toFixed(1) + "k";
+      return Math.round(n).toLocaleString();
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function ago(ts) {
+      const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+      if (s < 5) return "just now";
+      if (s < 60) return `${s}s ago`;
+      return `${Math.floor(s / 60)}m ago`;
+    }
+
+    function renderSnapshot(snap) {
+      if (!snap) return;
+      curState = snap;
+      const meta = snap.meta || {};
+      const sum = snap.summary || {};
+      const opts = snap.overlaySettings || {};
+
+      document.body.classList.toggle("compact", !!opts.compact);
+      document.getElementById("btnCompact").textContent = opts.compact ? "▸" : "▾";
+      document.getElementById("btnLock").textContent = opts.clickThrough ? "🔒" : "🔓";
+      document.getElementById("btnLock").classList.toggle("active", !!opts.clickThrough);
+      const cObj = CORNERS.find(c => c.id === opts.anchor) || CORNERS[0];
+      document.getElementById("btnCorner").textContent = cObj.icon;
+      if (opts.opacity) {
+        document.documentElement.style.setProperty("--hud-alpha", String(opts.opacity));
+      }
+
+      const bName = meta.buildName || "Plan of Exile 2";
+      const asc = meta.ascendClassName || meta.className || "";
+      document.getElementById("hudBuildName").textContent = bName;
+      document.getElementById("hudBuildMeta").textContent =
+        `Lv ${meta.level || "—"} ${asc} · Set ${meta.activeWeaponSet === 2 ? "II" : "I"}${meta.mainSkillName ? " · " + meta.mainSkillName : ""}`;
+
+      // Zone status from Client.txt
+      const zDot = document.getElementById("zoneDot");
+      const zTxt = document.getElementById("zoneText");
+      if (snap.zone) {
+        zTxt.textContent = snap.zone + (snap.inBossZone ? " (Boss)" : "");
+        zDot.className = "zone-dot" + (snap.inBossZone ? " boss" : "");
+      } else if (snap.clientLogDetected) {
+        zTxt.textContent = "Client.txt connected (waiting for zone)";
+        zDot.className = "zone-dot";
+      } else {
+        zTxt.textContent = "Live Planner Sync Active";
+        zDot.className = "zone-dot idle";
+      }
+
+      // Offence & Defence
+      if (snap.summary) {
+        const comb = Number(sum.combinedDps || 0);
+        const hit = Number(sum.hitDps || 0);
+        const dot = Number(sum.dotDps || 0);
+        const psn = Number(sum.poisonMaxStackDps || 0);
+        document.getElementById("valDps").textContent = fmtNum(comb);
+        document.getElementById("subDps").textContent =
+          `Hit ${fmtNum(hit)} · ${psn > dot ? "MaxPsn " + fmtNum(psn) : "DoT " + fmtNum(dot)}`;
+        document.getElementById("valEhp").textContent = fmtNum(sum.ehp);
+        document.getElementById("subDef").textContent =
+          `Life ${fmtNum(sum.life)} · Eva ${fmtNum(sum.evasion)} · Sp ${fmtNum(sum.spirit)}`;
+
+        const setRes = (id, val, cap) => {
+          const el = document.getElementById(id);
+          const n = Math.round(Number(val || 0));
+          el.textContent = `${n}%`;
+          el.parentElement.classList.toggle("uncapped", n < cap);
+        };
+        setRes("rFire", sum.fireRes, 75);
+        setRes("rCold", sum.coldRes, 75);
+        setRes("rLight", sum.lightRes, 75);
+        setRes("rChaos", sum.chaosRes, 0);
+      }
+
+      // Live Ctrl+C Item Scan Banner
+      const scan = snap.lastScan;
+      const scanBox = document.getElementById("scanBox");
+      if (scan && scan.item) {
+        scanBox.style.display = "block";
+        const nm = document.getElementById("scanItemName");
+        nm.textContent = scan.item.name + (scan.item.baseName && scan.item.baseName !== scan.item.name ? ` (${scan.item.baseName})` : "");
+        nm.className = `scan-item-name rar-${scan.item.rarity || "RARE"}`;
+
+        let metaLine = `vs ${scan.slotName}${scan.replacedName ? " (" + scan.replacedName + ")" : ""}`;
+        if (scan.price && scan.price.exaltedValue) {
+          metaLine += ` · ~${scan.price.exaltedValue} Ex`;
+        }
+        document.getElementById("scanMeta").textContent = metaLine;
+
+        const lines = (scan.delta && scan.delta.compareLines) || [];
+        const listEl = document.getElementById("scanDeltaList");
+        if (lines.length) {
+          listEl.innerHTML = lines.map(ln => {
+            const cls = ln.color === "pos" ? "pos" : (ln.color === "neg" ? "neg" : "neu");
+            return `<div class="delta-line ${cls}"><span>${esc(ln.text)}</span></div>`;
+          }).join("");
+        } else {
+          const dPct = Number((scan.delta && scan.delta.dpsPct) || 0);
+          const ePct = Number((scan.delta && scan.delta.ehpPct) || 0);
+          listEl.innerHTML =
+            `<div class="delta-line ${dPct >= 0 ? "pos" : "neg"}"><span>Combined DPS</span><span>${dPct >= 0 ? "+" : ""}${dPct.toFixed(1)}%</span></div>` +
+            `<div class="delta-line ${ePct >= 0 ? "pos" : "neg"}"><span>Total EHP</span><span>${ePct >= 0 ? "+" : ""}${ePct.toFixed(1)}%</span></div>`;
+        }
+      } else {
+        scanBox.style.display = "none";
+      }
+
+      // Live Stat Change Feed
+      const changes = snap.statChanges || [];
+      const feed = document.getElementById("changesFeed");
+      if (!changes.length) {
+        feed.innerHTML = `<div class="empty-hint">Swap gear, runes, skills, or passives — or press <b>Ctrl+C</b> on any item in PoE 2 — to see live stat changes here.</div>`;
+      } else {
+        feed.innerHTML = changes.slice(0, 6).map(g => {
+          const chips = (g.changes || []).map(c => {
+            const pctStr = c.pct !== null && c.pct !== undefined ? ` (${c.pct > 0 ? "+" : ""}${c.pct}%)` : "";
+            return `<span class="cg-chip ${c.good ? "pos" : "neg"}">${esc(c.formatted)} ${esc(c.label)}${esc(pctStr)}</span>`;
+          }).join("");
+          return `<div class="change-group"><div class="cg-hdr"><span>${esc(g.label)}</span><span>${ago(g.ts)}</span></div><div class="cg-chips">${chips}</div></div>`;
+        }).join("");
+      }
+    }
+
+    async function postJson(url, body) {
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body || {}),
+      });
+      return r.json();
+    }
+
+    document.getElementById("btnCorner").addEventListener("click", async () => {
+      const cur = (curState && curState.overlaySettings && curState.overlaySettings.anchor) || "top-right";
+      const idx = (CORNERS.findIndex(c => c.id === cur) + 1) % CORNERS.length;
+      await postJson("/api/live/settings", { anchor: CORNERS[idx].id });
+    });
+
+    document.getElementById("btnOpacity").addEventListener("click", async () => {
+      opacityIdx = (opacityIdx + 1) % OPACITIES.length;
+      const op = OPACITIES[opacityIdx];
+      document.documentElement.style.setProperty("--hud-alpha", String(op));
+      await postJson("/api/live/settings", { opacity: op });
+    });
+
+    document.getElementById("btnCompact").addEventListener("click", async () => {
+      const cur = !!(curState && curState.overlaySettings && curState.overlaySettings.compact);
+      await postJson("/api/live/settings", { compact: !cur });
+    });
+
+    document.getElementById("btnLock").addEventListener("click", async () => {
+      const cur = !!(curState && curState.overlaySettings && curState.overlaySettings.clickThrough);
+      await postJson("/api/live/settings", { clickThrough: !cur });
+    });
+
+    document.getElementById("btnClose").addEventListener("click", async () => {
+      await postJson("/api/live/overlay", { action: "stop" });
+    });
+
+    document.getElementById("btnDismissScan").addEventListener("click", async () => {
+      await postJson("/api/live/clear_scan", {});
+    });
+
+    document.getElementById("btnScanEquip").addEventListener("click", async () => {
+      if (!curState || !curState.lastScan || !curState.lastScan.rawText) return;
+      await postJson("/api/rpc", {
+        method: "paste_item_text",
+        params: { rawText: curState.lastScan.rawText, equipSlot: curState.lastScan.slotName },
+      });
+      await postJson("/api/live/clear_scan", {});
+    });
+
+    document.getElementById("btnScanStash").addEventListener("click", async () => {
+      if (!curState || !curState.lastScan || !curState.lastScan.rawText) return;
+      await postJson("/api/rpc", {
+        method: "paste_item_text",
+        params: { rawText: curState.lastScan.rawText },
+      });
+      await postJson("/api/live/clear_scan", {});
+    });
+
+    // Live SSE connection with automatic reconnect
+    function connectSSE() {
+      const es = new EventSource("/api/live/events");
+      es.addEventListener("state", ev => {
+        try { renderSnapshot(JSON.parse(ev.data)); } catch (_) {}
+      });
+      es.addEventListener("clipboard_scan", () => fetchState());
+      es.addEventListener("stat_change", () => fetchState());
+      es.addEventListener("settings", () => fetchState());
+      es.onerror = () => {
+        es.close();
+        setTimeout(connectSSE, 2000);
+      };
+    }
+
+    async function fetchState() {
+      try {
+        const r = await fetch("/api/live/state");
+        const j = await r.json();
+        if (j.ok && j.result) renderSnapshot(j.result);
+      } catch (_) {}
+    }
+
+    fetchState();
+    connectSSE();
+    setInterval(fetchState, 4000);
+  </script>
+</body>
+</html>

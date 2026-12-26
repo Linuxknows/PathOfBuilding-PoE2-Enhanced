@@ -49,6 +49,12 @@ Grab the single download for your OS from the [Releases](https://github.com/Linu
   - **Original PoE 2 Skills & Weapons Tab (`studio/web/skills_view.js`):** Weapon & Item-Granted Skills + Active/Spirit Skills with linked 5-socket drag-and-drop support bars, accurate per-socket replacement scoring, auto-suggested Supports & Spirit Buffs with `%` stat deltas, full live calculation card, and authentic floating PoE 2 Gem Hover Tooltips.
   - **Calcs & Notes Tab + Full `⚙ Options` Menu + PoE 2 Import + Built-in `Debug` Drawer:**
     - Physical/Lightning/Cold/Fire/Chaos damage & defence breakdowns, Tree Jewel sockets, and XML-persisted Build Notes.
+  - **Always-On-Top Live In-Game HUD Overlay (`Live HUD` button — `studio/overlay_window.py`, `studio/live_tracker.py`):**
+    - Translucent dark obsidian-and-gold floating HUD (`Gtk4LayerShell` overlay on Wayland Linux, native topmost transparent window on Windows & macOS) with corner anchoring, opacity cycling, compact mode, and click-through lock (`Shift+Click` on `Live HUD` to unlock anytime).
+    - **100% GGG ToS-Safe Live Feeds:** Instant `Ctrl+C` in-game item scanner (hover any item in PoE 2 & press `Ctrl+C` for `~15 ms` full live stat-change deltas + 1-click Equip/Stash), automatic `Client.txt` zone/boss/level-up watcher, and live before→after stat change ticker whenever you edit gear, sockets, skills, or passives.
+  - **Live PoE 2 Trade Market & Currency Economy Tab (`Trade & Economy` — `studio/economy_api.py`, `studio/web/economy_view.js`):**
+    - Live to-date league currency & market prices powered by `poe.ninja` PoE 2 API (`Divine`, `Exalted`, `Chaos`, `Mirror`, `Runes`, `Soul Cores`, `Distilled Emotions`, `Omens`, `Essences`, `Breach`, `Fragments`, `Uncut Gems`, `Lineage Supports`, `Idols`) with 7-day SVG sparklines, sortable tables, and live benchmark ticker cards.
+    - Embedded **Official Path of Exile 2 Trade Market** live search with price/currency/online filters, 1-click **"Search My Equipped Slot"**, 1-click **"Compare vs Build"** (runs live PoB2 stat delta right on any trade listing!), **"+ Stash"** import, and **"Copy Whisper"**.
     - Full PoB2 Configuration (Boss tier, Enemy Level/Distance/Resists, Charges/Rage, Player/Enemy conditions, Wither stacks, Custom Modifiers, Tree/App visual options, and PoB2 Share Code / XML export).
     - Official PoE 2 Account OAuth Character Importer + Share Code / `pobb.in` / XML importer (`studio/poe_importer.py`).
     - Undo / Redo (`Ctrl+Z` / `Ctrl+Y`) across gear, rolls, sockets, skills, and passives.

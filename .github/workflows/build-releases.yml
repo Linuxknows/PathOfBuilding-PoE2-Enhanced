@@ -55,6 +55,9 @@ jobs:
             --icon "studio/icon.ico" `
             --paths "studio" `
             --hidden-import "server" `
+            --hidden-import "economy_api" `
+            --hidden-import "live_tracker" `
+            --hidden-import "overlay_window" `
             --hidden-import "icon_fetcher" `
             --hidden-import "poe_importer" `
             --hidden-import "tree_assets" `
@@ -136,6 +139,9 @@ jobs:
             --osx-bundle-identifier "io.github.linuxknows.planofexile2" \
             --paths "studio" \
             --hidden-import "server" \
+            --hidden-import "economy_api" \
+            --hidden-import "live_tracker" \
+            --hidden-import "overlay_window" \
             --hidden-import "icon_fetcher" \
             --hidden-import "poe_importer" \
             --hidden-import "tree_assets" \

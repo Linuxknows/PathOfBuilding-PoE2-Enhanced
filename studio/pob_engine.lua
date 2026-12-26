@@ -3524,6 +3524,16 @@ function methods.preview_delta(params)
 			if not previewItem then error("Item not found: " .. tostring(id)) end
 		end
 		slotName = resolveBestSlot(previewItem, slotName)
+	elseif params.rawText and type(params.rawText) == "string" and not params.rawText:match("^%s*$") then
+		previewItem = new("Item"):Item(params.rawText)
+		if not previewItem or not previewItem.base then
+			error("Could not parse item text for preview")
+		end
+		slotName = resolveBestSlot(previewItem, slotName)
+		if params.carryAugments then
+			pcall(function() itemsTab:CopyAnointsAndAugments(previewItem, true, false, slotName) end)
+		end
+		previewItem:BuildModList()
 	elseif params.catalogSource and params.catalogKey then
 		previewItem = resolveCatalogItem(params.catalogSource, params.catalogKey)
 		slotName = resolveBestSlot(previewItem, slotName)

@@ -275,7 +275,13 @@ def run_browser_app_fallback(url: str) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Plan of Exile 2 — Standalone PoE 2 Desktop App")
     parser.add_argument("--port", type=int, default=0, help="Local RPC port (0 = auto)")
+    parser.add_argument("--overlay-url", type=str, default="", help="Internal: launch always-on-top In-Game HUD overlay")
     args = parser.parse_args(argv)
+
+    if args.overlay_url:
+        import overlay_window  # noqa: E402
+
+        return overlay_window.main(["--url", args.overlay_url])
 
     port = pick_free_port(args.port if args.port > 0 else 47821)
     httpd, engine, _http_thread = start_embedded_server(port)
@@ -287,6 +293,10 @@ def main(argv: list[str] | None = None) -> int:
         if cleaned["done"]:
             return
         cleaned["done"] = True
+        try:
+            httpd.live_hub.stop()
+        except Exception:
+            pass
         try:
             httpd.shutdown()
             httpd.server_close()
