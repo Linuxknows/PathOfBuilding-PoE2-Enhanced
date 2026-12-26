@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Path of Exile 2 — Build Studio (Live PoB2 Engine)</title>
+  <link rel="stylesheet" href="/web/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Command Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-sigil">◈</span>
+          <div>
+            <div class="brand-title">PoE 2 Build Studio</div>
+            <div class="brand-sub">1:1 Inventory · Live PoB2 Engine</div>
+          </div>
+        </div>
+
+        <nav class="main-view-tabs" id="mainViewTabs">
+          <button class="vtab active" data-view="equipment">Equipment</button>
+          <button class="vtab" data-view="skills">Skills &amp; Weapons</button>
+          <button class="vtab" data-view="tree">Passive Tree</button>
+          <button class="vtab" data-view="calcs">Calcs &amp; Notes</button>
+        </nav>
+
+        <div class="control-group">
+          <label class="ctrl-label" for="buildSelect">Build</label>
+          <select id="buildSelect" class="poe-select"></select>
+          <button id="btnImportPoe2" class="poe-btn gold" title="Import character from Path of Exile 2 account or PoB2 share code/URL">Import PoE 2</button>
+          <button id="btnSaveBuild" class="poe-btn" title="Save current build back to XML">Save</button>
+          <button id="btnUndo" class="poe-btn sm" title="Undo last change (Ctrl+Z)" disabled>↶</button>
+          <button id="btnRedo" class="poe-btn sm" title="Redo last undone change (Ctrl+Y)" disabled>↷</button>
+        </div>
+
+        <div class="control-group weapon-set-group" title="Switch active Weapon Set">
+          <button id="btnWSet1" class="poe-btn seg active">Set I</button>
+          <button id="btnWSet2" class="poe-btn seg">Set II</button>
+        </div>
+
+        <div class="control-group">
+          <label class="ctrl-label" for="mainSkillSelect">Main Skill</label>
+          <select id="mainSkillSelect" class="poe-select wide"></select>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <label class="poe-check" title="Keep existing Runes, Soul Cores & Anoints when equipping a new item into a slot">
+          <input type="checkbox" id="chkCarryAugments" checked />
+          <span>Carry Runes</span>
+        </label>
+        <button id="btnPasteItem" class="poe-btn sm" title="Paste an item copied from Path of Exile 2 (Ctrl+C in game)">+ Paste</button>
+        <button id="btnOptionsModal" class="poe-btn sm gold" title="Build Configuration (Boss, Charges, Conditions, Custom Mods), Tree/App Options & Share Code Export">⚙ Options</button>
+        <button id="btnDebugView" class="poe-btn sm" title="Open PoE 2 Build Studio Debugger, RPC Latency Profiler & Unsupported Mod Audit">Debug <span id="debugBadge" class="dbg-badge hidden">0</span></button>
+        <div id="deltaToast" class="delta-toast hidden"></div>
+        <div id="engineStatus" class="status-pill connecting">
+          <span class="dot"></span>
+          <span class="status-text">Connecting…</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main 3-Column 1:1 PoE 2 Workspace -->
+    <main class="workspace">
+      <!-- LEFT COLUMN: Live Character Sheet & Gap Alerts -->
+      <aside class="col-left panel">
+        <div class="char-banner">
+          <div id="charTitle" class="char-name">Loading Build…</div>
+          <div id="charMeta" class="char-meta">Level —</div>
+          <div class="combat-bar" title="Toggle Enemy Distance (Presence) & Boss tier for conditional mods like Lioneye's Glare">
+            <button id="btnRangeClose" class="poe-btn xs seg" data-dist="20">In Presence (2m)</button>
+            <button id="btnRangeFar" class="poe-btn xs seg" data-dist="60">Ranged (6m)</button>
+            <button id="btnBossToggle" class="poe-btn xs seg" title="Toggle Pinnacle Boss resistances/stats">Boss</button>
+          </div>
+        </div>
+
+        <!-- Separated Offence & Defence Live Summary Cards -->
+        <div class="stat-section">
+          <div class="section-title">Offence — Hit vs. Damage Over Time</div>
+          <div class="kpi-grid">
+            <div class="kpi-card dps">
+              <div class="kpi-label" id="kpiHitLabel">Hit DPS</div>
+              <div class="kpi-value" id="kpiHitVal">—</div>
+              <div class="kpi-delta" id="kpiHitDelta"></div>
+            </div>
+            <div class="kpi-card dot">
+              <div class="kpi-label" id="kpiDotLabel">DoT (Poison / Bleed)</div>
+              <div class="kpi-value" id="kpiDotVal">—</div>
+              <div class="kpi-delta" id="kpiDotDelta"></div>
+            </div>
+          </div>
+          <div class="sub-kpi-strip">
+            <span>Combined: <b id="kpiDpsVal">—</b> <span id="kpiDpsDelta"></span></span>
+            <span>Avg Hit: <b id="kpiAvgHitVal">—</b></span>
+          </div>
+          <div id="offenceRows" class="kv-list" style="margin-top:6px"></div>
+        </div>
+
+        <!-- Separated Defences: Max Life, ES, Armour, Evasion, Block & EHP -->
+        <div class="stat-section">
+          <div class="section-title">Defences — Life, Armour, Evasion &amp; ES</div>
+          <div class="def-grid">
+            <div class="def-card life"><span class="dl">Max Life</span><span id="statLife" class="dv">—</span><span id="deltaLife" class="dd"></span></div>
+            <div class="def-card armour"><span class="dl">Armour</span><span id="statArmour" class="dv">—</span><span id="deltaArmour" class="dd"></span></div>
+            <div class="def-card evasion"><span class="dl">Evasion</span><span id="statEvasion" class="dv">—</span><span id="deltaEvasion" class="dd"></span></div>
+            <div class="def-card es"><span class="dl">Energy Shield</span><span id="statEs" class="dv">—</span><span id="deltaEs" class="dd"></span></div>
+            <div class="def-card block"><span class="dl">Block / Deflect</span><span id="statBlockDefl" class="dv">—</span><span id="deltaBlock" class="dd"></span></div>
+            <div class="def-card ehp"><span class="dl">Total EHP</span><span id="kpiEhpVal" class="dv">—</span><span id="kpiEhpDelta" class="dd"></span></div>
+          </div>
+          <div class="vitals-row" style="margin-top:6px">
+            <div class="vital-pill mana"><span class="vl">Mana</span><span id="statMana" class="vv">—</span></div>
+            <div class="vital-pill spirit"><span class="vl">Spirit</span><span id="statSpirit" class="vv">—</span></div>
+          </div>
+          <div class="attrs-row">
+            <div class="attr-chip str" id="attrStr">STR <b>—</b></div>
+            <div class="attr-chip dex" id="attrDex">DEX <b>—</b></div>
+            <div class="attr-chip int" id="attrInt">INT <b>—</b></div>
+          </div>
+        </div>
+
+        <!-- Resistances -->
+        <div class="stat-section">
+          <div class="section-title">Resistances</div>
+          <div class="res-grid">
+            <div class="res-box fire"><span class="rl">Fire</span><span id="resFire" class="rv">—</span></div>
+            <div class="res-box cold"><span class="rl">Cold</span><span id="resCold" class="rv">—</span></div>
+            <div class="res-box light"><span class="rl">Light</span><span id="resLight" class="rv">—</span></div>
+            <div class="res-box chaos"><span class="rl">Chaos</span><span id="resChaos" class="rv">—</span></div>
+          </div>
+        </div>
+
+        <div class="stat-section">
+          <div class="section-title">Max Hits Taken &amp; Speed</div>
+          <div id="defenceRows" class="kv-list"></div>
+        </div>
+
+        <!-- Original PoB2 Complete Character & Skill Stats -->
+        <div class="stat-section" id="pobFullStatsSection">
+          <div class="section-title">Complete PoB2 Stats</div>
+          <div id="pobDisplayRows" class="kv-list pob-display-rows"></div>
+        </div>
+
+        <!-- Live Build Alerts / Gap Solver -->
+        <div class="stat-section">
+          <div class="section-title">Build Alerts &amp; Gaps</div>
+          <div id="alertsList" class="alerts-list"></div>
+        </div>
+      </aside>
+
+      <!-- VIEW STAGE: Switches cleanly between Equipment, Skills & Weapon Skills, and Passive Tree -->
+      <div class="view-stage">
+        <div id="view-equipment" class="view-pane active view-equipment-grid">
+      <!-- CENTER COLUMN: 1:1 PoE 2 Equipment Paper-Doll + Live Item Sockets & Manual Roll Range Editor -->
+      <section class="col-center">
+        <!-- TOP: Authentic 1:1 PoE 2 Character Equipment Grid -->
+        <div class="panel paperdoll-panel">
+          <div class="panel-header">
+            <div class="panel-title">Character Equipment <span class="hint">Click slot to inspect · Drag items or Runes directly onto slots</span></div>
+            <div class="paperdoll-actions">
+              <span id="activeSlotBadge" class="slot-pill">Selected: Weapon 1</span>
+            </div>
+          </div>
+
+          <div class="paperdoll-grid" id="paperdollGrid">
+            <!-- Exact 1:1 PoE 2 Equipment Screen Layout (II / I Weapon Swap + 3-Charm Bar + Real Artwork) -->
+            <div class="eq-slot slot-w1swap" data-swap-set="2" data-slot="Weapon 1 Swap" title="Click to switch to Weapon Set II"></div>
+            <div class="eq-slot slot-weapon1" data-slot="Weapon 1"></div>
+            <div class="eq-slot slot-helmet" data-slot="Helmet"></div>
+            <div class="eq-slot slot-amulet" data-slot="Amulet"></div>
+            <div class="eq-slot slot-weapon2" data-slot="Weapon 2"></div>
+            <div class="eq-slot slot-w2swap" data-swap-set="2" data-slot="Weapon 2 Swap" title="Click to switch to Weapon Set II"></div>
+
+            <div class="eq-slot slot-ring1" data-slot="Ring 1"></div>
+            <div class="eq-slot slot-body" data-slot="Body Armour"></div>
+            <div class="eq-slot slot-ring2" data-slot="Ring 2"></div>
+
+            <div class="eq-slot slot-gloves" data-slot="Gloves"></div>
+            <div class="eq-slot slot-belt" data-slot="Belt"></div>
+            <div class="eq-slot slot-boots" data-slot="Boots"></div>
+
+            <!-- Bottom Row: Tall Life Flask | Ornate 3-Charm Bar | Tall Mana Flask -->
+            <div class="eq-slot slot-flask1" data-slot="Flask 1"></div>
+            <div class="charms-bar">
+              <div class="eq-slot slot-charm" data-slot="Charm 1"></div>
+              <div class="eq-slot slot-charm" data-slot="Charm 2"></div>
+              <div class="eq-slot slot-charm" data-slot="Charm 3"></div>
+            </div>
+            <div class="eq-slot slot-flask2" data-slot="Flask 2"></div>
+          </div>
+        </div>
+
+        <!-- BOTTOM: Live Item Inspector — Drag-and-Drop Sockets + Manual (min-max) Roll Sliders -->
+        <div class="panel inspector-panel" id="inspectorPanel">
+          <div id="inspectorEmpty" class="inspector-empty">
+            Select any equipped slot above (or an item in your Stash) to slot Runes / Soul Cores and adjust mod rolls with live (min–max) ranges.
+          </div>
+
+          <div id="inspectorBody" class="inspector-body hidden">
+            <!-- Authentic PoE 2 Item Rarity Header -->
+            <div id="inspHeader" class="poe-item-header rarity-rare">
+              <div class="poe-header-left">
+                <img id="inspArt" class="insp-art" src="" alt="" />
+                <div class="poe-header-text">
+                  <div id="inspTitle" class="insp-title">Item Title</div>
+                  <div id="inspBase" class="insp-base">Base Type</div>
+                </div>
+              </div>
+              <div class="insp-header-badges">
+                <span id="inspSetBadge" class="type-pill">Type</span>
+                <span id="inspIlvl" class="ilvl-pill">iLvl 80</span>
+                <button id="btnUnequipItem" class="poe-btn sm danger">Unequip</button>
+              </div>
+            </div>
+
+            <!-- Quick Controls Strip: Quality + Roll Presets + Base Stats -->
+            <div class="insp-toolbar">
+              <div class="insp-stats-summary" id="inspBaseStats"></div>
+              <div class="insp-quick-actions">
+                <div class="quality-ctrl" id="inspQualityWrap">
+                  <span class="q-lbl">Quality</span>
+                  <button class="poe-btn xs" id="btnQualMinus">−</button>
+                  <span id="inspQualityVal" class="q-val">20%</span>
+                  <button class="poe-btn xs" id="btnQualPlus">+</button>
+                </div>
+                <div class="roll-presets" title="Roll all editable mods on this item at once">
+                  <button class="poe-btn xs" data-preset="min">Min</button>
+                  <button class="poe-btn xs" data-preset="mid">Mid</button>
+                  <button class="poe-btn xs" data-preset="max">Max</button>
+                  <button class="poe-btn xs gold" data-preset="divine">Divine</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Visual Drag-and-Drop Socket Strip -->
+            <div class="sockets-bar" id="inspSocketsBar">
+              <div class="sockets-bar-top">
+                <div class="sockets-title">
+                  Item Sockets <span class="hint">Drag Runes / Soul Cores here · Drag between sockets to swap · Right-click to clear</span>
+                </div>
+                <div class="socket-count-ctrl">
+                  <span class="q-lbl">Sockets:</span>
+                  <button class="poe-btn xs" id="btnSockMinus">−</button>
+                  <span id="inspSocketCount" class="q-val">0</span>
+                  <button class="poe-btn xs" id="btnSockPlus">+</button>
+                </div>
+              </div>
+              <div class="socket-tiles" id="inspSocketTiles"></div>
+            </div>
+
+            <!-- Automatic Conditional Mod Toggles ("if ..." / "while ..." / "against ...") -->
+            <div class="cond-bar hidden" id="inspConditionsBar">
+              <div class="cond-bar-title">Item Conditions <span class="hint">(Toggle conditional "if / while / against" effects on this item)</span></div>
+              <div class="cond-chips" id="inspConditionChips"></div>
+            </div>
+
+            <!-- Manual Mod Roll Editor with Visible (min-max) Ranges -->
+            <div class="mods-editor-wrap">
+              <div class="mods-editor-head">
+                <span>Item Modifiers &amp; Roll Ranges <span class="hint">(Drag slider for live DPS / EHP calculation)</span></span>
+                <span id="inspRollCount" class="muted-count"></span>
+              </div>
+              <div id="inspModsList" class="mods-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: Tabbed Stash, Gear Catalog, Drag-and-Drop Runes/Soul Cores & Skills Board -->
+      <aside class="col-right panel">
+        <nav class="right-tabs">
+          <button class="rtab active" data-tab="catalog">Gear Catalog</button>
+          <button class="rtab" data-tab="runes">Runes &amp; Cores</button>
+          <button class="rtab" data-tab="stash">My Stash <span id="stashCountBadge" class="tab-count">0</span></button>
+          <button class="rtab" data-tab="skills">Skills</button>
+        </nav>
+
+        <!-- TAB 1: Gear Catalog (All PoE 2 Items, Separated by Weapon/Armour/Offhand Type & Set) -->
+        <div id="tab-catalog" class="tab-pane active">
+          <div class="pane-toolbar">
+            <div class="pill-row" id="catalogSourcePills">
+              <button class="pill active" data-source="ALL_GEAR">All Gear</button>
+              <button class="pill" data-source="UNIQUES">Uniques</button>
+              <button class="pill" data-source="RARES">Crafted Rares</button>
+              <button class="pill" data-source="BASES">Bases</button>
+              <button class="pill" data-source="ALL_BASES">All + Bases</button>
+            </div>
+            <div class="filter-row">
+              <input id="catalogSearch" class="poe-input" type="text" placeholder="Search items, sets, or mods…" />
+              <select id="catalogTypeSelect" class="poe-select type-select"></select>
+            </div>
+            <div class="filter-row sub">
+              <select id="catalogSortSelect" class="poe-select sm">
+                <option value="score">Sort: Overall Score</option>
+                <option value="hitDps">Sort: Hit DPS %</option>
+                <option value="dotDps">Sort: DoT / Poison / Bleed</option>
+                <option value="dps">Sort: Combined DPS %</option>
+                <option value="life">Sort: Max Life</option>
+                <option value="armour">Sort: Armour</option>
+                <option value="evasion">Sort: Evasion</option>
+                <option value="es">Sort: Energy Shield</option>
+                <option value="res">Sort: Resistances</option>
+                <option value="ehp">Sort: Total EHP %</option>
+                <option value="type">Sort: Weapon / Armour Set</option>
+                <option value="name">Sort: Name A–Z</option>
+              </select>
+              <button id="btnScoreCatalog" class="poe-btn sm gold" title="Run live PoB2 calculation to score DPS & EHP deltas for this slot">⚡ Score Live</button>
+              <label class="poe-check sm">
+                <input type="checkbox" id="chkShowBeta" />
+                <span>Beta</span>
+              </label>
+              <span id="catalogCount" class="muted-count">0</span>
+            </div>
+          </div>
+          <div id="catalogList" class="item-card-list"></div>
+        </div>
+
+        <!-- TAB 2: Drag-and-Drop Runes, Soul Cores & Idols -->
+        <div id="tab-runes" class="tab-pane">
+          <div class="pane-toolbar">
+            <div class="rune-target-banner" id="runeTargetBanner">
+              Target: <b>Select a socketable item</b>
+            </div>
+            <div class="pill-row" id="runeKindPills">
+              <button class="pill active" data-kind="ALL">All</button>
+              <button class="pill" data-kind="Rune">Runes</button>
+              <button class="pill" data-kind="SoulCore">Soul Cores</button>
+              <button class="pill" data-kind="Idol">Idols</button>
+            </div>
+            <div class="filter-row">
+              <input id="runeSearch" class="poe-input" type="text" placeholder="Search runes, resistances, phys, spirit…" />
+              <button id="btnScoreRunes" class="poe-btn sm gold" title="Calculate exact DPS & EHP gain for every valid rune on this item">⚡ Score</button>
+            </div>
+          </div>
+          <div id="runesList" class="item-card-list"></div>
+        </div>
+
+        <!-- TAB 3: My Stash (1:1 Build Item Stash) -->
+        <div id="tab-stash" class="tab-pane">
+          <div class="pane-toolbar">
+            <div class="filter-row">
+              <input id="stashSearch" class="poe-input" type="text" placeholder="Search your stash items & mods…" />
+              <select id="stashTypeSelect" class="poe-select type-select"></select>
+            </div>
+            <div class="hint-line">Drag any Stash item onto the Equipment Paper Doll to equip · Click to inspect sockets &amp; rolls</div>
+          </div>
+          <div id="stashList" class="item-card-list"></div>
+        </div>
+
+        <!-- TAB 4: Skills & 5-Socket Drag-and-Drop Support Board -->
+        <div id="tab-skills" class="tab-pane">
+          <div class="skills-split">
+            <div id="skillsList" class="skills-board"></div>
+            <div class="supports-drawer" id="supportsDrawer">
+              <div class="drawer-head">
+                <span id="supportsTitle">Compatible Support Gems</span>
+                <input id="supportSearch" class="poe-input sm" type="text" placeholder="Search supports…" />
+              </div>
+              <div id="supportsList" class="item-card-list compact"></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+        </div> <!-- /#view-equipment -->
+
+        <div id="view-skills" class="view-pane"></div>
+        <div id="view-tree" class="view-pane"></div>
+        <div id="view-calcs" class="view-pane"></div>
+      </div> <!-- /.view-stage -->
+    </main>
+  </div>
+
+  <!-- Rich PoE 2 Floating Hover Tooltip -->
+  <div id="poeTooltip" class="poe-tooltip hidden"></div>
+
+  <!-- Import from Path of Exile 2 Modal (Account / Character API + Share Code / URL / XML) -->
+  <div id="importModal" class="modal-backdrop hidden">
+    <div class="modal-card wide-modal">
+      <div class="modal-head">
+        <span>Import Build / Character from Path of Exile 2</span>
+        <button id="btnCloseImport" class="poe-btn xs">✕</button>
+      </div>
+      <div class="import-tabs">
+        <button class="itab active" data-itab="account">PoE 2 Account Characters</button>
+        <button class="itab" data-itab="code">Share Code / URL / XML</button>
+      </div>
+
+      <div id="itab-account" class="import-pane active">
+        <div class="import-auth-row">
+          <span id="importAuthStatus" class="hint" style="margin:0">Checking Path of Exile sign-in…</span>
+          <div style="display:flex;gap:6px">
+            <button id="btnPoeSignIn" class="poe-btn sm">Sign in with Path of Exile</button>
+            <button id="btnLoadChars" class="poe-btn sm gold">Load Characters</button>
+          </div>
+        </div>
+        <div id="importCharList" class="import-char-list">
+          <div class="hint-line" style="padding:12px">Click <b>Load Characters</b> to fetch your Path of Exile 2 characters.</div>
+        </div>
+        <div class="import-opts-row">
+          <label class="poe-check"><input type="checkbox" id="chkImpTree" checked /><span>Passive Tree &amp; Jewels</span></label>
+          <label class="poe-check"><input type="checkbox" id="chkImpItems" checked /><span>Items, Runes &amp; Skills</span></label>
+          <label class="poe-check"><input type="checkbox" id="chkImpSave" checked /><span>Save to Builds/</span></label>
+        </div>
+        <div class="modal-foot">
+          <input id="impBuildName" class="poe-input" type="text" placeholder="Save as build name (defaults to character name)…" />
+          <div class="modal-btns">
+            <button id="btnCancelImport" class="poe-btn">Close</button>
+            <button id="btnConfirmImportChar" class="poe-btn gold">Import Selected Character</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="itab-code" class="import-pane">
+        <textarea id="importCodeArea" class="poe-textarea" placeholder="Paste a PoB2 share code, pobb.in / pastebin URL, or raw Build XML…"></textarea>
+        <div class="modal-foot">
+          <input id="impCodeName" class="poe-input" type="text" placeholder="Build name (e.g. Level78_Titan)…" />
+          <div class="modal-btns">
+            <button id="btnCancelImport2" class="poe-btn">Close</button>
+            <button id="btnConfirmImportCode" class="poe-btn gold">Import Code / URL</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Paste Item from Game Modal -->
+  <div id="pasteModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span>Paste Item from Path of Exile 2 (Ctrl+C in Game)</span>
+        <button id="btnClosePaste" class="poe-btn xs">✕</button>
+      </div>
+      <textarea id="pasteTextarea" class="poe-textarea" placeholder="Paste item text here (Rarity: RARE / UNIQUE ...)"></textarea>
+      <div class="modal-foot">
+        <label class="poe-check">
+          <input type="checkbox" id="chkPasteEquip" checked />
+          <span>Equip immediately into selected slot</span>
+        </label>
+        <div class="modal-btns">
+          <button id="btnCancelPaste" class="poe-btn">Cancel</button>
+          <button id="btnConfirmPaste" class="poe-btn gold">Import Item</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/web/skills_view.js"></script>
+  <script src="/web/tree_view.js"></script>
+  <script src="/web/calcs_view.js"></script>
+  <script src="/web/options_modal.js"></script>
+  <script src="/web/debug_view.js"></script>
+  <script src="/web/app.js"></script>
+</body>
+</html>

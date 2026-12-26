@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""Path of Exile 2 Account, Character, Share Code & URL Importer for PoE 2 Build Studio.
+
+Reuses PoB2's existing OAuth token in `src/Settings.xml` (refreshing via GGG's
+official OAuth endpoint if expired) and supports:
+  1. Official PoE 2 Account OAuth sign-in & character list/download
+  2. PoB2 Base64 Share Codes and URLs (pobb.in, pastebin, raw XML)
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+import xml.etree.ElementTree as ET
+import zlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any
+
+USER_AGENT = "OAuth pob/2.0 (contact: PathOfBuilding-PoE2-Studio)"
+POE_API_BASE = "https://api.pathofexile.com"
+POE_TOKEN_URL = "https://www.pathofexile.com/oauth/token"
+POE_AUTH_URL = "https://www.pathofexile.com/oauth/authorize"
+POE_CLIENT_ID = "pob"
+POE_SCOPES = "account:profile account:characters account:stashes"
+
+
+class PoEImporter:
+    def __init__(self, settings_xml: Path) -> None:
+        self.settings_xml = settings_xml
+        self._lock = threading.Lock()
+        self._oauth_server: HTTPServer | None = None
+
+    # ---------------- Settings.xml Token Storage ----------------
+    def _read_tokens(self) -> dict[str, Any]:
+        info: dict[str, Any] = {
+            "accountName": "",
+            "realm": "poe2",
+            "token": "",
+            "refreshToken": "",
+            "expiry": 0,
+        }
+        if not self.settings_xml.is_file():
+            return info
+        try:
+            tree = ET.parse(self.settings_xml)
+            root = tree.getroot()
+            acc = root.find("Accounts")
+            if acc is not None:
+                info["accountName"] = acc.attrib.get("lastAccountName", "")
+                info["realm"] = acc.attrib.get("lastRealm", "poe2") or "poe2"
+                info["token"] = acc.attrib.get("lastToken", "")
+                info["refreshToken"] = acc.attrib.get("lastRefreshToken", "")
+                try:
+                    info["expiry"] = int(float(acc.attrib.get("tokenExpiry", "0") or "0"))
+                except ValueError:
+                    info["expiry"] = 0
+        except Exception:
+            pass
+        return info
+
+    def _save_tokens(self, token: str, refresh_token: str, expiry: int, account_name: str | None = None) -> None:
+        if not self.settings_xml.is_file():
+            return
+        try:
+            raw = self.settings_xml.read_text(encoding="utf-8")
+            tree = ET.fromstring(raw)
+            acc = tree.find("Accounts")
+            if acc is None:
+                acc = ET.SubElement(tree, "Accounts")
+            acc.attrib["lastToken"] = token
+            if refresh_token:
+                acc.attrib["lastRefreshToken"] = refresh_token
+            acc.attrib["tokenExpiry"] = str(int(expiry))
+            if account_name:
+                acc.attrib["lastAccountName"] = account_name
+            acc.attrib["lastRealm"] = "poe2"
+            ET.ElementTree(tree).write(self.settings_xml, encoding="utf-8", xml_declaration=True)
+        except Exception:
+            pass
+
+    def get_auth_status(self) -> dict[str, Any]:
+        t = self._read_tokens()
+        has_token = bool(t["token"] or t["refreshToken"])
+        expired = bool(t["expiry"] and time.time() >= t["expiry"] - 60)
+        return {
+            "signedIn": has_token,
+            "accountName": t["accountName"],
+            "expired": expired and not bool(t["refreshToken"]),
+            "hasRefresh": bool(t["refreshToken"]),
+        }
+
+    def _ensure_valid_token(self) -> str:
+        t = self._read_tokens()
+        token = t["token"]
+        refresh = t["refreshToken"]
+        expiry = t["expiry"]
+
+        if token and (expiry == 0 or time.time() < expiry - 60):
+            return token
+
+        if refresh:
+            form = urllib.parse.urlencode(
+                {
+                    "client_id": POE_CLIENT_ID,
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh,
+                }
+            ).encode("utf-8")
+            req = urllib.request.Request(
+                POE_TOKEN_URL,
+                data=form,
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+                new_tok = body.get("access_token") or ""
+                new_ref = body.get("refresh_token") or refresh
+                exp_in = int(body.get("expires_in") or 3600)
+                if new_tok:
+                    self._save_tokens(new_tok, new_ref, int(time.time()) + exp_in, body.get("username"))
+                    return new_tok
+            except Exception as exc:
+                raise RuntimeError(f"PoE OAuth token refresh failed ({exc}). Please sign in again.") from exc
+
+        raise RuntimeError("Not signed in to Path of Exile. Click 'Sign in with Path of Exile' first.")
+
+    # ---------------- Official PoE 2 Character API ----------------
+    def _api_get(self, endpoint: str) -> dict[str, Any]:
+        token = self._ensure_valid_token()
+        url = f"{POE_API_BASE}{endpoint}"
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "User-Agent": USER_AGENT,
+                "Accept": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", "ignore")[:300]
+            if exc.code == 401:
+                raise RuntimeError("Path of Exile session expired (401). Please click 'Sign in with Path of Exile'.") from exc
+            raise RuntimeError(f"Path of Exile API error {exc.code}: {body or exc.reason}") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"Could not reach api.pathofexile.com: {exc.reason}") from exc
+
+    def list_characters(self) -> dict[str, Any]:
+        data = self._api_get("/character/poe2")
+        chars = data.get("characters") or []
+        cleaned = []
+        for c in chars:
+            cleaned.append(
+                {
+                    "name": c.get("name") or "",
+                    "class": c.get("class") or "",
+                    "league": c.get("league") or "",
+                    "level": int(c.get("level") or 1),
+                    "realm": c.get("realm") or "poe2",
+                }
+            )
+        cleaned.sort(key=lambda x: (-x["level"], x["name"].lower()))
+        return {"characters": cleaned, "auth": self.get_auth_status()}
+
+    def fetch_character(self, char_name: str) -> dict[str, Any]:
+        if not char_name:
+            raise ValueError("Character name is required.")
+        enc = urllib.parse.quote(char_name, safe="")
+        return self._api_get(f"/character/poe2/{enc}")
+
+    # ---------------- PKCE OAuth Sign-In Flow ----------------
+    def start_oauth_signin(self) -> dict[str, Any]:
+        """Opens official GGG OAuth consent in browser and captures callback on localhost."""
+        verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode("ascii")
+        challenge = (
+            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+            .rstrip(b"=")
+            .decode("ascii")
+        )
+        state = secrets.token_urlsafe(16)
+        importer = self
+        result_holder: dict[str, Any] = {"done": False}
+
+        class OAuthCallbackHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                code = (qs.get("code") or [""])[0]
+                got_state = (qs.get("state") or [""])[0]
+                if not code or got_state != state:
+                    msg = b"<h2>Path of Exile Sign-In Cancelled or Invalid State.</h2>"
+                    self.send_response(400)
+                    self.send_header("Content-Type", "text/html")
+                    self.end_headers()
+                    self.wfile.write(msg)
+                    return
+
+                port = self.server.server_address[1]
+                redirect_uri = f"http://localhost:{port}/"
+                form = urllib.parse.urlencode(
+                    {
+                        "client_id": POE_CLIENT_ID,
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "redirect_uri": redirect_uri,
+                        "code_verifier": verifier,
+                    }
+                ).encode("utf-8")
+                try:
+                    req = urllib.request.Request(
+                        POE_TOKEN_URL,
+                        data=form,
+                        headers={
+                            "User-Agent": USER_AGENT,
+                            "Content-Type": "application/x-www-form-urlencoded",
+                        },
+                    )
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        tok_data = json.loads(resp.read().decode("utf-8"))
+                    tok = tok_data.get("access_token") or ""
+                    ref = tok_data.get("refresh_token") or ""
+                    exp = int(time.time()) + int(tok_data.get("expires_in") or 3600)
+                    importer._save_tokens(tok, ref, exp, tok_data.get("username"))
+                    result_holder["done"] = True
+                    html = b"<html><body style='background:#0b0c10;color:#d6b271;font-family:sans-serif;text-align:center;padding:40px'><h2>Signed in to Path of Exile 2!</h2><p>You can close this tab and return to PoE 2 Build Studio.</p></body></html>"
+                    self.send_response(200)
+                except Exception as exc:
+                    html = f"<h2>OAuth exchange failed: {exc}</h2>".encode("utf-8")
+                    self.send_response(500)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(html)
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+        # PoB's registered OAuth client accepts localhost dynamic/standard ports
+        srv = HTTPServer(("127.0.0.1", 0), OAuthCallbackHandler)
+        port = srv.server_address[1]
+        redirect_uri = f"http://localhost:{port}/"
+        params = urllib.parse.urlencode(
+            {
+                "client_id": POE_CLIENT_ID,
+                "response_type": "code",
+                "scope": POE_SCOPES,
+                "state": state,
+                "redirect_uri": redirect_uri,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+            }
+        )
+        auth_url = f"{POE_AUTH_URL}?{params}"
+
+        def _serve() -> None:
+            try:
+                srv.serve_forever()
+            finally:
+                srv.server_close()
+
+        threading.Thread(target=_serve, daemon=True).start()
+        webbrowser.open(auth_url)
+        return {"started": True, "authUrl": auth_url}
+
+    # ---------------- Share Code / URL / Raw XML Decoder ----------------
+    @staticmethod
+    def decode_code_or_url(raw_input: str) -> str:
+        s = (raw_input or "").strip()
+        if not s:
+            raise ValueError("Paste a PoB2 share code, pobb.in/pastebin URL, or build XML.")
+
+        # Direct XML paste
+        if s.startswith("<?xml") or s.startswith("<PathOfBuilding"):
+            return s
+
+        # Fetch from common build share URLs
+        if s.startswith("http://") or s.startswith("https://"):
+            fetch_url = s
+            m_pobb = re.match(r"^https?://(?:www\.)?pobb\.in/([A-Za-z0-9_-]+)/?$", s)
+            if m_pobb:
+                fetch_url = f"https://pobb.in/{m_pobb.group(1)}/raw"
+            else:
+                m_pb = re.match(r"^https?://(?:www\.)?pastebin\.com/(?:raw/)?([A-Za-z0-9]+)/?$", s)
+                if m_pb:
+                    fetch_url = f"https://pastebin.com/raw/{m_pb.group(1)}"
+            req = urllib.request.Request(fetch_url, headers={"User-Agent": "Mozilla/5.0"})
+            try:
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    s = resp.read().decode("utf-8", "ignore").strip()
+            except Exception as exc:
+                raise RuntimeError(f"Failed to download build from URL ({exc}).") from exc
+            if s.startswith("<?xml") or s.startswith("<PathOfBuilding"):
+                return s
+
+        # Base64url + zlib compressed PoB2 share code
+        cleaned = re.sub(r"\s+", "", s).replace("-", "+").replace("_", "/")
+        pad = (-len(cleaned)) % 4
+        if pad:
+            cleaned += "=" * pad
+        try:
+            compressed = base64.b64decode(cleaned)
+            xml_bytes = zlib.decompress(compressed)
+            xml_text = xml_bytes.decode("utf-8")
+            if "<PathOfBuilding" not in xml_text:
+                raise ValueError("Decoded content is not a Path of Building XML.")
+            return xml_text
+        except Exception as exc:
+            raise ValueError(f"Could not decode PoB2 share code: {exc}") from exc

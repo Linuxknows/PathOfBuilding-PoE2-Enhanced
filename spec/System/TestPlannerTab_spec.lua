@@ -473,4 +473,88 @@ describe("TestPlannerTab", function()
 			assert.is_true(build.outputRevision > revBefore)
 		end)
 	end)
+
+	describe("Item type separation & sorting in Gear Choices", function()
+		local function selectSlot(tab, slotName)
+			for _, gr in ipairs(tab.gearRows) do
+				if gr.slot == slotName then
+					tab.selectedGear = gr
+					tab:RefreshUpgradesForSelectedSlot(true, false)
+					return gr
+				end
+			end
+			return nil
+		end
+
+		local function hasTypeOption(tab, typeId)
+			for idx, opt in ipairs(tab.upgradeTypeOptions or {}) do
+				if opt.id == typeId then
+					return idx, opt
+				end
+			end
+			return nil, nil
+		end
+
+		it("separates weapons, offhands, and armour into distinct types and specific sets (Wand, Cuirass, Hammer, Mace, Tower Shield, Buckler, etc.)", function()
+			local tab = build.plannerTab
+			tab.upgradeFilterIndex = 1 -- All Gear (must include EVERY weapon & armour type even without Bases!)
+			if tab.controls.upgradeFilter then
+				tab.controls.upgradeFilter.selIndex = 1
+			end
+
+			-- 1. Weapon 1 separates ALL weapon classes + specific Mace/Hammer/Maul sets
+			assert.is_not_nil(selectSlot(tab, "Weapon 1"))
+			for _, reqType in ipairs({ "Bow", "Crossbow", "Wand", "Staff", "Quarterstaff", "Sceptre", "Spear", "Talisman",
+				"One Hand Mace", "Two Hand Mace", "One Hand Axe", "Two Hand Axe", "One Hand Sword", "Two Hand Sword", "Dagger", "Claw", "Flail",
+				"SET:Hammer", "SET:Greathammer", "SET:Maul", "SET:Mace" }) do
+				assert.is_not_nil(hasTypeOption(tab, reqType), "Expected " .. reqType .. " in Weapon 1 All Gear")
+			end
+
+			tab.upgradeTypeKey = "SET:Hammer"
+			tab:ApplyUpgradeFilterAndSort()
+			assert.is_true(#tab.upgradeRows > 0, "Expected Hammer rows after filtering")
+			for _, r in ipairs(tab.upgradeRows) do
+				assert.are.equal("SET:Hammer", r.setKey)
+			end
+
+			-- 2. Weapon 2 (Offhand / Quiver) includes Wand, Focus, Quiver, Sceptre, Shield (All), AND specific shield sets
+			assert.is_not_nil(selectSlot(tab, "Weapon 2"))
+			for _, reqType in ipairs({ "Wand", "Quiver", "Focus", "Sceptre", "Shield",
+				"SET:Tower Shield", "SET:Buckler", "SET:Targe", "SET:Crest Shield" }) do
+				assert.is_not_nil(hasTypeOption(tab, reqType), "Expected " .. reqType .. " in Weapon 2 All Gear")
+			end
+			-- Verify filtering Weapon 2 to Wand shows only Wands
+			tab.upgradeTypeKey = "Wand"
+			tab:ApplyUpgradeFilterAndSort()
+			assert.is_true(#tab.upgradeRows > 0, "Expected Wand rows in Weapon 2")
+			for _, r in ipairs(tab.upgradeRows) do
+				assert.are.equal("Wand", r.typeKey)
+			end
+
+			-- 3. Body Armour separates defence types AND specific armour sets (Cuirass, Plate, Mail, Coat, Jacket, Vest, Robe, Mantle, Vestments, etc.)
+			assert.is_not_nil(selectSlot(tab, "Body Armour"))
+			for _, reqType in ipairs({ "Armour:Armour", "Armour:Evasion", "Armour:Energy Shield", "Armour:Armour/Evasion",
+				"SET:Cuirass", "SET:Plate", "SET:Mail", "SET:Coat", "SET:Jacket", "SET:Vest", "SET:Robe", "SET:Mantle", "SET:Vestments" }) do
+				assert.is_not_nil(hasTypeOption(tab, reqType), "Expected " .. reqType .. " in Body Armour All Gear")
+			end
+			-- Previous Wand filter should auto-reset to ALL on Body Armour
+			assert.are.equal("ALL", tab.upgradeTypeKey)
+			tab.upgradeTypeKey = "SET:Cuirass"
+			tab:ApplyUpgradeFilterAndSort()
+			assert.is_true(#tab.upgradeRows > 0, "Expected Cuirass rows after filtering")
+			for _, r in ipairs(tab.upgradeRows) do
+				assert.are.equal("SET:Cuirass", r.setKey)
+			end
+
+			-- Reset to ALL and verify clicking Type column (col 2) sorts cleanly
+			tab.upgradeTypeKey = "ALL"
+			tab.controls.upgradeList:ReSort(2)
+			assert.are.equal(2, tab.upgradeSort.col)
+			assert.is_true(tab.upgradeSort.asc)
+			for i = 2, #tab.upgradeRows do
+				assert.is_true((tab.upgradeRows[i - 1].typeSortKey or "") <= (tab.upgradeRows[i].typeSortKey or ""),
+					"Expected ascending sort by Type column")
+			end
+		end)
+	end)
 end)

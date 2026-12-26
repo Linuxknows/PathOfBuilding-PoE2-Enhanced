@@ -103,11 +103,18 @@ local RING_TEMPLATES = {
 
 local CRAFTED_RARE_TEMPLATES = {
 	["Weapon 1"] = {
-		-- Warrior / Titan (2H & 1H Maces)
+		-- Warrior / Titan (2H & 1H Maces & Axes & Swords)
 		{ name = "Crafted Endgame Phys + Melee Ruination Maul", base = "Ruination Maul", mods = { "170% increased Physical Damage", "Adds 42 to 78 Physical Damage", "+5 to Level of all Melee Skills", "14% increased Attack Speed", "+32 to Strength" } },
 		{ name = "Crafted Mid-Tier Phys + Stun Fanatic Greathammer", base = "Fanatic Greathammer", mods = { "145% increased Physical Damage", "Adds 32 to 62 Physical Damage", "+4 to Level of all Melee Skills", "12% increased Attack Speed", "35% increased Stun Buildup" } },
 		{ name = "Crafted Fire / Slam Tawhoan Greatclub", base = "Tawhoan Greatclub", mods = { "155% increased Physical Damage", "Adds 45 to 85 Fire Damage", "+4 to Level of all Melee Skills", "35% increased Elemental Damage with Attacks", "+30 to Strength" } },
 		{ name = "Crafted 1H Phys + Melee Fortified Hammer", base = "Fortified Hammer", mods = { "160% increased Physical Damage", "Adds 24 to 46 Physical Damage", "+4 to Level of all Melee Skills", "15% increased Attack Speed", "+28 to Strength" } },
+		{ name = "Crafted 1H Phys + Bleed Dread Hatchet", base = "Dread Hatchet", mods = { "160% increased Physical Damage", "Adds 24 to 44 Physical Damage", "+4 to Level of all Melee Skills", "15% increased Attack Speed", "25% increased Magnitude of Bleeding you inflict" } },
+		{ name = "Crafted 2H Phys + Bleed Vile Greataxe", base = "Vile Greataxe", mods = { "165% increased Physical Damage", "Adds 38 to 72 Physical Damage", "+5 to Level of all Melee Skills", "14% increased Attack Speed", "25% increased Magnitude of Bleeding you inflict" } },
+		{ name = "Crafted 1H Crit + Speed Imperial Sword", base = "Imperial Sword", mods = { "160% increased Physical Damage", "Adds 22 to 42 Physical Damage", "+3.2% to Critical Hit Chance", "16% increased Attack Speed", "+28 to Dexterity" } },
+		{ name = "Crafted 2H Phys + Crit Balanced Longsword", base = "Balanced Longsword", mods = { "165% increased Physical Damage", "Adds 34 to 66 Physical Damage", "+3.4% to Critical Hit Chance", "15% increased Attack Speed", "+4 to Level of all Melee Skills" } },
+		{ name = "Crafted Crit + Speed Crescent Dagger", base = "Crescent Dagger", mods = { "155% increased Physical Damage", "Adds 20 to 38 Physical Damage", "+3.8% to Critical Hit Chance", "+30% to Critical Damage Bonus", "16% increased Attack Speed" } },
+		{ name = "Crafted Leech + Crit Talon Claw", base = "Talon Claw", mods = { "155% increased Physical Damage", "Adds 20 to 38 Physical Damage", "+3.4% to Critical Hit Chance", "16% increased Attack Speed", "Leeches 5% of Physical Attack Damage as Life" } },
+		{ name = "Crafted Phys + Ele Abyssal Flail", base = "Abyssal Flail", mods = { "155% increased Physical Damage", "Adds 22 to 42 Physical Damage", "+4 to Level of all Melee Skills", "15% increased Attack Speed", "+26 to Intelligence" } },
 		-- Mercenary (Crossbows)
 		{ name = "Crafted Endgame Phys + Proj Siege Crossbow", base = "Siege Crossbow", mods = { "165% increased Physical Damage", "Adds 34 to 64 Physical Damage", "+4 to Level of all Projectile Skills", "16% increased Attack Speed", "25% increased Reload Speed" } },
 		{ name = "Crafted Tri-Ele Extravagant Crossbow", base = "Extravagant Crossbow", mods = { "Adds 40 to 78 Fire Damage", "Adds 36 to 68 Cold Damage", "Adds 10 to 130 Lightning Damage", "16% increased Attack Speed", "+3.2% to Critical Hit Chance" } },
@@ -117,8 +124,9 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted Phys + Crit + Speed Grand Spear", base = "Grand Spear", mods = { "160% increased Physical Damage", "Adds 26 to 48 Physical Damage", "+3.4% to Critical Hit Chance", "16% increased Attack Speed", "+3 to Level of all Projectile Skills" } },
 		-- Druid / Shapeshift (Talismans)
 		{ name = "Crafted Endgame Phys + Attack Maji Talisman", base = "Maji Talisman", mods = { "165% increased Physical Damage", "Adds 32 to 60 Physical Damage", "+4 to Level of all Melee Skills", "14% increased Attack Speed", "+30 to Strength" } },
-		-- Sorceress / Witch (Wands & Sceptres)
+		-- Sorceress / Witch (Wands, Staves & Sceptres)
 		{ name = "Crafted +4 Spell + Cast Speed Dueling Wand", base = "Dueling Wand", mods = { "+4 to Level of all Spell Skills", "95% increased Spell Damage", "22% increased Cast Speed", "45% increased Critical Hit Chance for Spells", "+95 to maximum Mana" } },
+		{ name = "Crafted +5 Spell + Cast Speed Ravenous Staff", base = "Ravenous Staff", mods = { "+5 to Level of all Spell Skills", "130% increased Spell Damage", "25% increased Cast Speed", "55% increased Critical Hit Chance for Spells", "+110 to maximum Mana" } },
 		{ name = "Crafted +4 Minion + Spirit Hallowed Sceptre", base = "Hallowed Sceptre", mods = { "+4 to Level of all Minion Skills", "45% increased Spirit", "Allies in your Presence deal 45% increased Damage", "Allies in your Presence have 18% increased Attack Speed", "+30 to Intelligence" } },
 		-- Ranger (Bows)
 		{ name = "Crafted Mid-Tier Phys Dualstring Bow", base = "Dualstring Bow", mods = { "145% increased Physical Damage", "Adds 22 to 40 Physical Damage", "16% increased Attack Speed", "+28% to Critical Damage Bonus", "+3 to Level of all Projectile Skills" } },
@@ -129,12 +137,15 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted Tri-Ele + Speed Zealot Bow", base = "Zealot Bow", mods = { "Adds 35 to 68 Fire Damage", "Adds 32 to 60 Cold Damage", "Adds 8 to 110 Lightning Damage", "18% increased Attack Speed", "+3.2% to Critical Hit Chance" } },
 	},
 	["Weapon 2"] = {
-		-- Warrior / Titan Shields & Bucklers
+		-- Warrior / Titan Shields, Targes, Crest Shields & Bucklers
 		{ name = "Crafted High-Armour + Block + Life Tawhoan Tower Shield", base = "Tawhoan Tower Shield", mods = { "+135 to maximum Life", "130% increased Armour", "+180 to Armour", "35% increased Block chance", "+35% to Fire Resistance", "+35% to Lightning Resistance" } },
 		{ name = "Crafted Armour/Eva + Tri-Res Golden Targe", base = "Golden Targe", mods = { "+120 to maximum Life", "115% increased Armour and Evasion", "30% increased Block chance", "+34% to Fire Resistance", "+34% to Cold Resistance", "+34% to Lightning Resistance" } },
+		{ name = "Crafted Armour/ES + Block Blacksteel Crest Shield", base = "Runeforged Blacksteel Crest Shield", mods = { "+115 to maximum Life", "115% increased Armour and Energy Shield", "30% increased Block chance", "+35% to Cold Resistance", "+35% to Lightning Resistance" } },
 		{ name = "Crafted High-Evasion + Block Desert Buckler", base = "Desert Buckler", mods = { "+110 to maximum Life", "120% increased Evasion Rating", "30% increased Block chance", "+35% to Cold Resistance", "+35% to Lightning Resistance" } },
-		-- Sorceress / Witch Foci
+		-- Sorceress / Witch Foci, Wands & Sceptres
 		{ name = "Crafted +2 Spell + High-ES + Cast Speed Tasalian Focus", base = "Tasalian Focus", mods = { "+2 to Level of all Spell Skills", "85% increased Spell Damage", "125% increased Energy Shield", "16% increased Cast Speed", "+34% to Cold Resistance", "+34% to Lightning Resistance" } },
+		{ name = "Crafted Offhand +4 Spell + Cast Speed Dueling Wand", base = "Dueling Wand", mods = { "+4 to Level of all Spell Skills", "95% increased Spell Damage", "22% increased Cast Speed", "45% increased Critical Hit Chance for Spells", "+95 to maximum Mana" } },
+		{ name = "Crafted Offhand +4 Minion + Spirit Hallowed Sceptre", base = "Hallowed Sceptre", mods = { "+4 to Level of all Minion Skills", "45% increased Spirit", "Allies in your Presence deal 45% increased Damage", "Allies in your Presence have 18% increased Attack Speed", "+30 to Intelligence" } },
 		-- Ranger Quivers
 		{ name = "Crafted Poison + Bow Dmg + IAS Toxic Quiver", base = "Toxic Quiver", mods = { "Adds 10 to 18 Physical Damage to Attacks", "38% increased Damage with Bow Skills", "12% increased Attack Speed", "25% increased Magnitude of Poison you inflict", "+2 to Level of all Projectile Skills" } },
 		{ name = "Crafted Endgame +2 Proj + Poison + Speed Quiver", base = "Toxic Quiver", mods = { "Adds 13 to 24 Physical Damage to Attacks", "45% increased Damage with Bow Skills", "14% increased Attack Speed", "+2 to Level of all Projectile Skills", "28% increased Magnitude of Poison you inflict", "+28% to Critical Damage Bonus" } },
@@ -144,24 +155,34 @@ local CRAFTED_RARE_TEMPLATES = {
 	},
 	["Helmet"] = {
 		{ name = "Crafted High-Armour + Life + Tri-Res Imperial Greathelm", base = "Imperial Greathelm", mods = { "+130 to maximum Life", "125% increased Armour", "+120 to Armour", "+36% to Fire Resistance", "+36% to Cold Resistance", "+34% to Lightning Resistance" } },
+		{ name = "Crafted Armour/Eva + Life + Tri-Res Gladiatorial Helm", base = "Gladiatorial Helm", mods = { "+120 to maximum Life", "115% increased Armour and Evasion", "+35% to Fire Resistance", "+35% to Cold Resistance", "+35% to Lightning Resistance" } },
 		{ name = "Crafted +2 Minion + ES + Tri-Res Cryptic Crown", base = "Cryptic Crown", mods = { "+2 to Level of all Minion Skills", "+95 to maximum Life", "115% increased Armour and Energy Shield", "+35% to Cold Resistance", "+35% to Lightning Resistance", "+30% to Fire Resistance" } },
 		{ name = "Crafted High-Evasion Tri-Res + Life Hood", base = "Hunter Hood", mods = { "+105 to maximum Life", "+35% to Cold Resistance", "+35% to Lightning Resistance", "+30% to Fire Resistance", "110% increased Evasion Rating", "+95 to Evasion Rating" } },
 		{ name = "Crafted Evasion + Chaos Res + Life Cap", base = "Freebooter Cap", mods = { "+100 to maximum Life", "+23% to Chaos Resistance", "+35% to Cold Resistance", "+35% to Lightning Resistance", "105% increased Evasion Rating" } },
+		{ name = "Crafted Eva/ES + Crit + Life Grinning Mask", base = "Grinning Mask", mods = { "+95 to maximum Life", "115% increased Evasion and Energy Shield", "28% increased Critical Hit Chance", "+35% to Cold Resistance", "+35% to Lightning Resistance" } },
 		{ name = "Crafted Crit + Life + Dual-Res Hood", base = "Leatherbound Hood", mods = { "+95 to maximum Life", "28% increased Critical Hit Chance", "+35% to Cold Resistance", "+35% to Lightning Resistance", "95% increased Evasion Rating" } },
-		{ name = "Crafted Evasion/ES Hybrid + Tri-Res Tiara", base = "Wicker Tiara", mods = { "+90 to maximum Life", "+85 to maximum Energy Shield", "+34% to Cold Resistance", "+34% to Lightning Resistance", "+30% to Fire Resistance" } },
-		{ name = "Crafted Accuracy + Life + High-Res Helm", base = "Kamasan Tiara", mods = { "+95 to maximum Life", "+260 to Accuracy Rating", "+36% to Cold Resistance", "+36% to Lightning Resistance", "+20% to Chaos Resistance" } },
+		{ name = "Crafted High-ES + Tri-Res Ancestral Tiara", base = "Ancestral Tiara", mods = { "+90 to maximum Life", "120% increased Energy Shield", "+85 to maximum Energy Shield", "+34% to Cold Resistance", "+34% to Lightning Resistance", "+30% to Fire Resistance" } },
+		{ name = "Crafted Accuracy + Life + High-Res Circlet", base = "Runeforged Noble Circlet", mods = { "+95 to maximum Life", "115% increased Energy Shield", "+36% to Cold Resistance", "+36% to Lightning Resistance", "+20% to Chaos Resistance" } },
 	},
 	["Body Armour"] = {
+		{ name = "Crafted Titan High-Armour + Life + Tri-Res Warlord Cuirass", base = "Warlord Cuirass", mods = { "+155 to maximum Life", "145% increased Armour", "+250 to Armour", "+38% to Fire Resistance", "+38% to Cold Resistance", "+36% to Lightning Resistance" } },
 		{ name = "Crafted Titan High-Armour + Life + Tri-Res Plate", base = "Ornate Plate", mods = { "+155 to maximum Life", "140% increased Armour", "+240 to Armour", "+38% to Fire Resistance", "+38% to Cold Resistance", "+36% to Lightning Resistance" } },
 		{ name = "Crafted Armour + Spirit + Chaos Res Plate", base = "Ornate Plate", mods = { "+48 to Spirit", "+145 to maximum Life", "125% increased Armour", "+25% to Chaos Resistance", "+36% to Fire Resistance", "+36% to Lightning Resistance" } },
+		{ name = "Crafted Armour/Eva + Life + Tri-Res Thane Mail", base = "Runeforged Thane Mail", mods = { "+135 to maximum Life", "130% increased Armour and Evasion", "+36% to Fire Resistance", "+36% to Cold Resistance", "+36% to Lightning Resistance" } },
+		{ name = "Crafted Armour/ES + Spirit + Tri-Res Seastorm Mantle", base = "Seastorm Mantle", mods = { "+48 to Spirit", "+125 to maximum Life", "125% increased Armour and Energy Shield", "+36% to Cold Resistance", "+36% to Lightning Resistance", "+32% to Fire Resistance" } },
+		{ name = "Crafted Armour/ES + Life + Tri-Res Zenith Vestments", base = "Zenith Vestments", mods = { "+125 to maximum Life", "125% increased Armour and Energy Shield", "+36% to Fire Resistance", "+36% to Cold Resistance", "+36% to Lightning Resistance" } },
+		{ name = "Crafted High-Evasion + Life + Tri-Res Corsair Coat", base = "Runeforged Corsair Coat", mods = { "+130 to maximum Life", "135% increased Evasion Rating", "+150 to Evasion Rating", "+36% to Cold Resistance", "+36% to Lightning Resistance", "+34% to Fire Resistance" } },
 		{ name = "Crafted High-Evasion Tri-Res + Life Jacket", base = "Falconer's Jacket", mods = { "+125 to maximum Life", "+38% to Cold Resistance", "+38% to Lightning Resistance", "+34% to Fire Resistance", "130% increased Evasion Rating", "+140 to Evasion Rating" } },
 		{ name = "Crafted +50 Spirit + Evasion + Tri-Res Jacket", base = "Sleek Jacket", mods = { "+50 to Spirit", "+115 to maximum Life", "+36% to Cold Resistance", "+36% to Lightning Resistance", "+32% to Fire Resistance", "115% increased Evasion Rating" } },
 		{ name = "Crafted Evasion + Chaos Res + Spirit Vest", base = "Studded Vest", mods = { "+45 to Spirit", "+110 to maximum Life", "+25% to Chaos Resistance", "+36% to Cold Resistance", "+36% to Lightning Resistance", "110% increased Evasion Rating" } },
+		{ name = "Crafted Eva/ES + Spirit + Tri-Res Austere Garb", base = "Runeforged Austere Garb", mods = { "+45 to Spirit", "+115 to maximum Life", "125% increased Evasion and Energy Shield", "+36% to Cold Resistance", "+36% to Lightning Resistance" } },
 		{ name = "Crafted Armour/Evasion + Life + Tri-Res Armour", base = "Knight Armour", mods = { "+125 to maximum Life", "+38% to Cold Resistance", "+38% to Lightning Resistance", "+22% to Chaos Resistance", "125% increased Armour and Evasion" } },
 		{ name = "Crafted High-ES + Spirit + Tri-Res Robe", base = "Hexer's Robe", mods = { "+48 to Spirit", "+110 to maximum Life", "120% increased Energy Shield", "+35% to Cold Resistance", "+35% to Lightning Resistance", "+30% to Fire Resistance" } },
+		{ name = "Crafted High-ES + Tri-Res Feathered Raiment", base = "Runeforged Feathered Raiment", mods = { "+105 to maximum Life", "130% increased Energy Shield", "+110 to maximum Energy Shield", "+36% to Cold Resistance", "+36% to Lightning Resistance", "+32% to Fire Resistance" } },
 	},
 	["Gloves"] = {
 		{ name = "Crafted +2 Melee + Flat Phys + Life + Armour Gauntlets", base = "Blacksteel Gauntlets", mods = { "+2 to Level of all Melee Skills", "+95 to maximum Life", "Adds 12 to 22 Physical Damage to Attacks", "12% increased Attack Speed", "+35% to Fire Resistance", "+35% to Lightning Resistance" } },
+		{ name = "Crafted Armour/ES + Cast Speed + Life Adherent Cuffs", base = "Adherent Cuffs", mods = { "+85 to maximum Life", "115% increased Armour and Energy Shield", "12% increased Cast Speed", "+35% to Cold Resistance", "+35% to Lightning Resistance" } },
 		{ name = "Crafted IAS + Flat Phys + Tri-Res + Life Bracers", base = "Fine Bracers", mods = { "+80 to maximum Life", "14% increased Attack Speed", "Adds 9 to 16 Physical Damage to Attacks", "+34% to Cold Resistance", "+34% to Lightning Resistance", "+28% to Fire Resistance" } },
 		{ name = "Crafted Poison/Flat + IAS + Chaos Res Wraps", base = "Gauze Wraps", mods = { "+75 to maximum Life", "13% increased Attack Speed", "Adds 10 to 18 Physical Damage to Attacks", "+22% to Chaos Resistance", "+34% to Cold Resistance", "+34% to Lightning Resistance" } },
 		{ name = "Crafted Crit Bonus + IAS + Life + Res Gloves", base = "Intricate Gloves", mods = { "+75 to maximum Life", "12% increased Attack Speed", "+28% to Critical Damage Bonus", "+35% to Cold Resistance", "+35% to Lightning Resistance", "Adds 8 to 15 Physical Damage to Attacks" } },
@@ -169,7 +190,10 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted +2 Melee/Proj + Flat Phys + Life Mitts", base = "Bolstered Mitts", mods = { "+80 to maximum Life", "12% increased Attack Speed", "Adds 11 to 19 Physical Damage to Attacks", "+32% to Cold Resistance", "+32% to Lightning Resistance" } },
 	},
 	["Boots"] = {
-		{ name = "Crafted 30% MS + Armour + Life + Tri-Res Sabatons", base = "Blacksteel Sabatons", mods = { "30% increased Movement Speed", "+110 to maximum Life", "120% increased Armour and Evasion", "+36% to Fire Resistance", "+36% to Cold Resistance", "+34% to Lightning Resistance" } },
+		{ name = "Crafted 30% MS + High-Armour + Life + Tri-Res Greaves", base = "Tasalian Greaves", mods = { "30% increased Movement Speed", "+115 to maximum Life", "130% increased Armour", "+36% to Fire Resistance", "+36% to Cold Resistance", "+34% to Lightning Resistance" } },
+		{ name = "Crafted 30% MS + Armour/Eva + Life + Tri-Res Sabatons", base = "Blacksteel Sabatons", mods = { "30% increased Movement Speed", "+110 to maximum Life", "120% increased Armour and Evasion", "+36% to Fire Resistance", "+36% to Cold Resistance", "+34% to Lightning Resistance" } },
+		{ name = "Crafted 30% MS + Armour/ES + Tri-Res Leggings", base = "Cryptic Leggings", mods = { "30% increased Movement Speed", "+100 to maximum Life", "115% increased Armour and Energy Shield", "+35% to Cold Resistance", "+35% to Lightning Resistance" } },
+		{ name = "Crafted 30% MS + High-ES + Tri-Res Sekhema Sandals", base = "Sekhema Sandals", mods = { "30% increased Movement Speed", "+85 to maximum Life", "120% increased Energy Shield", "+36% to Cold Resistance", "+36% to Lightning Resistance" } },
 		{ name = "Crafted 30% MS + Tri-Res + High-Life Shoes", base = "Hunting Shoes", mods = { "30% increased Movement Speed", "+95 to maximum Life", "+36% to Cold Resistance", "+36% to Lightning Resistance", "+30% to Fire Resistance", "95% increased Evasion Rating" } },
 		{ name = "Crafted 30% MS + Chaos Res + Evasion Boots", base = "Lizardscale Boots", mods = { "30% increased Movement Speed", "+90 to maximum Life", "+24% to Chaos Resistance", "+35% to Cold Resistance", "+35% to Lightning Resistance", "110% increased Evasion Rating" } },
 		{ name = "Crafted 25% MS + High-Evasion + Dual-Res Boots", base = "Laced Boots", mods = { "25% increased Movement Speed", "+85 to maximum Life", "125% increased Evasion Rating", "+36% to Cold Resistance", "+36% to Lightning Resistance" } },
@@ -447,14 +471,14 @@ local function isItemCompatibleWithPlannerSlot(itemsTab, item, slotName)
 	if itemsTab:IsItemValidForSlot(item, slotName) then
 		return true
 	end
-	-- For Offhand / Weapon 2, also allow browsing all offhand types (Quiver, Shield, Focus, Sceptre, 1H weapons)
+	-- For Offhand / Weapon 2, allow browsing ALL offhand & 1H types (Quiver, Shield, Focus, Sceptre, Wand, 1H weapons)
 	-- even when a 2H weapon like a Bow is currently equipped in Weapon 1.
 	if slotName == "Weapon 2" then
 		local t = item.type
-		if t == "Quiver" or t == "Shield" or t == "Focus" or t == "Sceptre" then
+		if t == "Quiver" or t == "Shield" or t == "Focus" or t == "Sceptre" or t == "Wand" then
 			return true
 		end
-		if item.base.tags and item.base.tags.one_hand_weapon and t ~= "Spear" then
+		if item.base.tags and (item.base.tags.onehand or item.base.tags.one_hand_weapon) then
 			return true
 		end
 	end
@@ -495,6 +519,89 @@ local function makeCraftedRare(tpl)
 		return it
 	end)
 	return ok and item or nil
+end
+
+local ARMOUR_SUBTYPE_INFO = {
+	["Armour"] = { label = "Armour", short = "Arm" },
+	["Evasion"] = { label = "Evasion", short = "Eva" },
+	["Energy Shield"] = { label = "Energy Shield", short = "ES" },
+	["Armour/Evasion"] = { label = "Armour / Evasion", short = "Arm/Eva" },
+	["Armour/Energy Shield"] = { label = "Armour / ES", short = "Arm/ES" },
+	["Evasion/Energy Shield"] = { label = "Evasion / ES", short = "Eva/ES" },
+	["Armour/Evasion/Energy Shield"] = { label = "Armour / Eva / ES", short = "Tri" },
+}
+
+local function extractBaseFamily(baseName)
+	if not baseName or baseName == "" then
+		return nil
+	end
+	-- Multi-word specific PoE 2 base families first
+	if baseName:find("Tower Shield", 1, true) then return "Tower Shield" end
+	if baseName:find("Crest Shield", 1, true) then return "Crest Shield" end
+	if baseName:find("Morning Star", 1, true) then return "Morning Star" end
+	if baseName:find("Mail Breaker", 1, true) then return "Mail Breaker" end
+	if baseName:find("Plate Piercer", 1, true) then return "Plate Piercer" end
+	local lastWord = baseName:match("(%S+)$")
+	return lastWord
+end
+
+local function getItemTypeInfo(item)
+	if not item then
+		return "OTHER", "Other", nil, nil, "Other"
+	end
+	local t = item.type or (item.base and item.base.type) or "Item"
+	local sub = item.base and item.base.subType or nil
+	local baseName = item.baseName or (item.base and item.base.name) or ""
+	local fam = extractBaseFamily(baseName)
+
+	if t == "Staff" then
+		if sub == "Warstaff" then
+			return "Quarterstaff", "Quarterstaff", nil, nil, "Qstaff"
+		end
+		return "Staff", "Staff", nil, nil, "Staff"
+	elseif t == "Shield" then
+		local setName = fam
+		if sub == "Armour" then
+			setName = "Tower Shield"
+		elseif sub == "Evasion" then
+			setName = "Buckler"
+		elseif sub == "Armour/Evasion" then
+			setName = "Targe"
+		elseif sub == "Armour/Energy Shield" then
+			setName = "Crest Shield"
+		end
+		local setKey = setName and ("SET:" .. setName) or nil
+		return "Shield", "Shield (All)", setKey, setName, setName or "Shield"
+	elseif t == "Body Armour" or t == "Helmet" or t == "Gloves" or t == "Boots" then
+		local info = sub and ARMOUR_SUBTYPE_INFO[sub]
+		local typeKey = info and ("Armour:" .. sub) or "Armour:Other"
+		local typeLabel = info and info.label or "Other Armour"
+		local defShort = info and info.short or "Arm"
+		local setName = fam
+		local setKey = setName and ("SET:" .. setName) or nil
+		local colShort = setName and (setName .. " (" .. defShort .. ")") or typeLabel
+		return typeKey, typeLabel, setKey, setName, colShort
+	elseif t == "Flask" then
+		if sub == "Life" then
+			return "Flask:Life", "Life Flask", nil, nil, "Life Flask"
+		elseif sub == "Mana" then
+			return "Flask:Mana", "Mana Flask", nil, nil, "Mana Flask"
+		end
+		return "Flask", "Flask", nil, nil, "Flask"
+	elseif t == "Ring" or t == "Amulet" or t == "Belt" or t == "Charm" then
+		local bName = (baseName ~= "" and baseName) or t
+		return t .. ":" .. bName, bName, nil, nil, bName
+	else
+		-- Weapons & Offhands (Bow, Crossbow, Wand, Sceptre, Focus, Quiver, Maces, Axes, Swords, Spears, Talismans, Daggers, Claws, Flails, Traps)
+		local setKey, setLabel
+		if fam and fam ~= "" and fam:lower() ~= t:lower() then
+			setKey = "SET:" .. fam
+			setLabel = fam
+		end
+		local colShort = setLabel or t
+		if colShort == "Quarterstaff" then colShort = "Qstaff" end
+		return t, t, setKey, setLabel, colShort
+	end
 end
 
 ---@class PlannerTab: ControlHost, Control
@@ -545,10 +652,12 @@ function PlannerTabClass:PlannerTab(build)
 
 	-- Per-table sort states (click any column header to toggle!)
 	self.gearSort = { col = 1, asc = true }
-	self.upgradeSort = { col = 4, asc = false }
+	self.upgradeSort = { col = 5, asc = false }
 	self.treeSort = { col = 5, asc = false }
 	self.gemSort = { col = 4, asc = false }
 
+	self.upgradeTypeKey = "ALL"
+	self.upgradeTypeOptions = { { id = "ALL", label = "All Types" } }
 	self.gearSearchStr = ""
 	self.skillSearchStr = ""
 
@@ -743,25 +852,49 @@ function PlannerTabClass:PlannerTab(build)
 		return 206 + self.topOffset + self.controls.gearList.height()
 	end
 
-	self.controls.gearSearch = new("EditControl"):EditControl({ "TOPLEFT", self, "TOPLEFT" }, { 10, 405, 440, 19 }, "", "Search gear / mods", "%c", 100, function(buf)
+	local function typeDropW()
+		local lw = leftColW()
+		if lw < 360 then
+			return 132
+		end
+		return m_min(186, m_floor(lw * 0.38))
+	end
+
+	self.controls.gearSearch = new("EditControl"):EditControl({ "TOPLEFT", self, "TOPLEFT" }, { 10, 405, 300, 19 }, "", "Search gear / mods", "%c", 100, function(buf)
 		self.gearSearchStr = buf or ""
 		self:ApplyUpgradeFilterAndSort()
 	end, nil, nil, true)
 	self.controls.gearSearch.y = function()
 		return 228 + self.topOffset + self.controls.gearList.height()
 	end
-	self.controls.gearSearch.width = leftColW
+	self.controls.gearSearch.width = function()
+		return m_max(90, leftColW() - typeDropW() - 6)
+	end
+
+	self.controls.upgradeTypeFilter = new("DropDownControl"):DropDownControl({ "TOPLEFT", self, "TOPLEFT" }, { 316, 405, 148, 19 }, self.upgradeTypeOptions, function(index, value)
+		self.upgradeTypeKey = (value and value.id) or "ALL"
+		self:ApplyUpgradeFilterAndSort()
+	end)
+	self.controls.upgradeTypeFilter.enableDroppedWidth = true
+	self.controls.upgradeTypeFilter.selIndex = 1
+	self.controls.upgradeTypeFilter.x = function()
+		return 10 + leftColW() - (self.controls.upgradeTypeFilter.width or 148)
+	end
+	self.controls.upgradeTypeFilter.y = function()
+		return 228 + self.topOffset + self.controls.gearList.height()
+	end
 
 	local upgradeList = new("ListControl"):ListControl({ "TOPLEFT", self, "TOPLEFT" }, { 10, 428, 440, 210 }, 17, "VERTICAL", false, self.upgradeRows)
 	upgradeList.colLabels = true
 	upgradeList.colList = {
-		{ width = 180, label = makeHeaderLabel("Potential Gear", self.upgradeSort, 1), sortable = true },
-		{ width = 76, label = makeHeaderLabel("DPS", self.upgradeSort, 2), sortable = true },
-		{ width = 76, label = makeHeaderLabel("EHP", self.upgradeSort, 3), sortable = true },
-		{ width = 120, label = makeHeaderLabel("Key Benefit", self.upgradeSort, 4), sortable = true },
+		{ width = 160, label = makeHeaderLabel("Potential Gear", self.upgradeSort, 1), sortable = true },
+		{ width = 76, label = makeHeaderLabel("Type", self.upgradeSort, 2), sortable = true },
+		{ width = 62, label = makeHeaderLabel("DPS", self.upgradeSort, 3), sortable = true },
+		{ width = 62, label = makeHeaderLabel("EHP", self.upgradeSort, 4), sortable = true },
+		{ width = 100, label = makeHeaderLabel("Key Benefit", self.upgradeSort, 5), sortable = true },
 	}
 	upgradeList.ReSort = function(listCtrl, colIndex)
-		toggleSort(self.upgradeSort, colIndex, colIndex == 1)
+		toggleSort(self.upgradeSort, colIndex, colIndex <= 2)
 		self:ApplyUpgradeFilterAndSort()
 	end
 	upgradeList.y = function()
@@ -774,9 +907,10 @@ function PlannerTabClass:PlannerTab(build)
 	end
 	upgradeList.GetRowValue = function(listCtrl, col, index, row)
 		if col == 1 then return row.nameLabel
-		elseif col == 2 then return row.dpsLabel
-		elseif col == 3 then return row.ehpLabel
-		elseif col == 4 then return row.reason
+		elseif col == 2 then return row.typeColLabel or ""
+		elseif col == 3 then return row.dpsLabel
+		elseif col == 4 then return row.ehpLabel
+		elseif col == 5 then return row.reason
 		end
 		return ""
 	end
@@ -990,14 +1124,75 @@ function PlannerTabClass:ApplyGearSort()
 	end)
 end
 
+function PlannerTabClass:RebuildUpgradeTypeOptions()
+	local typeCounts, typeLabels = { }, { }
+	local setCounts, setLabels = { }, { }
+	for _, row in ipairs(self.allUpgradeRows) do
+		local tk = row.typeKey or "OTHER"
+		typeCounts[tk] = (typeCounts[tk] or 0) + 1
+		if not typeLabels[tk] then
+			typeLabels[tk] = row.typeLabel or tk
+		end
+		if row.setKey and row.setLabel then
+			local sk = row.setKey
+			setCounts[sk] = (setCounts[sk] or 0) + 1
+			if not setLabels[sk] then
+				setLabels[sk] = row.setLabel
+			end
+		end
+	end
+
+	local typeEntries = { }
+	for k, c in pairs(typeCounts) do
+		t_insert(typeEntries, { id = k, label = typeLabels[k], count = c })
+	end
+	t_sort(typeEntries, function(a, b)
+		return a.label:lower() < b.label:lower()
+	end)
+
+	local setEntries = { }
+	for k, c in pairs(setCounts) do
+		t_insert(setEntries, { id = k, label = setLabels[k], count = c })
+	end
+	t_sort(setEntries, function(a, b)
+		return a.label:lower() < b.label:lower()
+	end)
+
+	local opts = {
+		{ id = "ALL", label = s_format("All Types (%d)", #self.allUpgradeRows) },
+	}
+	local selIdx = 1
+	for _, e in ipairs(typeEntries) do
+		t_insert(opts, { id = e.id, label = s_format("%s (%d)", e.label, e.count) })
+		if self.upgradeTypeKey == e.id then
+			selIdx = #opts
+		end
+	end
+	for _, e in ipairs(setEntries) do
+		t_insert(opts, { id = e.id, label = s_format("Set: %s (%d)", e.label, e.count) })
+		if self.upgradeTypeKey == e.id then
+			selIdx = #opts
+		end
+	end
+	if selIdx == 1 then
+		self.upgradeTypeKey = "ALL"
+	end
+	self.upgradeTypeOptions = opts
+	if self.controls.upgradeTypeFilter then
+		self.controls.upgradeTypeFilter:SetList(opts)
+		self.controls.upgradeTypeFilter.selIndex = selIdx
+	end
+end
+
 function PlannerTabClass:ApplyUpgradeFilterAndSort()
 	local prevItem = self.selectedUpgrade and self.selectedUpgrade.item
 	wipeTable(self.upgradeRows)
 	self.selectedUpgrade = nil
 
 	local q = self.gearSearchStr or ""
+	local typeKey = self.upgradeTypeKey or "ALL"
 	for _, row in ipairs(self.allUpgradeRows) do
-		if matchesSearch(row.searchBlob, q) then
+		if (typeKey == "ALL" or row.typeKey == typeKey or row.setKey == typeKey) and matchesSearch(row.searchBlob, q) then
 			t_insert(self.upgradeRows, row)
 		end
 	end
@@ -1009,8 +1204,10 @@ function PlannerTabClass:ApplyUpgradeFilterAndSort()
 		if col == 1 then
 			va, vb = a.plainName or "", b.plainName or ""
 		elseif col == 2 then
-			va, vb = (a.metrics and a.metrics.dpsPct) or 0, (b.metrics and b.metrics.dpsPct) or 0
+			va, vb = a.typeSortKey or "", b.typeSortKey or ""
 		elseif col == 3 then
+			va, vb = (a.metrics and a.metrics.dpsPct) or 0, (b.metrics and b.metrics.dpsPct) or 0
+		elseif col == 4 then
 			va, vb = (a.metrics and a.metrics.ehpPct) or 0, (b.metrics and b.metrics.ehpPct) or 0
 		else
 			va, vb = a.score or 0, b.score or 0
@@ -1599,21 +1796,30 @@ function PlannerTabClass:ScoreUpgradesFromCache(evalList, base, focusId, filterI
 						or (cand.isRareDB and (colorCodes.RARE .. "Rare Template")
 						or ("^8Unique (" .. (cand.item.type or "Item") .. ")"))))
 				end
+				local typeKey, typeLabel, setKey, setLabel, colShort = getItemTypeInfo(cand.item)
+				local sortKey = (setLabel and setLabel:lower() or typeLabel:lower()) .. "|" .. typeLabel:lower()
 				t_insert(self.allUpgradeRows, {
 					item = cand.item,
 					isBeta = cand.isBeta,
 					plainName = title:lower(),
 					nameLabel = betaTag .. srcTag .. rCol .. title,
+					typeKey = typeKey,
+					typeLabel = typeLabel,
+					setKey = setKey,
+					setLabel = setLabel,
+					typeSortKey = sortKey,
+					typeColLabel = "^xB8C8DC" .. colShort,
 					dpsLabel = dpsStr,
 					ehpLabel = ehpStr,
 					reason = reason,
 					score = score,
 					metrics = m,
-					searchBlob = buildItemSearchBlob(cand.item, reason) .. (cand.isBeta and " beta" or "") .. (cand.isBuildItem and " build stash" or "") .. (cand.isBaseItem and " base" or ""),
+					searchBlob = buildItemSearchBlob(cand.item, reason) .. " " .. typeLabel:lower() .. " " .. (setLabel and (setLabel:lower() .. " ") or "") .. colShort:lower() .. (cand.isBeta and " beta" or "") .. (cand.isBuildItem and " build stash" or "") .. (cand.isBaseItem and " base" or ""),
 				})
 			end
 		end
 	end
+	self:RebuildUpgradeTypeOptions()
 	self:ApplyUpgradeFilterAndSort()
 end
 
@@ -1622,6 +1828,7 @@ function PlannerTabClass:RefreshUpgradesForSelectedSlot(force, budgeted, deferSt
 		wipeTable(self.allUpgradeRows)
 		wipeTable(self.upgradeRows)
 		self.selectedUpgrade = nil
+		self:RebuildUpgradeTypeOptions()
 		return
 	end
 	local rev = self:EnsureCacheRevision(false)
@@ -2647,6 +2854,10 @@ function PlannerTabClass:Draw(viewPort, inputEvents)
 	self:ProcessControlsInput(inputEvents, viewPort)
 
 	-- Dynamic column sizing
+	local lw = m_max(280, m_floor(((self.width or 968) - 30) * 0.47))
+	if self.controls.upgradeTypeFilter then
+		self.controls.upgradeTypeFilter.width = (lw < 360) and 132 or m_min(186, m_floor(lw * 0.38))
+	end
 	local glW = self.controls.gearList:GetSize()
 	if glW and glW > 200 then
 		self.controls.gearList.colList[1].width = m_floor(glW * 0.21)
@@ -2656,10 +2867,11 @@ function PlannerTabClass:Draw(viewPort, inputEvents)
 	end
 	local ulW = self.controls.upgradeList:GetSize()
 	if ulW and ulW > 200 then
-		self.controls.upgradeList.colList[1].width = m_floor(ulW * 0.43)
-		self.controls.upgradeList.colList[2].width = m_floor(ulW * 0.14)
-		self.controls.upgradeList.colList[3].width = m_floor(ulW * 0.14)
-		self.controls.upgradeList.colList[4].width = ulW - self.controls.upgradeList.colList[1].width - self.controls.upgradeList.colList[2].width - self.controls.upgradeList.colList[3].width - 20
+		self.controls.upgradeList.colList[1].width = m_floor(ulW * 0.36)
+		self.controls.upgradeList.colList[2].width = m_floor(ulW * 0.16)
+		self.controls.upgradeList.colList[3].width = m_floor(ulW * 0.12)
+		self.controls.upgradeList.colList[4].width = m_floor(ulW * 0.12)
+		self.controls.upgradeList.colList[5].width = ulW - self.controls.upgradeList.colList[1].width - self.controls.upgradeList.colList[2].width - self.controls.upgradeList.colList[3].width - self.controls.upgradeList.colList[4].width - 20
 	end
 	local tlW = self.controls.treeList:GetSize()
 	if tlW and tlW > 220 then

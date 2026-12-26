@@ -421,7 +421,12 @@ addPat("pinned you inflict on rare or unique targets can be consumed %+(%d+) tim
 addPat("(%d+)%% surpassing chance per enemy power to gain mountain's teachings on immobilising an enemy,? up to a maximum of (%d+)", function(num) return { mod("MountainsTeachingsChance", "BASE", num) } end)
 addPat("repeatable attacks have (%d+)%% chance to repeat an additional time", function(num) return { mod("AttackRepeatChance", "BASE", num) } end)
 addPat("repeatable spells have (%d+)%% chance to repeat an additional time", function(num) return { mod("SpellRepeatChance", "BASE", num) } end)
-addPat("repeatable attacks with this bow repeat %+(%d+) times? if no enemies are in your presence", function(num) return { mod("RepeatCount", "BASE", num, nil, ModFlag.Bow, 0, { type = "Condition", var = "EnemyInPresence", neg = true }) } end)
+addPat("repeatable attacks with this bow repeat %+(%d+) times? if no enemies are in your presence", function(num)
+	return {
+		mod("RepeatCount", "BASE", num, nil, ModFlag.Bow, 0, { type = "SkillType", skillType = SkillType.Barrageable }, { type = "Condition", var = "EnemyInPresence", neg = true }),
+		mod("ExtraRepeats", "BASE", num, nil, ModFlag.Bow, 0, { type = "SkillType", skillType = SkillType.Barrageable }, { type = "Condition", var = "EnemyInPresence", neg = true }),
+	}
+end)
 addPat("cascadable spells have (%d+)%% chance to echo", function(num) return { mod("SpellEchoChance", "BASE", num, { type = "SkillType", skillType = SkillType.Cascadable }) } end)
 addPat("echoed spells have (%d+)%% increased area of effect", function(num) return { mod("AreaOfEffect", "INC", num, nil, ModFlag.Spell) } end)
 addPat("dagger skills have (%d+)%% chance to double number of projectiles fired", function(num) return { mod("DoubleProjectileChance", "BASE", num, nil, ModFlag.Dagger) } end)
@@ -776,7 +781,7 @@ local exactMods = {
 	["hits treat frozen enemy monster elemental resistance values as inverted"] = { mod("HitsInvertEleResChance", "CHANCE", 1, { type = "ActorCondition", actor = "enemy", var = "Frozen" }) },
 	["maximum base critical hit chance for spells is 15%"] = { mod("SpellCritChanceBaseMax", "OVERRIDE", 15) },
 	["critical hit chance is lucky against parried enemies"] = { flag("CritChanceLucky", { type = "ActorCondition", actor = "enemy", var = "Parried" }) },
-	["damage of ambushing hits with this weapon is lucky"] = { flag("DamageLucky", { type = "Condition", var = "Ambushing" }) },
+	["damage of ambushing hits with this weapon is lucky"] = { flag("LuckyHits", { type = "Condition", var = "Ambushing" }) },
 	["thorns damage is lucky against targets with fully broken armour"] = { flag("ThornsDamageLucky", { type = "ActorCondition", actor = "enemy", var = "ArmourFullyBroken" }) },
 	["enemies which are on full life cannot evade your hits"] = { flag("CannotBeEvaded", { type = "ActorCondition", actor = "enemy", var = "FullLife" }) },
 	["enemies you heavy stun are permanently crushed"] = { mod("EnemyModifier", "LIST", { mod = flag("Condition:Crushed") }) },
@@ -1394,13 +1399,13 @@ for k, v in pairs({
 	["bleeding you inflict on low life targets is aggravated"] = { mod("AggravateBleedChance", "BASE", 100, { type = "ActorCondition", actor = "enemy", var = "LowLife" }) },
 	["can't use helmets"] = { flag("CannotUseHelmets") },
 	["your critical hit chance is lucky"] = { flag("CritChanceLucky") },
-	["your damage with critical hits is lucky"] = { flag("CritDamageLucky") },
+	["your damage with critical hits is lucky"] = { flag("CritLucky") },
 	["enemies' damage with critical hits against you is lucky"] = { flag("EnemyCritDamageIsLucky") },
 	["chance to hit with attacks can exceed 100%"] = { flag("HitChanceCanExceed100") },
 	["chaos damage taken does not cause double loss of energy shield"] = { flag("ChaosNotDoubleESDamage") },
 	["chaos damage taken does not cause double loss of energy shield while not on low life"] = { flag("ChaosNotDoubleESDamage", { type = "Condition", var = "LowLife", neg = true }) },
 	["curses have no activation delay while you are on low mana"] = { mod("CurseDelay", "MORE", -100, { type = "Condition", var = "LowMana" }) },
-	["damage with critical hits against pinned targets is lucky"] = { flag("CritDamageLucky", { type = "ActorCondition", actor = "enemy", var = "Pinned" }) },
+	["damage with critical hits against pinned targets is lucky"] = { flag("CritLucky", { type = "ActorCondition", actor = "enemy", var = "Pinned" }) },
 	["deal double damage to enemies that are on full life"] = { mod("DoubleDamageChance", "BASE", 100, { type = "ActorCondition", actor = "enemy", var = "FullLife" }) },
 	["elemental damage from your hits is resisted by the enemy's lowest elemental resistance"] = { flag("HitsTreatEnemyEleResAsLowest") },
 	["enemy hits on you roll low damage"] = { flag("EnemyDamageIsUnlucky") },
@@ -1409,7 +1414,7 @@ for k, v in pairs({
 	["life leech effects are not removed when unreserved life is filled"] = { flag("LifeLeechDoesNotEndAtFullLife") },
 	["gain fortified when you block a hit with a quarterstaff blocking skill"] = { flag("Condition:CanGainFortify") },
 	["gain no inherent bonus from dexterity"] = { flag("NoDexterityInherentBonus") },
-	["lightning damage is lucky against electrocuted targets"] = { flag("LightningDamageLucky", { type = "ActorCondition", actor = "enemy", var = "Electrocuted" }) },
+	["lightning damage is lucky against electrocuted targets"] = { mod("LightningLuckyHitsChance", "BASE", 100, { type = "ActorCondition", actor = "enemy", var = "Electrocuted" }) },
 	["lightning damage of enemies hitting you is lucky"] = { flag("EnemyLightningDamageIsLucky") },
 	["mana recovery from regeneration overflows maximum mana"] = { flag("ManaRegenCanOverflow") },
 	["non-instant recovery from mana flasks also applies to life"] = { flag("ManaFlaskAppliesToLife") },

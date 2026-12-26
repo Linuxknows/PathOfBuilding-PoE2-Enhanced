@@ -1,8 +1,26 @@
-# Path of Building 2 — Enhanced 1.0 Edition (`v1.0.1-enhanced`)
+# Path of Building 2 — Enhanced 2.0 Edition (`v2.0.0-enhanced`)
 
 > **Variant & Upstream Attribution:** This repository is an **independent variant** built on the [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`) community fork of the original [Path of Building](https://github.com/Openarl/PathOfBuilding) created by **Openarl (David Gowor)** under the MIT License ([LICENSE.md](LICENSE.md)). The Linux release bundle also packages [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building) for native Linux execution. Not officially affiliated with Grinding Gear Games or Path of Building Community.
 
-## What's New in `v1.0.1-enhanced`
+## What's New in `v2.0.0-enhanced` — PoE 2 Build Studio
+- **Standalone Native Desktop App (`studio/` — `pob2-studio`):**
+  - Launches in a native dark GTK4 / WebKitGTK 6.0 window backed by a persistent warm LuaJIT PoB2 calculation engine (`studio/pob_engine.lua`, `~2s` boot, `~10–20ms` live recalculations).
+  - **1:1 PoE 2 Equipment Paper Doll & Live Item Inspector:** Official `poe2db.tw` item & rune artwork (disk-cached locally), Weapon Set `I` ↔ `II` live swapping, 3-Charm bar, Active Flask/Charm `ON/OFF` toggles, overlaid glowing Rune/Soul Core sockets, drag-and-drop equipping/swapping/rune slotting, manual `(min–max)` roll range sliders, and automatic conditional `(if / while / against)` item toggles.
+  - **Full Weapon/Offhand/Armour Type & Specific Set Separation:** Dedicated filters for every PoE 2 weapon/offhand/armour type (`Wand` in Weapon 1 & 2, `Set: Cuirass`, `Set: Hammer`, `Set: Greathammer`, `Set: Tower Shield`, `Set: Buckler`, etc.).
+  - **Separated Offence & Defence + Complete Original PoB2 Sidebar Stats:** Split **Hit DPS** vs **Damage Over Time (Poison / Max-Stack Poison / Bleed / Ignite)**, **Max Life / Armour / Evasion / Energy Shield / Block / Deflect / Resistances with `(+OverCap%)` / Total EHP**, plus the complete `BuildDisplayStats.lua` sidebar breakdown.
+  - **Full Live Better / Worse Hover Comparisons:** Hovering any item in **My Stash**, **Gear Catalog**, **Runes & Cores**, **Skills**, or **Passive Tree** shows ALL changed PoB2 stats (DPS, Life/Mana/ES Regen, Resistances, Evasion, Armour, Deflection, Max Hits, Movement Speed, Spirit, Attributes) in both the tooltip and live on the Left Character Sheet.
+  - **1:1 Original Path of Exile 2 Passive Tree (`studio/tree_assets.py` + `studio/web/tree_view.js`):** Extracts official PoE 2 `1_0` `.dds.zst` sprites into cached WebP atlases (`725` active icons, `684` disabled icons, `421` ornate frames & group rings, `41` class/ascendancy medallions & center wheel) with true curved circular orbital connectors, cascading multi-node path tooltips (`Allocating all N nodes gives...`), **Locked Node Unlock Guide** (Act 1–5 Campaign Quest rewards, Trial of the Sekhemas / Trial of Chaos ascendancies, Oracle/Constraint hidden passives, and Delirium Distilled Emotion anoint recipes), `STR/DEX/INT` travel node switching, and auto-suggested Notables/Keystones with `%` stat changes.
+  - **Original PoE 2 Skills & Weapons Tab (`studio/web/skills_view.js`):** Weapon & Item-Granted Skills + Active/Spirit Skills with linked 5-socket drag-and-drop support bars, accurate per-socket replacement scoring, auto-suggested Supports & Spirit Buffs with `%` stat deltas, full live calculation card, and authentic floating PoE 2 Gem Hover Tooltips.
+  - **Calcs & Notes Tab + Full `⚙ Options` Menu + PoE 2 Import + Built-in `Debug` Drawer:**
+    - Physical/Lightning/Cold/Fire/Chaos damage & defence breakdowns, Tree Jewel sockets, and XML-persisted Build Notes.
+    - Full PoB2 Configuration (Boss tier, Enemy Level/Distance/Resists, Charges/Rage, Player/Enemy conditions, Wither stacks, Custom Modifiers, Tree/App visual options, and PoB2 Share Code / XML export).
+    - Official PoE 2 Account OAuth Character Importer + Share Code / `pobb.in` / XML importer (`studio/poe_importer.py`).
+    - Undo / Redo (`Ctrl+Z` / `Ctrl+Y`) across gear, rolls, sockets, skills, and passives.
+    - Built-in **Studio Debugger** (`Debug` button): live JS/Engine error log, RPC latency profiler, memory monitor, Unsupported/Unparsed Mod Audit, and 1-click Debug Snapshot export.
+- **Core PoE 2 Repeats & Lucky Damage Fixes (`src/Modules/ModParserPoE2Extra.lua`, `src/Modules/CalcOffence.lua`):**
+  - Wired PoE 2 Repeats (`Lioneye's Glare` `+2 Repeats` when no enemies in Presence, `AttackRepeatChance`, `SpellRepeatChance`, `SpellEchoChance`) into `DpsMultiplier` (accurately scaling both Hit DPS and Poison/Bleed/Ignite stack buildup) and fixed Lucky Hit / Lucky Crit flags (`LuckyHits`, `CritLucky`, `LightningLuckyHitsChance`, `SpellCritLuckyChance`).
+
+## Previous Highlights (`v1.0.1-enhanced`)
 - **Multi-Class, Titan, Minion, Totem & Meta Skill DPS Fixes:**
   - Automatically resolves PoE 2's `dps_display_statset_index` and skips non-damaging container wrappers (`Shockwave Totem`, `Ancestral Warrior Totem + Sunder/Slams`, `Spell Totem`, `Cast on Crit/Freeze/Shock`, `Rolling Slam`, `Siege/Artillery Ballista`, `Tempest Bell`, `Charged Staff`, `Spearfield`, `Dark Effigy`, `Walking Calamity`, `Herald of Ice/Thunder/Blood`, `Ancestral/Infernal Cry`, and more) so skills calculate real DPS out of the box without manual part hunting.
   - Fixed **`Giant's Blood`** (and `Instruments of Power`, `Lord of the Wilds`, `Arcane Archery`) character import/allocation so off-hand shields and dual 2H weapons are no longer stripped before `OnFrame`.
@@ -11,7 +29,7 @@
 - **Show All Possible Gear in Gear Planner:** Removed hidden score cutoffs, weapon-type locks, and 120-row truncation; added `All Gear`, `All + Bases`, `Base Items`, and `My Build Items` pools.
 - **Maximized Launch & Resize Crash Fix:** Patched UTF-8 byte-boundary truncation in Lua and `rusty-path-of-building` (`from_utf8_lossy` + start-maximized window + `0x0` resize guard).
 
-## Core Features in Enhanced 1.0
+## Core Features in Enhanced Edition
 - **In-Game PoE 2 Skill Slots Tab (`src/Classes/SkillSlotsTab.lua`):** Authentic Path of Exile 2 `G`-screen layout with official bundled gem artwork, 5-socket linked support chains, live Spirit orb & meter, clickable Skill Part selector, searchable/sortable Support & Active Gem Cutter scored live against your equipped gear, and **smooth drag-and-drop** (drag gems from the Cutter into sockets, move/swap supports across sockets & rows, and drag skill rows to reorder).
 - **Gear & Tree Planner Tab (`src/Classes/PlannerTab.lua`):** Simplified build planner with 60+ crafted rare templates, unique scanning, search bars, clickable column sorting, Support Gem choices, and **drag-and-drop gear equipping & compatible-slot swapping** across `PlannerTab` and `ItemsTab` (`Ring 1` <-> `Ring 2`, `Weapon 1` <-> `Weapon 2`, `Charm 1` <-> `Charm 2`).
 - **Full PoE 2 `1.0` Calculation & Mod Support:** Audited `CalcOffence`, `CalcDefence`, `CalcPerform`, `CalcSetup`, `ModParser`, `SkillStatMap`, and `StatDescriber` — eliminating `(Not supported in PoB yet)` gems (`134 -> 0`) and unparsed runes (`7 -> 0`).
@@ -19,15 +37,16 @@
 - **Automated Headless Verification Suite (`spec/run_headless_specs.lua`):** Run `luajit spec/run_headless_specs.lua` to verify calculations, `1.0` vs `Beta` separation, and skill/gear drag-and-drop end-to-end.
 
 ## Quick Install (Linux x86_64)
-Download **`PathOfBuilding-PoE2-Enhanced-Linux.zip`** from the [Releases](https://github.com/Linuxknows/PathOfBuilding-PoE2-Enhanced/releases) page, then run:
+Download **`PathOfBuilding-PoE2-Enhanced-v2.0.0-Linux.zip`** from the [Releases](https://github.com/Linuxknows/PathOfBuilding-PoE2-Enhanced/releases) page, then run:
 
 ```bash
-unzip PathOfBuilding-PoE2-Enhanced-Linux.zip
+unzip PathOfBuilding-PoE2-Enhanced-v2.0.0-Linux.zip
 cd PathOfBuilding-PoE2-Enhanced
 ./install.sh
 ```
 
-Launch with `pob2` or open **Path of Building (PoE2)** from your desktop application menu.
+- Launch **PoE 2 Build Studio** (standalone native desktop app) with `pob2-studio` or from your desktop application menu.
+- Launch classic **Path of Building (PoE2)** with `pob2`.
 
 ---
 

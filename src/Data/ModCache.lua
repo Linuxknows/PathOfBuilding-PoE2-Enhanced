@@ -8100,7 +8100,6 @@ c["Damage Penetrates 8% Fire Resistance"]={{[1]={flags=0,keywordFlags=0,name="Fi
 c["Damage Penetrates 8% Lightning Resistance"]={{[1]={flags=0,keywordFlags=0,name="LightningPenetration",type="BASE",value=8}},nil}
 c["Damage Penetrates 8% of Enemy Elemental Resistances"]={{[1]={flags=0,keywordFlags=0,name="ElementalPenetration",type="BASE",value=8}},nil}
 c["Damage cannot bypass Energy Shield"]={{[1]={flags=0,keywordFlags=0,name="DamageCannotBypassEnergyShield",type="FLAG",value=true}},nil}
-c["Damage of Ambushing Hits with this weapon is Lucky"]={{[1]={[1]={type="Condition",var="Ambushing"},flags=0,keywordFlags=0,name="DamageLucky",type="FLAG",value=true}},nil}
 c["Damage of Enemies Hitting you is Unlucky"]={{[1]={flags=0,keywordFlags=0,name="EnemyDamageIsUnlucky",type="FLAG",value=true}},nil}
 c["Damage of Enemies Hitting you is Unlucky while you are on Full Life"]={{[1]={[1]={type="Condition",var="FullLife"},flags=0,keywordFlags=0,name="EnemyDamageIsUnlucky",type="FLAG",value=true}},nil}
 c["Damage of Enemies Hitting you is Unlucky while you are on Low Life"]={{[1]={[1]={type="Condition",var="LowLife"},flags=0,keywordFlags=0,name="EnemyDamageIsUnlucky",type="FLAG",value=true}},nil}
@@ -8109,7 +8108,6 @@ c["Damage over Time bypasses your Energy Shield While not on Full Life, Sacrific
 c["Damage over Time cannot bypass your Energy Shield"]={{[1]={flags=0,keywordFlags=0,name="DotCannotBypassEnergyShield",type="FLAG",value=true}},nil}
 c["Damage per 10 Blood Loss on you"]={{},nil}
 c["Damage taken Recouped as Life is also Recouped as Energy Shield"]={{[1]={flags=0,keywordFlags=0,name="AddLifeRecoupToEnergyShieldRecoup",type="FLAG",value=true}},nil}
-c["Damage with Critical Hits against Pinned targets is Lucky"]={{[1]={[1]={actor="enemy",type="ActorCondition",var="Pinned"},flags=0,keywordFlags=0,name="CritDamageLucky",type="FLAG",value=true}},nil}
 c["Damage with Hits is Lucky against Heavy Stunned Enemies"]={{[1]={[1]={actor="enemy",type="ActorCondition",var="HeavyStunned"},flags=0,keywordFlags=0,name="LuckyHitsChance",type="BASE",value=100}},nil}
 c["Damaging Ailments Cannot Be inflicted on you while you already have one"]={{[1]={flags=0,keywordFlags=0,name="SingleDamagingAilmentLimit",type="FLAG",value=true}},nil}
 c["Damaging Ailments deal damage 10% faster"]={{[1]={flags=0,keywordFlags=0,name="IgniteFaster",type="INC",value=10},[2]={flags=0,keywordFlags=0,name="BleedFaster",type="INC",value=10},[3]={flags=0,keywordFlags=0,name="PoisonFaster",type="INC",value=10}},nil}
@@ -9922,7 +9920,6 @@ c["Lightning Damage from Hits Contributes to Freeze Buildup instead of Shock Cha
 c["Lightning Damage from Hits against enemies on Shocked Ground Contributes to Electrocution Buildup"]={{[1]={flags=0,keywordFlags=0,name="LightningCanElectrocuteOnShockedGround",type="FLAG",value=true}},nil}
 c["Lightning Damage from Hits also Contributes to Flammability and Ignite Magnitudes"]={{[1]={flags=0,keywordFlags=0,name="LightningCanIgnite",type="FLAG",value=true}},nil}
 c["Lightning Damage from Hits also Contributes to Poison Magntiude"]={{[1]={flags=0,keywordFlags=0,name="LightningCanPoison",type="FLAG",value=true}},nil}
-c["Lightning Damage is Lucky against Electrocuted targets"]={{[1]={[1]={actor="enemy",type="ActorCondition",var="Electrocuted"},flags=0,keywordFlags=0,name="LightningDamageLucky",type="FLAG",value=true}},nil}
 c["Lightning Damage of Enemies Hitting you is Lucky"]={{[1]={flags=0,keywordFlags=0,name="EnemyLightningDamageIsLucky",type="FLAG",value=true}},nil}
 c["Lightning Damage of Enemies Hitting you is Unlucky"]={{[1]={flags=0,keywordFlags=0,name="EnemyLightningDamageIsUnlucky",type="FLAG",value=true}},nil}
 c["Lightning Damage of Enemies Hitting you is Unlucky during effect"]={{[1]={[1]={type="Condition",var="UsingFlask"},flags=0,keywordFlags=0,name="EnemyLightningDamageIsUnlucky",type="FLAG",value=true}},nil}
@@ -10815,8 +10812,6 @@ c["Removes Elemental Ailments on Rampage"]={nil,"Removes Elemental Ailments on R
 c["Repeatable Attacks have 13% chance to Repeat an additional time"]={{[1]={flags=0,keywordFlags=0,name="AttackRepeatChance",type="BASE",value=13}},nil}
 c["Repeatable Attacks have 20% chance to Repeat an additional time"]={{[1]={flags=0,keywordFlags=0,name="AttackRepeatChance",type="BASE",value=20}},nil}
 c["Repeatable Attacks have 23% chance to Repeat an additional time"]={{[1]={flags=0,keywordFlags=0,name="AttackRepeatChance",type="BASE",value=23}},nil}
-c["Repeatable Attacks with this Bow Repeat +1 time if no enemies are in your Presence"]={{[1]={[1]={neg=true,type="Condition",var="EnemyInPresence"},flags=131072,keywordFlags=0,name="RepeatCount",type="BASE",value=1}},nil}
-c["Repeatable Attacks with this Bow Repeat +2 times if no enemies are in your Presence"]={{[1]={[1]={neg=true,type="Condition",var="EnemyInPresence"},flags=131072,keywordFlags=0,name="RepeatCount",type="BASE",value=2}},nil}
 c["Repeatable Spells have 20% chance to Repeat an additional time"]={{[1]={flags=0,keywordFlags=0,name="SpellRepeatChance",type="BASE",value=20}},nil}
 c["Repeatable Spells have 9% chance to Repeat an additional time"]={{[1]={flags=0,keywordFlags=0,name="SpellRepeatChance",type="BASE",value=9}},nil}
 c["Require 3 fewer enemies to be Surrounded"]={{[1]={flags=0,keywordFlags=0,name="SurroundedMinimum",type="BASE",value=-3}},nil}
@@ -11589,7 +11584,6 @@ c["Your Critical Damage Bonus is 250%"]={{[1]={flags=0,keywordFlags=0,name="Crit
 c["Your Critical Hit Chance cannot be Rerolled"]={{[1]={flags=0,keywordFlags=0,name="CritChanceCannotBeRerolled",type="FLAG",value=true}},nil}
 c["Your Critical Hit Chance is Lucky"]={{[1]={flags=0,keywordFlags=0,name="CritChanceLucky",type="FLAG",value=true}},nil}
 c["Your Curses have 20% increased Effect if 50% of Curse Duration expired"]={{[1]={[1]={actor="enemy",threshold=50,type="MultiplierThreshold",var="CurseExpired"},[2]={skillType=69,type="SkillType"},flags=0,keywordFlags=0,name="CurseEffect",type="INC",value=20}},nil}
-c["Your Damage with Critical Hits is Lucky"]={{[1]={flags=0,keywordFlags=0,name="CritDamageLucky",type="FLAG",value=true}},nil}
 c["Your Elemental Resistances cannot be lowered by Curses"]={{[1]={flags=0,keywordFlags=0,name="ElementalResistUnaffectedByCurses",type="FLAG",value=true}},nil}
 c["Your Energy Shield starts at zero"]={nil,"Your Energy Shield starts at zero "}
 c["Your Heavy Stun buildup empties 1% faster per 10 Tribute"]={nil,"Your Heavy Stun buildup empties 1% faster per 10 Tribute "}

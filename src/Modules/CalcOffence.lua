@@ -1299,6 +1299,26 @@ function calcs.offence(env, actor, activeSkill)
 		return not skillModList:Flag(nil, "CannotRepeat") and ((activeSkillTypes[SkillType.Attack] or activeSkillTypes[SkillType.Spell]))
 	end
 	output.Repeats = 1 + (repeatSkillTypesCheck(activeSkill.skillTypes) and skillModList:Sum("BASE", skillCfg, "RepeatCount") or 0)
+	-- PoE 2 Repeatable Attacks & Spells (e.g. Lioneye's Glare +2 Repeats, Bow/Bloodmarked Repeat Chance, Spell Repeat/Echo Chance)
+	local poe2ExtraRepeats = 0
+	if repeatSkillTypesCheck(activeSkill.skillTypes) then
+		poe2ExtraRepeats = poe2ExtraRepeats + skillModList:Sum("BASE", skillCfg, "ExtraRepeats")
+		if activeSkill.skillTypes[SkillType.Barrageable] then
+			if skillFlags.attack then
+				poe2ExtraRepeats = poe2ExtraRepeats + skillModList:Sum("BASE", skillCfg, "AttackRepeatChance") / 100
+			elseif skillFlags.spell then
+				poe2ExtraRepeats = poe2ExtraRepeats + skillModList:Sum("BASE", skillCfg, "SpellRepeatChance") / 100
+			end
+		end
+		if activeSkill.skillTypes[SkillType.Cascadable] and skillFlags.spell then
+			poe2ExtraRepeats = poe2ExtraRepeats + skillModList:Sum("BASE", skillCfg, "SpellEchoChance") / 100
+		end
+	end
+	if poe2ExtraRepeats > 0 then
+		skillModList:NewMod("DPS", "MORE", poe2ExtraRepeats * 100, "Repeatable Skill Repeats")
+		output.ExtraRepeats = poe2ExtraRepeats
+		output.TotalHitsPerUse = 1 + poe2ExtraRepeats
+	end
 	if output.Repeats > 1 then
 		output.RepeatCount = output.Repeats
 		-- handle all the multipliers from Repeats
@@ -4547,7 +4567,8 @@ function calcs.offence(env, actor, activeSkill)
 					or ((damageType == "Lightning" or damageType == "Cold" or damageType == "Fire") and skillModList:Flag(skillCfg, "ElementalLuckHits")) then
 						damageTypeLuckyChance = 1
 					else
-						damageTypeLuckyChance = m_min(skillModList:Sum("BASE", skillCfg, damageType.."LuckyHitsChance", "LuckyHitsChance"), 100) / 100
+						local extraLucky = (pass == 1 and skillFlags.spell) and skillModList:Sum("BASE", skillCfg, "SpellCritLuckyChance") or 0
+						damageTypeLuckyChance = m_min(skillModList:Sum("BASE", skillCfg, damageType.."LuckyHitsChance", "LuckyHitsChance") + extraLucky, 100) / 100
 					end
 					damageTypeHitAvgNotLucky = (damageTypeHitMin / 2 + damageTypeHitMax / 2)
 					damageTypeHitAvgLucky = (damageTypeHitMin / 3 + 2 * damageTypeHitMax / 3)

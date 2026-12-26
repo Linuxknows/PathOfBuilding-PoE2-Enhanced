@@ -50,3 +50,10 @@ runtime/SimpleGraphic/Screenshots
 
 .emmyrc.json
 .luarc.json
+
+# PoE 2 Build Studio runtime caches & Python bytecode
+studio/icon_cache/
+studio/tree_cache/
+studio/__pycache__/
+**/__pycache__/
+*.pyc
