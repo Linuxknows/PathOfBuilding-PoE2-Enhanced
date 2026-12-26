@@ -2,6 +2,17 @@
 
 > **Variant & Upstream Attribution:** This repository is an **independent variant** built on the [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`) community fork of the original [Path of Building](https://github.com/Openarl/PathOfBuilding) created by **Openarl (David Gowor)** under the MIT License ([LICENSE.md](LICENSE.md)). The Linux release bundle also packages [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building) for native Linux execution. Not officially affiliated with Grinding Gear Games or Path of Building Community.
 
+## PoE 2 Build Studio (`v2.0.0-enhanced`) Screenshots
+
+<p float="middle">
+  <img alt="Equipment Paper Doll, Sockets, Roll Ranges & Live Hover Comparison" src="docs/screenshots/equipment-studio.png" width="49%" />
+  <img alt="1:1 Official Sprite Path of Exile 2 Passive Tree & Delirium Anoint / Locked Node Guide" src="docs/screenshots/passive-tree.png" width="49%" />
+</p>
+<p float="middle">
+  <img alt="Skills & Weapons — Linked 5-Socket Support Bars & PoE 2 Gem Hover Tooltips" src="docs/screenshots/skills-weapons.png" width="49%" />
+  <img alt="Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes" src="docs/screenshots/calcs-notes.png" width="49%" />
+</p>
+
 ## What's New in `v2.0.0-enhanced` — PoE 2 Build Studio
 - **Standalone Native Desktop App (`studio/` — `pob2-studio`):**
   - Launches in a native dark GTK4 / WebKitGTK 6.0 window backed by a persistent warm LuaJIT PoB2 calculation engine (`studio/pob_engine.lua`, `~2s` boot, `~10–20ms` live recalculations).
@@ -52,11 +63,6 @@ cd PathOfBuilding-PoE2-Enhanced
 
 # Path of Building 2 Community (Upstream README)
 ## Welcome to Path of Building 2, an offline build planner for Path of Exile 2!
-
-<p float="middle">
-  <img alt="Tree tab" src="https://github.com/user-attachments/assets/225bf25f-1ac4-4639-b280-565a24d2a2fc" width="48%" />
-  <img alt="Items tab" src="https://github.com/user-attachments/assets/de8e6dc0-1e1a-46c5-b8a4-18877e67d48d" width="48%" />
-</p>
 
 ## Download
 Head over to the [Releases](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases) page to download the install wizard or portable zip.
