@@ -474,9 +474,11 @@ chmod 0755 "$BIN_DIR/plan-of-exile-2"
 ln -sfn "$BIN_DIR/plan-of-exile-2" "$BIN_DIR/pob2-studio"
 
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps"
+ICON_PATH="$PREFIX/studio/icon.png"
 if [[ -f "$PREFIX/studio/icon.png" ]]; then
     mkdir -p "$ICON_DIR"
-    install -m 0644 "$PREFIX/studio/icon.png" "$ICON_DIR/plan-of-exile-2.png"
+    install -m 0644 "$PREFIX/studio/icon.png" "$ICON_DIR/plan_of_exile_2.png"
+    rm -f "$ICON_DIR/plan-of-exile-2.png"
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
         gtk-update-icon-cache -f -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" 2>/dev/null || true
     fi
@@ -487,7 +489,7 @@ cat > "$APP_DIR/plan-of-exile-2.desktop" <<EOF
 Name=Plan of Exile 2
 Comment=1:1 Path of Exile 2 Inventory, Stash, Passive Tree, Skills & Live PoB2 Planner
 Exec=$BIN_DIR/plan-of-exile-2
-Icon=plan-of-exile-2
+Icon=$ICON_PATH
 Terminal=false
 Type=Application
 Categories=Game;Utility;

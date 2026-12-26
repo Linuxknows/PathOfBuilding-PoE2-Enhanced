@@ -115,14 +115,14 @@ def run_gtk4_webkit6(url: str, on_close) -> bool:
                 gtk_settings.set_property("gtk-application-prefer-dark-theme", True)
 
             try:
-                Gtk.Window.set_default_icon_name("plan-of-exile-2")
+                Gtk.Window.set_default_icon_name("plan_of_exile_2")
             except Exception:
                 pass
 
             win = Gtk.ApplicationWindow(application=self)
             win.set_title("Plan of Exile 2 — Path of Exile 2 Build Planner")
             try:
-                win.set_icon_name("plan-of-exile-2")
+                win.set_icon_name("plan_of_exile_2")
             except Exception:
                 pass
             win.set_default_size(1600, 960)
