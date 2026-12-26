@@ -1,22 +1,37 @@
 #!/usr/bin/env python3
-"""Standalone native Linux desktop application for PoE 2 Build Studio.
+"""Standalone cross-platform native desktop application for PoE 2 Build Studio.
 
 Embeds the local PoB2 LuaJIT calculation server and renders the 1:1 PoE 2
-Inventory, Stash, Drag-and-Drop Sockets & Live Roll Range UI inside a native
-GTK4/WebKit6 (or GTK3/WebKit2 4.1) Wayland/X11 desktop window — no browser tab.
+Inventory, Stash, Passive Tree, Skills & Live PoB2 UI inside a native desktop
+window across all operating systems:
+  - Linux:   GTK4 / WebKitGTK 6.0 (or GTK3 / WebKit2GTK 4.1)
+  - Windows: Native Edge WebView2 (via pywebview) or Edge/Chrome --app window
+  - macOS:   Native WebKit WKWebView (via pywebview) or Safari fallback
 """
 from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import signal
 import socket
+import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
-STUDIO_DIR = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):
+    _exe_dir = Path(sys.executable).resolve().parent
+    for _cand in (_exe_dir / "studio", _exe_dir.parent / "Resources" / "studio", _exe_dir):
+        if (_cand / "server.py").is_file():
+            STUDIO_DIR = _cand
+            break
+    else:
+        STUDIO_DIR = _exe_dir
+else:
+    STUDIO_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(STUDIO_DIR))
 
 from server import (  # noqa: E402
@@ -182,6 +197,66 @@ def run_gtk3_webkit2(url: str, on_close) -> bool:
     return True
 
 
+def run_pywebview(url: str, on_close) -> bool:
+    """Native Windows (Edge WebView2) and macOS (WKWebView) standalone window via pywebview."""
+    try:
+        import webview  # type: ignore
+    except Exception:
+        return False
+
+    win = webview.create_window(
+        "Path of Exile 2 — Build Studio",
+        url=url,
+        width=1600,
+        height=960,
+        min_size=(1100, 700),
+        maximized=True,
+        background_color="#090a0d",
+        text_select=True,
+    )
+    try:
+        win.events.closed += lambda: on_close()
+    except Exception:
+        pass
+    gui_backend = "edgechromium" if sys.platform == "win32" else ("cocoa" if sys.platform == "darwin" else None)
+    try:
+        webview.start(gui=gui_backend, debug=False)
+    except Exception:
+        webview.start(debug=False)
+    return True
+
+
+def run_browser_app_fallback(url: str) -> bool:
+    """Fallback standalone app-mode browser window (Edge/Chrome --app) or default browser."""
+    if sys.platform == "win32":
+        for exe in (
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        ):
+            if os.path.isfile(exe):
+                proc = subprocess.Popen([exe, f"--app={url}", "--start-maximized"])
+                proc.wait()
+                return True
+    elif sys.platform == "darwin":
+        for app_bin in (
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        ):
+            if os.path.isfile(app_bin):
+                proc = subprocess.Popen([app_bin, f"--app={url}"])
+                proc.wait()
+                return True
+    webbrowser.open(url)
+    print(f"[PoE 2 Build Studio] Running at {url} — press Ctrl+C to stop.")
+    try:
+        while True:
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        pass
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="PoE 2 Build Studio — Standalone Desktop App")
     parser.add_argument("--port", type=int, default=0, help="Local RPC port (0 = auto)")
@@ -190,9 +265,6 @@ def main(argv: list[str] | None = None) -> int:
     port = pick_free_port(args.port if args.port > 0 else 47821)
     httpd, engine, _http_thread = start_embedded_server(port)
     url = f"http://{HOST}:{port}/"
-
-    # Open the native GTK4 window IMMEDIATELY (~150ms) while the LuaJIT engine
-    # finishes warming up in parallel; the frontend polls /api/health until ready.
 
     cleaned = {"done": False}
 
@@ -210,16 +282,18 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             pass
 
-    signal.signal(signal.SIGINT, lambda *_: (cleanup(), os._exit(0)))
-    signal.signal(signal.SIGTERM, lambda *_: (cleanup(), os._exit(0)))
+    if hasattr(signal, "SIGINT"):
+        signal.signal(signal.SIGINT, lambda *_: (cleanup(), os._exit(0)))
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, lambda *_: (cleanup(), os._exit(0)))
 
     try:
-        if not run_gtk4_webkit6(url, cleanup):
-            if not run_gtk3_webkit2(url, cleanup):
-                sys.stderr.write(
-                    "Error: Neither WebKitGTK 6.0 (GTK4) nor WebKit2GTK 4.1 (GTK3) is available.\n"
-                )
-                return 1
+        if sys.platform.startswith("linux"):
+            ok = run_gtk4_webkit6(url, cleanup) or run_gtk3_webkit2(url, cleanup) or run_pywebview(url, cleanup)
+        else:
+            ok = run_pywebview(url, cleanup)
+        if not ok:
+            run_browser_app_fallback(url)
     finally:
         cleanup()
     return 0

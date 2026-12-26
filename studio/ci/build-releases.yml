@@ -1,0 +1,194 @@
+name: Build Multi-OS Releases (Windows .exe & macOS .app)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing GitHub Release tag to attach artifacts to (e.g. v2.0.0-enhanced)"
+        required: true
+        default: "v2.0.0-enhanced"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows x64 (.exe Setup + Portable ZIP)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup MSVC Developer Command Prompt
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build native Windows x64 LuaJIT 2.1
+        shell: cmd
+        run: |
+          git clone --depth 1 https://github.com/LuaJIT/LuaJIT.git "%RUNNER_TEMP%\luajit"
+          cd /d "%RUNNER_TEMP%\luajit\src"
+          call msvcbuild.bat
+          mkdir "%GITHUB_WORKSPACE%\dist-bin"
+          copy luajit.exe "%GITHUB_WORKSPACE%\dist-bin\luajit.exe"
+          copy lua51.dll "%GITHUB_WORKSPACE%\dist-bin\lua51.dll"
+
+      - name: Install Python build dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pywebview pillow zstandard
+
+      - name: Build PoE2-Build-Studio.exe (Windows WebView2 standalone)
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onedir --windowed `
+            --name "PoE2-Build-Studio" `
+            --paths "studio" `
+            --hidden-import "server" `
+            --hidden-import "icon_fetcher" `
+            --hidden-import "poe_importer" `
+            --hidden-import "tree_assets" `
+            --hidden-import "webview" `
+            --hidden-import "PIL" `
+            --hidden-import "zstandard" `
+            studio/desktop_app.py
+
+      - name: Assemble Windows Portable Bundle & Setup.exe OSD Installer
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "win-stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Recurse -Force "dist\PoE2-Build-Studio\*" $stage
+          New-Item -ItemType Directory -Force -Path "$stage\bin" | Out-Null
+          Copy-Item -Force "dist-bin\luajit.exe" "$stage\bin\luajit.exe"
+          Copy-Item -Force "dist-bin\lua51.dll" "$stage\bin\lua51.dll"
+          Copy-Item -Force "dist-bin\lua51.dll" "$stage\lua51.dll"
+
+          # Copy clean src, runtime, studio (excluding personal/cache/git files)
+          robocopy "src" "$stage\src" /E /XD Builds ggpk Screenshots __pycache__ /XF Settings.xml poe_api_response.json *.log | Out-Null
+          robocopy "runtime" "$stage\runtime" /E /XD Screenshots __pycache__ /XF imgui.ini SimpleGraphic.log | Out-Null
+          robocopy "studio" "$stage\studio" /E /XD icon_cache tree_cache __pycache__ /XF *.pyc | Out-Null
+          Copy-Item -Force "LICENSE.md","README.md" $stage
+          New-Item -ItemType Directory -Force -Path "$stage\src\Builds" | Out-Null
+
+          New-Item -ItemType Directory -Force -Path "release-out" | Out-Null
+          $portableZip = "release-out\PoE2-Build-Studio-Windows-x64-Portable.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $portableZip -Force
+
+          # Build single-file Windows Dark OSD Progress Setup.exe embedding the payload zip!
+          Copy-Item -Force $portableZip "$env:RUNNER_TEMP\payload.zip"
+          pyinstaller --noconfirm --clean --onefile --windowed `
+            --name "PoE2-Build-Studio-Windows-x64-Setup" `
+            --add-data "$env:RUNNER_TEMP\payload.zip;." `
+            studio/windows_installer.py
+          Copy-Item -Force "dist\PoE2-Build-Studio-Windows-x64-Setup.exe" "release-out\PoE2-Build-Studio-Windows-x64-Setup.exe"
+
+          # SHA256 checksums
+          foreach ($f in @("PoE2-Build-Studio-Windows-x64-Setup.exe", "PoE2-Build-Studio-Windows-x64-Portable.zip")) {
+            $p = Join-Path "release-out" $f
+            $h = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower()
+            "$h  $f" | Out-File -Encoding ascii "$p.sha256"
+          }
+
+      - name: Upload Windows artifacts to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.inputs.release_tag }}"
+          if (-not $tag) { $tag = "${{ github.ref_name }}" }
+          gh release upload $tag `
+            "release-out\PoE2-Build-Studio-Windows-x64-Setup.exe" `
+            "release-out\PoE2-Build-Studio-Windows-x64-Setup.exe.sha256" `
+            "release-out\PoE2-Build-Studio-Windows-x64-Portable.zip" `
+            "release-out\PoE2-Build-Studio-Windows-x64-Portable.zip.sha256" `
+            --clobber
+
+  build-macos:
+    name: macOS (${{ matrix.arch }}) (.app + OSD Installer ZIP)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install LuaJIT & Python build dependencies
+        run: |
+          brew install luajit
+          python3 -m pip install --upgrade pip
+          pip install pyinstaller pywebview pillow zstandard pyobjc-framework-WebKit
+
+      - name: Build PoE 2 Build Studio.app (macOS WKWebView standalone)
+        run: |
+          pyinstaller --noconfirm --clean --onedir --windowed \
+            --name "PoE 2 Build Studio" \
+            --osx-bundle-identifier "io.github.linuxknows.poe2buildstudio" \
+            --paths "studio" \
+            --hidden-import "server" \
+            --hidden-import "icon_fetcher" \
+            --hidden-import "poe_importer" \
+            --hidden-import "tree_assets" \
+            --hidden-import "webview" \
+            --hidden-import "PIL" \
+            --hidden-import "zstandard" \
+            studio/desktop_app.py
+
+      - name: Assemble macOS .app Bundle + OSD Installer ZIP
+        run: |
+          APP="dist/PoE 2 Build Studio.app"
+          RES="$APP/Contents/Resources"
+          mkdir -p "$RES/bin" "$RES/src/Builds"
+
+          # Bundle native LuaJIT binary inside the .app
+          LUAJIT_BIN="$(which luajit)"
+          cp -L "$LUAJIT_BIN" "$RES/bin/luajit"
+          chmod +x "$RES/bin/luajit"
+
+          # Copy clean PoB2 engine & Studio assets into .app/Contents/Resources
+          rsync -a --exclude='Builds' --exclude='Settings.xml' --exclude='poe_api_response.json' --exclude='ggpk' --exclude='__pycache__' src/ "$RES/src/"
+          rsync -a --exclude='Screenshots' --exclude='imgui.ini' --exclude='SimpleGraphic.log' runtime/ "$RES/runtime/"
+          rsync -a --exclude='icon_cache' --exclude='tree_cache' --exclude='__pycache__' --exclude='*.pyc' studio/ "$RES/studio/"
+          cp LICENSE.md README.md "$RES/"
+
+          # Stage distributable folder with .app + double-click macOS OSD installer
+          STAGE="$RUNNER_TEMP/mac-stage"
+          mkdir -p "$STAGE"
+          cp -a "$APP" "$STAGE/"
+          cp studio/macos_install.command "$STAGE/Install PoE 2 Build Studio.command"
+          chmod +x "$STAGE/Install PoE 2 Build Studio.command"
+
+          mkdir -p release-out
+          OUT_ZIP="release-out/PoE2-Build-Studio-macOS-${{ matrix.arch }}.zip"
+          (cd "$STAGE" && ditto -c -k --sequesterRsrc --keepParent . "$GITHUB_WORKSPACE/$OUT_ZIP")
+          shasum -a 256 "$OUT_ZIP" | awk '{print $1 "  PoE2-Build-Studio-macOS-${{ matrix.arch }}.zip"}' > "$OUT_ZIP.sha256"
+
+      - name: Upload macOS artifact to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.release_tag }}"
+          if [[ -z "$TAG" ]]; then TAG="${{ github.ref_name }}"; fi
+          gh release upload "$TAG" \
+            "release-out/PoE2-Build-Studio-macOS-${{ matrix.arch }}.zip" \
+            "release-out/PoE2-Build-Studio-macOS-${{ matrix.arch }}.zip.sha256" \
+            --clobber

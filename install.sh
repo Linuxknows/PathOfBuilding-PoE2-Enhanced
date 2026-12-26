@@ -1,0 +1,496 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PREFIX="${XDG_DATA_HOME:-$HOME/.local/share}/PathOfBuilding-PoE2"
+BIN_DIR="$HOME/.local/bin"
+APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+USE_OSD=1
+AUTO_CLOSE=0
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --prefix)
+            PREFIX="$2"
+            shift 2
+            ;;
+        --no-gui|--headless)
+            USE_OSD=0
+            shift
+            ;;
+        --auto-close)
+            AUTO_CLOSE=1
+            shift
+            ;;
+        -h|--help)
+            echo "Usage: ./install.sh [--prefix DIR] [--no-gui] [--auto-close]"
+            exit 0
+            ;;
+        *)
+            shift
+            ;;
+    esac
+done
+
+HAS_DISPLAY=0
+if [[ -n "${WAYLAND_DISPLAY:-}" || -n "${DISPLAY:-}" ]]; then
+    HAS_DISPLAY=1
+fi
+
+# ---------------- OSD Progress Display Backend ----------------
+# Priority:
+#   1. Native Dark PoE 2 GTK4 OSD Progress Window (with live bar + completion dialog + Launch button)
+#   2. KDE kdialog + qdbus6/qdbus progress bar + completion popup
+#   3. GTK zenity --progress + completion popup
+#   4. Clean ANSI terminal progress bar (always printed to terminal too)
+
+OSD_FIFO=""
+OSD_PID=""
+OSD_KIND="none"
+KDIALOG_REF=""
+QDBUS_BIN=""
+
+osd_notify() {
+    local title="$1"
+    local body="$2"
+    local urgency="${3:-normal}"
+    if [[ "$HAS_DISPLAY" -eq 1 ]] && command -v notify-send >/dev/null 2>&1; then
+        notify-send -a "PoE 2 Build Studio Installer" -u "$urgency" "$title" "$body" 2>/dev/null || true
+    fi
+}
+
+osd_start() {
+    if [[ "$USE_OSD" -ne 1 || "$HAS_DISPLAY" -ne 1 ]]; then
+        return
+    fi
+
+    # 1) Try native dark PoE 2 GTK4 OSD window
+    if command -v python3 >/dev/null 2>&1 && python3 -c "import gi; gi.require_version('Gtk', '4.0'); from gi.repository import Gtk" >/dev/null 2>&1; then
+        OSD_FIFO="$(mktemp -u /tmp/pob2-osd.XXXXXX.fifo)"
+        mkfifo "$OSD_FIFO"
+        python3 - "$OSD_FIFO" "$BIN_DIR/pob2-studio" "$AUTO_CLOSE" <<'PYEOF' >/dev/null 2>&1 &
+import os, subprocess, sys, threading
+import gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk, GLib, Gdk
+
+fifo_path = sys.argv[1]
+launch_cmd = sys.argv[2]
+auto_close = sys.argv[3] == "1"
+
+CSS = b"""
+window {
+  background-color: #0e1017;
+  color: #e8e2d5;
+  border: 1px solid #8c6d3b;
+}
+.poe-title {
+  font-family: Georgia, serif;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f0d08a;
+}
+.poe-sub {
+  font-size: 12px;
+  color: #a8b0c2;
+}
+.poe-step {
+  font-size: 13px;
+  color: #e8e2d5;
+}
+.poe-pct {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f0d08a;
+}
+progressbar trough {
+  min-height: 14px;
+  border-radius: 7px;
+  background-color: #1a1f2e;
+  border: 1px solid #3c4359;
+}
+progressbar progress {
+  min-height: 14px;
+  border-radius: 7px;
+  background-image: linear-gradient(90deg, #9c722c, #e5be67);
+}
+.done-banner {
+  font-size: 13px;
+  font-weight: 700;
+  color: #5bd98b;
+}
+.err-banner {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ef6a6a;
+}
+button.gold-btn {
+  background-image: linear-gradient(180deg, #5a4420, #362811);
+  color: #f6dfaa;
+  border: 1px solid #b68d46;
+  font-weight: 700;
+  padding: 6px 14px;
+}
+"""
+
+class InstallerOSD(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="io.github.linuxknows.pob2installer")
+        self.win = None
+        self.bar = None
+        self.step_lbl = None
+        self.pct_lbl = None
+        self.status_lbl = None
+        self.btn_box = None
+        self.launch_btn = None
+        self.close_btn = None
+
+    def do_activate(self):
+        settings = Gtk.Settings.get_default()
+        if settings:
+            settings.set_property("gtk-application-prefer-dark-theme", True)
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        self.win = Gtk.ApplicationWindow(application=self)
+        self.win.set_title("PoE 2 Build Studio v2.0.0 — Installer")
+        self.win.set_default_size(480, 210)
+        self.win.set_resizable(False)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_margin_top(18)
+        box.set_margin_bottom(16)
+        box.set_margin_start(22)
+        box.set_margin_end(22)
+
+        title = Gtk.Label(label="◈  Path of Building 2 — Enhanced v2.0.0")
+        title.set_xalign(0)
+        title.add_css_class("poe-title")
+        box.append(title)
+
+        sub = Gtk.Label(label="Installing PoE 2 Build Studio & Engine")
+        sub.set_xalign(0)
+        sub.add_css_class("poe-sub")
+        box.append(sub)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.step_lbl = Gtk.Label(label="Preparing installation…")
+        self.step_lbl.set_xalign(0)
+        self.step_lbl.set_hexpand(True)
+        self.step_lbl.add_css_class("poe-step")
+        self.pct_lbl = Gtk.Label(label="0%")
+        self.pct_lbl.add_css_class("poe-pct")
+        row.append(self.step_lbl)
+        row.append(self.pct_lbl)
+        box.append(row)
+
+        self.bar = Gtk.ProgressBar()
+        self.bar.set_fraction(0.0)
+        box.append(self.bar)
+
+        self.status_lbl = Gtk.Label(label="")
+        self.status_lbl.set_xalign(0)
+        self.status_lbl.set_wrap(True)
+        self.status_lbl.set_visible(False)
+        box.append(self.status_lbl)
+
+        self.btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.btn_box.set_halign(Gtk.Align.END)
+        self.btn_box.set_visible(False)
+
+        self.launch_btn = Gtk.Button(label="Launch PoE 2 Build Studio")
+        self.launch_btn.add_css_class("gold-btn")
+        self.launch_btn.connect("clicked", self._on_launch)
+        self.close_btn = Gtk.Button(label="Done")
+        self.close_btn.connect("clicked", lambda *_: self.quit())
+        self.btn_box.append(self.launch_btn)
+        self.btn_box.append(self.close_btn)
+        box.append(self.btn_box)
+
+        self.win.set_child(box)
+        self.win.present()
+
+        t = threading.Thread(target=self._reader_thread, daemon=True)
+        t.start()
+
+    def _on_launch(self, *_):
+        if os.path.isfile(launch_cmd):
+            subprocess.Popen(
+                [launch_cmd],
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        self.quit()
+
+    def _apply_update(self, pct, msg):
+        self.bar.set_fraction(max(0.0, min(1.0, pct / 100.0)))
+        self.pct_lbl.set_text(f"{pct}%")
+        self.step_lbl.set_text(msg)
+        return False
+
+    def _apply_done(self, ok, msg):
+        if ok:
+            self.bar.set_fraction(1.0)
+            self.pct_lbl.set_text("100%")
+            self.step_lbl.set_text("Installation complete!")
+            self.status_lbl.add_css_class("done-banner")
+            self.status_lbl.set_text(f"✓  {msg}")
+            self.launch_btn.set_visible(os.path.isfile(launch_cmd))
+        else:
+            self.status_lbl.add_css_class("err-banner")
+            self.status_lbl.set_text(f"✕  {msg}")
+            self.launch_btn.set_visible(False)
+        self.status_lbl.set_visible(True)
+        self.btn_box.set_visible(True)
+        if auto_close:
+            GLib.timeout_add(1600, lambda: (self.quit(), False)[1])
+        return False
+
+    def _reader_thread(self):
+        try:
+            with open(fifo_path, "r", encoding="utf-8") as f:
+                for raw in f:
+                    line = raw.rstrip("\r\n")
+                    if line.startswith("STEP|"):
+                        parts = line.split("|", 2)
+                        pct = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+                        msg = parts[2] if len(parts) > 2 else ""
+                        GLib.idle_add(self._apply_update, pct, msg)
+                    elif line.startswith("DONE|"):
+                        GLib.idle_add(self._apply_done, True, line[5:])
+                        return
+                    elif line.startswith("FAIL|"):
+                        GLib.idle_add(self._apply_done, False, line[5:])
+                        return
+        except Exception:
+            GLib.idle_add(self.quit)
+
+app = InstallerOSD()
+app.run([])
+PYEOF
+        OSD_PID=$!
+        exec 3>"$OSD_FIFO"
+        OSD_KIND="gtk4"
+        return
+    fi
+
+    # 2) Fallback: KDE kdialog progressbar
+    if command -v kdialog >/dev/null 2>&1; then
+        if command -v qdbus6 >/dev/null 2>&1; then QDBUS_BIN="qdbus6"
+        elif command -v qdbus >/dev/null 2>&1; then QDBUS_BIN="qdbus"
+        fi
+        if [[ -n "$QDBUS_BIN" ]]; then
+            KDIALOG_REF="$(kdialog --title "PoE 2 Build Studio v2.0.0 — Installer" --progressbar "Preparing installation…" 100 2>/dev/null || true)"
+            if [[ -n "$KDIALOG_REF" ]]; then
+                OSD_KIND="kdialog"
+                return
+            fi
+        fi
+    fi
+
+    # 3) Fallback: zenity progress dialog
+    if command -v zenity >/dev/null 2>&1; then
+        OSD_FIFO="$(mktemp -u /tmp/pob2-zenity.XXXXXX.fifo)"
+        mkfifo "$OSD_FIFO"
+        zenity --progress \
+            --title="PoE 2 Build Studio v2.0.0 — Installer" \
+            --text="Preparing installation…" \
+            --percentage=0 \
+            --width=440 \
+            --no-cancel <"$OSD_FIFO" >/dev/null 2>&1 &
+        OSD_PID=$!
+        exec 3>"$OSD_FIFO"
+        OSD_KIND="zenity"
+        return
+    fi
+}
+
+osd_step() {
+    local pct="$1"
+    local msg="$2"
+    # Terminal progress bar
+    local filled=$(( pct / 4 ))
+    local empty=$(( 25 - filled ))
+    local bar_f bar_e
+    bar_f="$(printf '%*s' "$filled" '' | tr ' ' '#')"
+    bar_e="$(printf '%*s' "$empty" '' | tr ' ' '-')"
+    printf "\r  [%s%s] %3d%%  %-52s" "$bar_f" "$bar_e" "$pct" "$msg"
+
+    case "$OSD_KIND" in
+        gtk4)
+            printf 'STEP|%d|%s\n' "$pct" "$msg" >&3 2>/dev/null || true
+            ;;
+        kdialog)
+            $QDBUS_BIN $KDIALOG_REF Set "" value "$pct" >/dev/null 2>&1 || true
+            $QDBUS_BIN $KDIALOG_REF setLabelText "$msg ($pct%)" >/dev/null 2>&1 || true
+            ;;
+        zenity)
+            printf '%d\n# %s (%d%%)\n' "$pct" "$msg" "$pct" >&3 2>/dev/null || true
+            ;;
+    esac
+}
+
+osd_finish() {
+    local ok="$1"
+    local msg="$2"
+    printf "\n"
+
+    case "$OSD_KIND" in
+        gtk4)
+            if [[ "$ok" -eq 1 ]]; then
+                printf 'DONE|%s\n' "$msg" >&3 2>/dev/null || true
+            else
+                printf 'FAIL|%s\n' "$msg" >&3 2>/dev/null || true
+            fi
+            exec 3>&- 2>/dev/null || true
+            if [[ "$AUTO_CLOSE" -eq 1 && -n "$OSD_PID" ]]; then
+                wait "$OSD_PID" 2>/dev/null || true
+            fi
+            rm -f "$OSD_FIFO" 2>/dev/null || true
+            ;;
+        kdialog)
+            $QDBUS_BIN $KDIALOG_REF close >/dev/null 2>&1 || true
+            if [[ "$AUTO_CLOSE" -ne 1 ]]; then
+                if [[ "$ok" -eq 1 ]]; then
+                    kdialog --title "PoE 2 Build Studio v2.0.0 — Installed" --msgbox "$msg" >/dev/null 2>&1 &
+                else
+                    kdialog --title "PoE 2 Build Studio — Install Error" --error "$msg" >/dev/null 2>&1 &
+                fi
+            fi
+            ;;
+        zenity)
+            printf '100\n# %s\n' "$msg" >&3 2>/dev/null || true
+            exec 3>&- 2>/dev/null || true
+            rm -f "$OSD_FIFO" 2>/dev/null || true
+            if [[ "$AUTO_CLOSE" -ne 1 ]]; then
+                if [[ "$ok" -eq 1 ]]; then
+                    zenity --info --title="PoE 2 Build Studio v2.0.0 — Installed" --text="$msg" >/dev/null 2>&1 &
+                else
+                    zenity --error --title="PoE 2 Build Studio — Install Error" --text="$msg" >/dev/null 2>&1 &
+                fi
+            fi
+            ;;
+    esac
+
+    if [[ "$ok" -eq 1 ]]; then
+        osd_notify "PoE 2 Build Studio v2.0.0 Installed" "$msg" "normal"
+    else
+        osd_notify "PoE 2 Build Studio Install Failed" "$msg" "critical"
+    fi
+}
+
+cleanup_on_err() {
+    local rc=$?
+    if [[ "$rc" -ne 0 ]]; then
+        osd_finish 0 "Installation failed (exit code $rc). Check terminal output for details."
+    fi
+}
+trap cleanup_on_err EXIT
+
+# ---------------- Main Installation Flow ----------------
+echo "==> Installing Path of Building 2 — Enhanced v2.0.0 (PoE 2 Build Studio) to: $PREFIX"
+osd_start
+osd_step 5 "Preparing installation directories…"
+mkdir -p "$PREFIX" "$BIN_DIR" "$APP_DIR"
+
+# Preserve existing user builds, settings, and studio artwork caches if upgrading in-place
+osd_step 15 "Preserving existing builds, settings & artwork caches…"
+TMP_PRESERVE=""
+if [[ -d "$PREFIX/src/Builds" || -f "$PREFIX/src/Settings.xml" || -d "$PREFIX/studio/icon_cache" || -d "$PREFIX/studio/tree_cache" ]]; then
+    TMP_PRESERVE="$(mktemp -d)"
+    [[ -d "$PREFIX/src/Builds" ]] && cp -a "$PREFIX/src/Builds" "$TMP_PRESERVE/Builds"
+    [[ -f "$PREFIX/src/Settings.xml" ]] && cp -a "$PREFIX/src/Settings.xml" "$TMP_PRESERVE/Settings.xml"
+    [[ -d "$PREFIX/studio/icon_cache" ]] && cp -a "$PREFIX/studio/icon_cache" "$TMP_PRESERVE/icon_cache"
+    [[ -d "$PREFIX/studio/tree_cache" ]] && cp -a "$PREFIX/studio/tree_cache" "$TMP_PRESERVE/tree_cache"
+fi
+
+osd_step 28 "Copying PoE 2 calculation engine & game data…"
+rm -rf "$PREFIX/src" "$PREFIX/runtime" "$PREFIX/spec" "$PREFIX/studio"
+cp -a "$SCRIPT_DIR/src" "$PREFIX/src"
+
+osd_step 52 "Copying LuaJIT runtime & specs…"
+[[ -d "$SCRIPT_DIR/runtime" ]] && cp -a "$SCRIPT_DIR/runtime" "$PREFIX/runtime"
+[[ -d "$SCRIPT_DIR/spec" ]] && cp -a "$SCRIPT_DIR/spec" "$PREFIX/spec"
+
+osd_step 66 "Installing PoE 2 Build Studio desktop app…"
+cp -a "$SCRIPT_DIR/studio" "$PREFIX/studio"
+chmod +x "$PREFIX/studio/launch.sh" "$PREFIX/studio/desktop_app.py" "$PREFIX/studio/server.py" 2>/dev/null || true
+for f in LICENSE.md README.md manifest.xml manifest.cfg help.txt changelog.txt; do
+    [[ -f "$SCRIPT_DIR/$f" ]] && cp -a "$SCRIPT_DIR/$f" "$PREFIX/$f"
+done
+
+osd_step 78 "Restoring your saved builds & settings…"
+mkdir -p "$PREFIX/src/Builds"
+if [[ -n "$TMP_PRESERVE" ]]; then
+    [[ -d "$TMP_PRESERVE/Builds" ]] && cp -a "$TMP_PRESERVE/Builds/." "$PREFIX/src/Builds/"
+    [[ -f "$TMP_PRESERVE/Settings.xml" ]] && cp -a "$TMP_PRESERVE/Settings.xml" "$PREFIX/src/Settings.xml"
+    [[ -d "$TMP_PRESERVE/icon_cache" ]] && cp -a "$TMP_PRESERVE/icon_cache" "$PREFIX/studio/icon_cache"
+    [[ -d "$TMP_PRESERVE/tree_cache" ]] && cp -a "$TMP_PRESERVE/tree_cache" "$PREFIX/studio/tree_cache"
+    rm -rf "$TMP_PRESERVE"
+fi
+
+# Required symlink for rusty-path-of-building Lua runtime discovery
+[[ -d "$PREFIX/runtime/lua" ]] && ln -sfn ../runtime/lua "$PREFIX/src/lua"
+
+osd_step 88 "Installing launchers & desktop menu shortcuts…"
+if [[ -f "$SCRIPT_DIR/bin/rusty-path-of-building" ]]; then
+    install -m 0755 "$SCRIPT_DIR/bin/rusty-path-of-building" "$BIN_DIR/rusty-path-of-building"
+    cat > "$BIN_DIR/pob2" <<EOF
+#!/usr/bin/env bash
+cd "$PREFIX" || exit 1
+exec "$BIN_DIR/rusty-path-of-building" poe2 "\$@"
+EOF
+    chmod 0755 "$BIN_DIR/pob2"
+
+    cat > "$APP_DIR/pob2.desktop" <<EOF
+[Desktop Entry]
+Name=Path of Building (PoE2)
+Comment=Offline build planner for Path of Exile 2 (Enhanced v2.0.0)
+Exec=$BIN_DIR/pob2 %u
+Terminal=false
+Type=Application
+Categories=Game;Utility;
+StartupWMClass=rusty-path-of-building
+EOF
+    chmod 0644 "$APP_DIR/pob2.desktop"
+fi
+
+cat > "$BIN_DIR/pob2-studio" <<EOF
+#!/usr/bin/env bash
+exec "$PREFIX/studio/launch.sh" "\$@"
+EOF
+chmod 0755 "$BIN_DIR/pob2-studio"
+
+cat > "$APP_DIR/pob2-studio.desktop" <<EOF
+[Desktop Entry]
+Name=PoE 2 Build Studio
+Comment=1:1 Path of Exile 2 Inventory, Stash, Passive Tree, Skills & Live PoB2 Studio
+Exec=$BIN_DIR/pob2-studio
+Terminal=false
+Type=Application
+Categories=Game;Utility;
+EOF
+chmod 0644 "$APP_DIR/pob2-studio.desktop"
+
+osd_step 96 "Refreshing desktop application database…"
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$APP_DIR" 2>/dev/null || true
+fi
+
+osd_step 100 "Installation complete!"
+trap - EXIT
+osd_finish 1 "Installed to $PREFIX. Launch 'PoE 2 Build Studio' (pob2-studio) or 'Path of Building (PoE2)' (pob2)."
+
+echo ""
+echo "Installation complete!"
+echo "  Launch PoE 2 Build Studio (standalone app):  pob2-studio"
+[[ -f "$BIN_DIR/pob2" ]] && echo "  Launch classic Path of Building (PoE2):      pob2"
+echo "  Or open 'PoE 2 Build Studio' from your desktop application menu."
+if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
+    echo "  Note: Add '$BIN_DIR' to your PATH to run 'pob2-studio' directly."
+fi

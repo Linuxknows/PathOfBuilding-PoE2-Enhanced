@@ -122,7 +122,11 @@ do
 			unsigned long compressBound(unsigned long sourceLen);
 			int compress2(uint8_t *dest, unsigned long *destLen, const uint8_t *source, unsigned long sourceLen, int level);
 		]])
-		local okZ, libz = pcall(ffi.load, "z")
+		local okZ, libz
+		for _, libName in ipairs({ "z", "zlib1", "zlib", "libz.1.dylib" }) do
+			okZ, libz = pcall(ffi.load, libName)
+			if okZ and libz then break end
+		end
 		if okZ and libz then
 			function Deflate(data)
 				if type(data) ~= "string" or #data == 0 then

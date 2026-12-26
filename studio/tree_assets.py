@@ -12,6 +12,8 @@ from __future__ import annotations
 import io
 import json
 import math
+import os
+import shutil
 import struct
 import subprocess
 import threading
@@ -19,6 +21,25 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image
+
+try:
+    import zstandard as _zstd_mod
+except Exception:
+    _zstd_mod = None
+
+
+def _decompress_zst_file(src: Path) -> bytes:
+    """Cross-platform .zst decompressor: uses Python `zstandard` when installed, else `zstd` CLI."""
+    if _zstd_mod is not None:
+        with src.open("rb") as f:
+            dctx = _zstd_mod.ZstdDecompressor()
+            with dctx.stream_reader(f) as reader:
+                return reader.read()
+    zstd_bin = shutil.which("zstd") or shutil.which("zstd.exe") or "zstd"
+    kwargs: dict[str, Any] = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    return subprocess.check_output([zstd_bin, "-dc", str(src)], **kwargs)
 
 
 def _extract_dds_slice(raw: bytes, slice_idx_1based: int, crop_box: tuple[int, int, int, int] | None = None) -> Image.Image:
@@ -105,7 +126,7 @@ class TreeAssetManager:
         src = self.tree_data_dir / fname
         if not src.is_file():
             raise FileNotFoundError(f"Tree DDS asset not found: {src}")
-        raw = subprocess.check_output(["zstd", "-dc", str(src)])
+        raw = _decompress_zst_file(src)
         # Only keep medium/small files cached transiently during build
         if len(raw) < 12_000_000:
             self._raw_cache[fname] = raw
@@ -360,7 +381,7 @@ class TreeAssetManager:
         with self._lock:
             if out_path.is_file():
                 return out_path
-            raw = subprocess.check_output(["zstd", "-dc", str(self.tree_data_dir / target_file)])
+            raw = _decompress_zst_file(self.tree_data_dir / target_file)
             sl, box = _parse_coord_entry(target_val)
             im = _extract_dds_slice(raw, sl, box)
             max_dim = 1024 if "4008" in target_file else 768

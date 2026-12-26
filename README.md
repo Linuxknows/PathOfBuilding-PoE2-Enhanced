@@ -1,17 +1,37 @@
 # Path of Building 2 — Enhanced 2.0 Edition (`v2.0.0-enhanced`)
 
+![Windows](https://img.shields.io/badge/Windows-x64%20.exe%20Installer%20%26%20Portable-0078D6?style=for-the-badge&logo=windows&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel%20.app-000000?style=for-the-badge&logo=apple&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-x86__64%20Native%20GTK4%20App%20%2B%20OSD%20Installer-FCC624?style=for-the-badge&logo=linux&logoColor=black)
+
+> **Cross-Platform Support (Windows · macOS · Linux):** **PoE 2 Build Studio v2.0.0** runs natively as a standalone dark desktop app on **Windows 10/11 (`.exe` installer & portable)**, **macOS (Apple Silicon & Intel `.app`)**, and **Linux (GTK4 / WebKitGTK 6.0)** — all powered by the same live LuaJIT Path of Building 2 calculation engine.
+>
 > **Variant & Upstream Attribution:** This repository is an **independent variant** built on the [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`) community fork of the original [Path of Building](https://github.com/Openarl/PathOfBuilding) created by **Openarl (David Gowor)** under the MIT License ([LICENSE.md](LICENSE.md)). The Linux release bundle also packages [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building) for native Linux execution. Not officially affiliated with Grinding Gear Games or Path of Building Community.
+
+## Download & Quick Install — All Operating Systems
+
+Grab the package for your OS from the [Releases](https://github.com/Linuxknows/PathOfBuilding-PoE2-Enhanced/releases) page:
+
+| Operating System | Download Asset | How to Install & Run |
+| :--- | :--- | :--- |
+| **Windows 10 / 11 (x64)** | **`PoE2-Build-Studio-Windows-x64-Setup.exe`** *(or Portable `.zip`)* | Double-click the `.exe` — dark PoE 2 OSD progress installer sets up Desktop & Start Menu shortcuts (no Python or LuaJIT install needed). |
+| **macOS (Apple Silicon M1–M4)** | **`PoE2-Build-Studio-macOS-arm64.zip`** | Unzip and double-click **`Install PoE 2 Build Studio.command`** (OSD installer copies `PoE 2 Build Studio.app` to Applications & clears quarantine). |
+| **macOS (Intel x64)** | **`PoE2-Build-Studio-macOS-x64.zip`** | Unzip and double-click **`Install PoE 2 Build Studio.command`** (or drag `PoE 2 Build Studio.app` to Applications). |
+| **Linux (x86_64)** | **`PathOfBuilding-PoE2-Enhanced-v2.0.0-Linux.zip`** | Unzip and run `./install.sh` (native dark OSD progress window + completion notification; installs `pob2-studio` & `pob2`). |
 
 ## PoE 2 Build Studio (`v2.0.0-enhanced`) Screenshots
 
-<p float="middle">
-  <img alt="Equipment Paper Doll, Sockets, Roll Ranges & Live Hover Comparison" src="docs/screenshots/equipment-studio.png" width="49%" />
-  <img alt="1:1 Official Sprite Path of Exile 2 Passive Tree & Delirium Anoint / Locked Node Guide" src="docs/screenshots/passive-tree.png" width="49%" />
-</p>
-<p float="middle">
-  <img alt="Skills & Weapons — Linked 5-Socket Support Bars & PoE 2 Gem Hover Tooltips" src="docs/screenshots/skills-weapons.png" width="49%" />
-  <img alt="Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes" src="docs/screenshots/calcs-notes.png" width="49%" />
-</p>
+### 1:1 Equipment Paper Doll, Sockets, Roll Ranges & Full Live Hover Comparison
+![Equipment Paper Doll, Sockets, Roll Ranges & Live Hover Comparison](docs/screenshots/equipment-studio.png)
+
+### 1:1 Official Sprite Path of Exile 2 Passive Tree, Curved Arcs & Locked Node / Anoint Guide
+![1:1 Official Sprite Path of Exile 2 Passive Tree & Delirium Anoint / Locked Node Guide](docs/screenshots/passive-tree.png)
+
+### Skills & Weapons — Linked 5-Socket Support Bars & PoE 2 Gem Hover Tooltip
+![Skills & Weapons — Linked 5-Socket Support Bars & PoE 2 Gem Hover Tooltips](docs/screenshots/skills-weapons.png)
+
+### Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes
+![Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes](docs/screenshots/calcs-notes.png)
 
 ## What's New in `v2.0.0-enhanced` — PoE 2 Build Studio
 - **Standalone Native Desktop App (`studio/` — `pob2-studio`):**

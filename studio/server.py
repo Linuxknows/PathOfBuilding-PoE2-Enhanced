@@ -17,16 +17,37 @@ import json
 import mimetypes
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import Any
 import urllib.parse
 import webbrowser
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+def _resolve_studio_paths() -> tuple[Path, Path]:
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        # macOS .app bundle: Contents/MacOS/<exe> -> Contents/Resources
+        candidates = [
+            exe_dir,
+            exe_dir.parent / "Resources",
+            exe_dir.parent,
+        ]
+        for cand in candidates:
+            if (cand / "studio" / "pob_engine.lua").is_file() and (cand / "src").is_dir():
+                return cand / "studio", cand
+            if (cand / "pob_engine.lua").is_file() and (cand.parent / "src").is_dir():
+                return cand, cand.parent
+        return exe_dir / "studio", exe_dir
+    sdir = Path(__file__).resolve().parent
+    return sdir, sdir.parent
+
+STUDIO_DIR, REPO_ROOT = _resolve_studio_paths()
+sys.path.insert(0, str(STUDIO_DIR))
 from icon_fetcher import IconFetcher
 from poe_importer import PoEImporter
 from tree_assets import TreeAssetManager
@@ -37,12 +58,33 @@ MAX_RPC_BODY_BYTES = 10 * 1024 * 1024  # 10 MiB
 STARTUP_TIMEOUT_SECONDS = 60.0
 MAX_SKIPPED_STDOUT_LINES = 500
 
-STUDIO_DIR = Path(__file__).resolve().parent
-REPO_ROOT = STUDIO_DIR.parent
 SRC_DIR = REPO_ROOT / "src"
 ASSETS_DIR = SRC_DIR / "Assets"
 WEB_DIR = STUDIO_DIR / "web"
 ENGINE_SCRIPT = STUDIO_DIR / "pob_engine.lua"
+
+
+def find_luajit_binary() -> str:
+    env_bin = os.environ.get("POB_LUAJIT")
+    if env_bin:
+        return env_bin
+    exe_names = ("luajit.exe", "luajit") if os.name == "nt" else ("luajit",)
+    search_dirs = [
+        REPO_ROOT / "bin",
+        STUDIO_DIR / "bin",
+        REPO_ROOT / "runtime",
+        Path(sys.executable).resolve().parent,
+    ]
+    for d in search_dirs:
+        for name in exe_names:
+            cand = d / name
+            if cand.is_file():
+                return str(cand)
+    for name in exe_names:
+        found = shutil.which(name)
+        if found:
+            return found
+    return "luajit.exe" if os.name == "nt" else "luajit"
 
 # Ensure common web & image MIME types are registered across minimal Linux setups.
 _EXTRA_MIME_TYPES = {
@@ -87,7 +129,7 @@ class PoBEngine:
     ) -> None:
         self.src_dir = src_dir.resolve()
         self.engine_script = engine_script.resolve()
-        self.luajit_bin = luajit_bin or os.environ.get("POB_LUAJIT", "luajit")
+        self.luajit_bin = luajit_bin or find_luajit_binary()
         self.startup_timeout = startup_timeout
 
         self._lock = threading.Lock()
@@ -132,18 +174,20 @@ class PoBEngine:
             self._stderr_tail.clear()
 
         cmd = [self.luajit_bin, str(self.engine_script)]
+        popen_kwargs: dict[str, Any] = {
+            "stdin": subprocess.PIPE,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "cwd": str(self.src_dir),
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "bufsize": 1,
+        }
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         try:
-            proc = subprocess.Popen(
-                cmd,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                cwd=str(self.src_dir),
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                bufsize=1,
-            )
+            proc = subprocess.Popen(cmd, **popen_kwargs)
         except FileNotFoundError as exc:
             raise EngineError(
                 f"Failed to launch '{self.luajit_bin}': executable not found on PATH."
@@ -453,7 +497,7 @@ class PoBEngine:
 
     def get_debug_telemetry(self) -> dict[str, Any]:
         def _read_rss_kb(pid: int | None) -> int:
-            if not pid:
+            if not pid or not sys.platform.startswith("linux"):
                 return 0
             try:
                 for line in Path(f"/proc/{pid}/status").read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -819,7 +863,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                     "server": self.server.engine.get_debug_telemetry(),
                     "client": payload if isinstance(payload, dict) else {},
                 }
-                snap_path = Path("/tmp/pob2-studio-debug.json")
+                snap_path = Path(tempfile.gettempdir()) / "pob2-studio-debug.json"
                 snap_path.write_text(json.dumps(snap, indent=2), encoding="utf-8")
                 self._send_json(HTTPStatus.OK, {"ok": True, "result": {"path": str(snap_path)}})
             except Exception as exc:
