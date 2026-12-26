@@ -34,11 +34,13 @@ local RANGE_OPTIONS = {
 }
 
 local UPGRADE_FILTERS = {
-	{ id = "ALL_GOOD", label = "All Choices" },
+	{ id = "ALL_GEAR", label = "All Gear" },
 	{ id = "STRICT", label = "Upgrades Only" },
 	{ id = "UNIQUES", label = "Uniques Only" },
-	{ id = "RARES", label = "Crafted Rares" },
-	{ id = "BROWSE_ALL", label = "Browse All" },
+	{ id = "RARES", label = "Rares & Crafted" },
+	{ id = "BROWSE_ALL", label = "All + Bases" },
+	{ id = "BASES", label = "Base Items" },
+	{ id = "BUILD", label = "My Build Items" },
 }
 
 local RIGHT_MODES = {
@@ -337,6 +339,60 @@ local function toggleSort(sortState, colIndex, defaultAsc)
 		sortState.col = colIndex
 		sortState.asc = defaultAsc or false
 	end
+end
+
+local function makeBaseItem(baseName, baseDef)
+	if not baseDef then
+		return nil
+	end
+	local impLines = { }
+	if baseDef.implicit and baseDef.implicit ~= "" then
+		for line in baseDef.implicit:gmatch("[^\n]+") do
+			local clean = line:gsub("%b{}", "")
+			if clean ~= "" then
+				t_insert(impLines, itemLib.applyRange(clean, 0.75))
+			end
+		end
+	end
+	local lines = {
+		"Rarity: NORMAL",
+		baseName,
+		"Quality: 20",
+		"Implicits: " .. tostring(#impLines),
+	}
+	for _, imp in ipairs(impLines) do
+		t_insert(lines, imp)
+	end
+	local ok, item = pcall(function()
+		local it = new("Item"):Item(table.concat(lines, "\n"))
+		if it.base then
+			it:BuildModList()
+			return it
+		end
+		return nil
+	end)
+	return ok and item or nil
+end
+
+local function isItemCompatibleWithPlannerSlot(itemsTab, item, slotName)
+	if not item or not item.base then
+		return false
+	end
+	if itemsTab:IsItemValidForSlot(item, slotName) then
+		return true
+	end
+	-- For Offhand / Weapon 2, also allow browsing all offhand types (Quiver, Shield, Focus, Sceptre, 1H weapons)
+	-- even when a 2H weapon like a Bow is currently equipped in Weapon 1.
+	if slotName == "Weapon 2" then
+		local t = item.type
+		if t == "Quiver" or t == "Shield" or t == "Focus" or t == "Sceptre" then
+			return true
+		end
+		if item.base.tags and item.base.tags.one_hand_weapon and t ~= "Spear" then
+			return true
+		end
+	end
+	return false
 end
 
 local function makeCraftedRare(tpl)
@@ -899,12 +955,7 @@ function PlannerTabClass:ApplyUpgradeFilterAndSort()
 		if asc then return va < vb else return va > vb end
 	end)
 
-	-- Keep up to 120 rows when not searching (or all matches when searching)
-	if q == "" then
-		while #self.upgradeRows > 120 do
-			t_remove(self.upgradeRows)
-		end
-	end
+	-- Keep all matching rows (ListControl only renders visible viewport rows, so no arbitrary cap is needed)
 	for _, row in ipairs(self.upgradeRows) do
 		if prevItem and row.item == prevItem then
 			self.selectedUpgrade = row
@@ -1061,7 +1112,29 @@ function PlannerTabClass:EquipSelectedUpgrade()
 	end
 	newItem:BuildModList()
 	itemsTab:AddItem(newItem, true)
+	-- If equipping an offhand onto Weapon 2 that conflicts with a 2H Weapon 1 (e.g. Shield while holding a Bow),
+	-- save Weapon 1 in revert history and clear it cleanly so the new offhand equips without friction.
+	if slotName == "Weapon 2" and not itemsTab:IsItemValidForSlot(newItem, "Weapon 2") then
+		local w1Slot = itemsTab.slots["Weapon 1"]
+		if w1Slot and (w1Slot.selItemId or 0) ~= 0 then
+			if self.slotRevertHistory["Weapon 1"] == nil then
+				self.slotRevertHistory["Weapon 1"] = w1Slot.selItemId
+			end
+			w1Slot:SetSelItemId(0)
+		end
+	end
 	slot:SetSelItemId(newItem.id)
+	-- Likewise, if equipping a new Weapon 1 makes the current Weapon 2 invalid, save & clear Weapon 2 cleanly.
+	if slotName == "Weapon 1" then
+		local w2Slot = itemsTab.slots["Weapon 2"]
+		local w2Item = w2Slot and w2Slot.selItemId and itemsTab.items[w2Slot.selItemId]
+		if w2Slot and w2Item and not itemsTab:IsItemValidForSlot(w2Item, "Weapon 2") then
+			if self.slotRevertHistory["Weapon 2"] == nil then
+				self.slotRevertHistory["Weapon 2"] = w2Slot.selItemId
+			end
+			w2Slot:SetSelItemId(0)
+		end
+	end
 	itemsTab:PopulateSlots()
 	itemsTab:AddUndoState()
 	self.build.buildFlag = true
@@ -1388,21 +1461,29 @@ function PlannerTabClass:ScoreUpgradesFromCache(evalList, base, focusId, filterI
 			sourceAllowed = cand.isUniqueDB
 		elseif filterId == "RARES" then
 			sourceAllowed = cand.isCrafted or cand.isRareDB
+		elseif filterId == "BASES" then
+			sourceAllowed = cand.isBaseItem
+		elseif filterId == "BUILD" then
+			sourceAllowed = cand.isBuildItem
+		elseif filterId == "ALL_GEAR" or filterId == "STRICT" then
+			sourceAllowed = not cand.isBaseItem
 		end
 		if sourceAllowed and cand.title ~= currentName then
 			local out = cand.out
 			local score, m = self:ScoreComparison(focusId, out, base)
 			local include
-			if filterId == "BROWSE_ALL" or filterId == "UNIQUES" or filterId == "RARES" then
-				include = true
-			elseif filterId == "STRICT" then
+			if filterId == "STRICT" then
 				include = (score > 0.25)
 			else
-				include = (score > -15 or m.dpsPct > 0.5 or m.ehpPct > 0.5 or m.resGain >= 10 or m.spiritGain > 0 or cand.isCrafted)
+				-- Show ALL valid gear for the selected slot (no hidden score cutoff!)
+				include = true
 			end
 			if include then
-				local rCol = cand.isCrafted and colorCodes.CRAFTED or (colorCodes[cand.item.rarity] or "^7")
+				local rCol = cand.isCrafted and colorCodes.CRAFTED
+					or (cand.isBaseItem and colorCodes.NORMAL)
+					or (colorCodes[cand.item.rarity] or "^7")
 				local betaTag = cand.isBeta and "^xB0B0B0[Beta] ^7" or ""
+				local srcTag = cand.isBuildItem and "^x88CCFF[Build] ^7" or (cand.isBaseItem and "^xAAAAAA[Base] ^7" or "")
 				local title = cand.title
 				local dpsStr = m_abs(m.dpsPct) >= 0.1 and s_format("%s%+.1f%%", m.dpsPct >= 0 and colorCodes.POSITIVE or colorCodes.NEGATIVE, m.dpsPct) or "^80.0%"
 				local ehpStr = m_abs(m.ehpPct) >= 0.1 and s_format("%s%+.1f%%", m.ehpPct >= 0 and colorCodes.POSITIVE or colorCodes.NEGATIVE, m.ehpPct) or "^80.0%"
@@ -1426,19 +1507,23 @@ function PlannerTabClass:ScoreUpgradesFromCache(evalList, base, focusId, filterI
 				elseif m.impaleMagPct >= 5 or m.impaleExtPct >= 5 then
 					reason = colorCodes.PHYS .. "Impale boost"
 				else
-					reason = cand.isCrafted and (colorCodes.CRAFTED .. "Crafted Rare") or "^8Unique / Sidegrade"
+					reason = cand.isBuildItem and "^x88CCFFIn Your Build"
+						or (cand.isBaseItem and ("^8Base (" .. (cand.item.type or "Item") .. ")")
+						or (cand.isCrafted and (colorCodes.CRAFTED .. "Crafted Rare")
+						or (cand.isRareDB and (colorCodes.RARE .. "Rare Template")
+						or ("^8Unique (" .. (cand.item.type or "Item") .. ")"))))
 				end
 				t_insert(self.allUpgradeRows, {
 					item = cand.item,
 					isBeta = cand.isBeta,
 					plainName = title:lower(),
-					nameLabel = betaTag .. rCol .. title,
+					nameLabel = betaTag .. srcTag .. rCol .. title,
 					dpsLabel = dpsStr,
 					ehpLabel = ehpStr,
 					reason = reason,
 					score = score,
 					metrics = m,
-					searchBlob = buildItemSearchBlob(cand.item, reason) .. (cand.isBeta and " beta" or ""),
+					searchBlob = buildItemSearchBlob(cand.item, reason) .. (cand.isBeta and " beta" or "") .. (cand.isBuildItem and " build stash" or "") .. (cand.isBaseItem and " base" or ""),
 				})
 			end
 		end
@@ -1458,10 +1543,10 @@ function PlannerTabClass:RefreshUpgradesForSelectedSlot(force, budgeted, deferSt
 	local focus = FOCUS_MODES[self.focusIndex] or FOCUS_MODES[1]
 	local filter = UPGRADE_FILTERS[self.upgradeFilterIndex] or UPGRADE_FILTERS[1]
 	local includeBeta = self.showBeta == true
+	local includeBases = (filter.id == "BROWSE_ALL" or filter.id == "BASES")
 	local currentItem = self.selectedGear.item
 	local currentName = currentItem and (currentItem.title or currentItem.name) or ""
-	local currentWeaponType = (slotName == "Weapon 1" or slotName == "Weapon 2") and currentItem and currentItem.type or nil
-	local slotKey = slotName .. "|" .. (currentWeaponType or "*") .. "|" .. (includeBeta and "1" or "0")
+	local slotKey = slotName .. "|" .. (includeBeta and "1" or "0") .. "|" .. (includeBases and "B" or "G")
 
 	if force then
 		self.upgradeEvalCache[slotKey] = nil
@@ -1494,55 +1579,100 @@ function PlannerTabClass:RefreshUpgradesForSelectedSlot(force, budgeted, deferSt
 	local itemsTab = self.build.itemsTab
 	local candidates = { }
 	local seenNames = { }
+	local equippedId = itemsTab.slots[slotName] and itemsTab.slots[slotName].selItemId or 0
 
-	for _, tpl in ipairs(CRAFTED_RARE_TEMPLATES[slotName] or { }) do
-		local it = makeCraftedRare(tpl)
-		if it and itemsTab:IsItemValidForSlot(it, slotName) then
-			if not currentWeaponType or it.type == currentWeaponType then
-				seenNames[tpl.name] = true
-				t_insert(candidates, {
-					item = it,
-					title = it.title or it.name or tpl.name,
-					isCrafted = true,
-					isUniqueDB = false,
-					isRareDB = false,
-					isBeta = false,
-				})
+	-- 1. Items already saved in the user's build (stash / swap gear)
+	for id, item in pairs(itemsTab.items or { }) do
+		if id ~= equippedId and isItemCompatibleWithPlannerSlot(itemsTab, item, slotName) then
+			local beta = isBetaItem(item)
+			if includeBeta or not beta then
+				local title = item.title or item.name or ("Item #" .. tostring(id))
+				local key = "BUILD:" .. tostring(id)
+				if not seenNames[key] then
+					seenNames[key] = true
+					t_insert(candidates, {
+						item = item,
+						title = title,
+						isBuildItem = true,
+						isCrafted = false,
+						isUniqueDB = false,
+						isRareDB = false,
+						isBaseItem = false,
+						isBeta = beta,
+					})
+				end
 			end
 		end
 	end
 
-	local function addFromDB(db, isUniqueDB, isRareDB, limit)
+	-- 2. Crafted Rare templates for this slot (all weapon/offhand types included!)
+	for _, tpl in ipairs(CRAFTED_RARE_TEMPLATES[slotName] or { }) do
+		local it = makeCraftedRare(tpl)
+		if it and isItemCompatibleWithPlannerSlot(itemsTab, it, slotName) then
+			seenNames[tpl.name] = true
+			t_insert(candidates, {
+				item = it,
+				title = it.title or it.name or tpl.name,
+				isBuildItem = false,
+				isCrafted = true,
+				isUniqueDB = false,
+				isRareDB = false,
+				isBaseItem = false,
+				isBeta = false,
+			})
+		end
+	end
+
+	-- 3. ALL compatible Uniques and Rare Templates from PoB2 DB (no weapon-type filter, no 60-item cap!)
+	local function addFromDB(db, isUniqueDB, isRareDB)
 		if not db or not db.list then return end
-		local added = 0
 		for _, item in pairs(db.list) do
 			if item and item.base then
 				local beta = isBetaItem(item)
 				if includeBeta or not beta then
 					local title = item.title or item.name or ""
-					if title ~= "" and not seenNames[title] and itemsTab:IsItemValidForSlot(item, slotName) then
-						if not currentWeaponType or item.type == currentWeaponType then
-							seenNames[title] = true
-							t_insert(candidates, {
-								item = item,
-								title = title,
-								isCrafted = false,
-								isUniqueDB = isUniqueDB,
-								isRareDB = isRareDB,
-								isBeta = beta,
-							})
-							added = added + 1
-							if limit and added >= limit then
-								break
-							end
-						end
+					if title ~= "" and not seenNames[title] and isItemCompatibleWithPlannerSlot(itemsTab, item, slotName) then
+						seenNames[title] = true
+						t_insert(candidates, {
+							item = item,
+							title = title,
+							isBuildItem = false,
+							isCrafted = false,
+							isUniqueDB = isUniqueDB,
+							isRareDB = isRareDB,
+							isBaseItem = false,
+							isBeta = beta,
+						})
 					end
 				end
 			end
 		end
 	end
-	addFromDB(main.uniqueDB, true, false, nil)
-	addFromDB(main.rareDB, false, true, 60)
+	addFromDB(main.uniqueDB, true, false)
+	addFromDB(main.rareDB, false, true)
+
+	-- 4. All visible PoE 2 1.0 Base Items when browsing "All + Bases" or "Base Items"
+	if includeBases and data.itemBasesByName then
+		for baseName, baseList in pairs(data.itemBasesByName) do
+			local baseDef = baseList and baseList[1]
+			if baseDef and not baseDef.hidden and not seenNames["BASE:" .. baseName] then
+				local it = makeBaseItem(baseName, baseDef)
+				if it and isItemCompatibleWithPlannerSlot(itemsTab, it, slotName) then
+					seenNames["BASE:" .. baseName] = true
+					t_insert(candidates, {
+						item = it,
+						title = baseName,
+						isBuildItem = false,
+						isCrafted = false,
+						isUniqueDB = false,
+						isRareDB = false,
+						isBaseItem = true,
+						isBeta = false,
+					})
+				end
+			end
+		end
+	end
 
 	local task = {
 		kind = "UPGRADES",
@@ -2185,7 +2315,7 @@ function PlannerTabClass:IsGearSlotTargetValid(dragState, dstRow)
 		return false, "Slot unavailable"
 	end
 	if dragState.kind == "UPGRADE_ITEM" then
-		if not dragState.item or not itemsTab:IsItemValidForSlot(dragState.item, dstRow.slot) then
+		if not dragState.item or not isItemCompatibleWithPlannerSlot(itemsTab, dragState.item, dstRow.slot) then
 			return false, "Incompatible with " .. (dstRow.label or dstRow.slot)
 		end
 		return true
@@ -2305,7 +2435,26 @@ function PlannerTabClass:FinishDrag(x, y)
 		end
 		newItem:BuildModList()
 		itemsTab:AddItem(newItem, true)
+		if dstSlotName == "Weapon 2" and not itemsTab:IsItemValidForSlot(newItem, "Weapon 2") then
+			local w1Slot = itemsTab.slots["Weapon 1"]
+			if w1Slot and (w1Slot.selItemId or 0) ~= 0 then
+				if self.slotRevertHistory["Weapon 1"] == nil then
+					self.slotRevertHistory["Weapon 1"] = w1Slot.selItemId
+				end
+				w1Slot:SetSelItemId(0)
+			end
+		end
 		dstSlot:SetSelItemId(newItem.id)
+		if dstSlotName == "Weapon 1" then
+			local w2Slot = itemsTab.slots["Weapon 2"]
+			local w2Item = w2Slot and w2Slot.selItemId and itemsTab.items[w2Slot.selItemId]
+			if w2Slot and w2Item and not itemsTab:IsItemValidForSlot(w2Item, "Weapon 2") then
+				if self.slotRevertHistory["Weapon 2"] == nil then
+					self.slotRevertHistory["Weapon 2"] = w2Slot.selItemId
+				end
+				w2Slot:SetSelItemId(0)
+			end
+		end
 		itemsTab:PopulateSlots()
 		itemsTab:AddUndoState()
 		self.selectedGear = target.gearRow
