@@ -193,10 +193,36 @@
           </div>
         </div>
 
-        <!-- BOTTOM: Live Item Inspector — Drag-and-Drop Sockets + Manual (min-max) Roll Sliders -->
+        <!-- BOTTOM: 1:1 PoE 2 Inventory Grid (Default) + Live Item Inspector Tab -->
         <div class="panel inspector-panel" id="inspectorPanel">
+          <div class="center-subtabs" id="centerSubTabs">
+            <div class="center-subtabs-left">
+              <button class="ctab active" data-ctab="inventory">Inventory <span id="invCountBadge" class="tab-count">0</span></button>
+              <button class="ctab" data-ctab="inspector">Item Inspector <span id="inspTabItemName" class="ctab-item-hint"></span></button>
+            </div>
+            <div class="center-subtabs-right" id="invToolbar">
+              <input id="invSearchInput" class="poe-input xs inv-search" type="text" placeholder="Filter inventory…" />
+              <label class="poe-check inv-chk" title="Also show items currently equipped on the paper doll">
+                <input type="checkbox" id="chkInvShowEquipped" />
+                <span>Equipped</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- TAB 1 (DEFAULT): 1:1 Path of Exile 2 Backpack Inventory Grid -->
+          <div id="ctab-inventory" class="center-pane active">
+            <div class="inv-grid-wrap" id="invGridWrap">
+              <div class="inv-grid" id="invGrid"></div>
+            </div>
+            <div class="inv-footer-hint">
+              Drag items <b>up</b> to equip · Drag equipped gear <b>down here</b> to unequip · Double-click any item to edit sockets &amp; rolls
+            </div>
+          </div>
+
+          <!-- TAB 2: Live Item Inspector — Drag-and-Drop Sockets + Manual (min-max) Roll Sliders -->
+          <div id="ctab-inspector" class="center-pane">
           <div id="inspectorEmpty" class="inspector-empty">
-            Select any equipped slot above (or an item in your Stash) to slot Runes / Soul Cores and adjust mod rolls with live (min–max) ranges.
+            Select any equipped slot above (or an item in your Inventory) to slot Runes / Soul Cores and adjust mod rolls with live (min–max) ranges.
           </div>
 
           <div id="inspectorBody" class="inspector-body hidden">
@@ -266,6 +292,7 @@
               <div id="inspModsList" class="mods-list"></div>
             </div>
           </div>
+          </div> <!-- /#ctab-inspector -->
         </div>
       </section>
 

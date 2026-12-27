@@ -79,6 +79,9 @@ const state = {
   runesScored: false,
   stashType: "ALL",
   stashSearch: "",
+  centerTab: "inventory",
+  invSearch: "",
+  invShowEquipped: false,
   selectedSkillIdx: 1,
   selectedSupportSocket: 1,
   compatibleSupports: [],
@@ -526,6 +529,7 @@ function renderAll() {
   renderTopBar();
   renderStatsPanel();
   renderPaperDoll();
+  renderInventoryGrid();
   renderInspector();
   renderStashTab();
   renderSkillsTab();
@@ -750,12 +754,16 @@ function renderInspector() {
   if (!item) {
     emptyEl.classList.remove("hidden");
     bodyEl.classList.add("hidden");
+    const tabHint = document.getElementById("inspTabItemName");
+    if (tabHint) tabHint.textContent = "";
     document.getElementById("runeTargetBanner").innerHTML = `Target: <b>Select a socketable item</b>`;
     return;
   }
 
   emptyEl.classList.add("hidden");
   bodyEl.classList.remove("hidden");
+  const tabHint = document.getElementById("inspTabItemName");
+  if (tabHint) tabHint.textContent = `· ${item.title || item.name}`;
 
   const hdr = document.getElementById("inspHeader");
   hdr.className = `poe-item-header rarity-${item.rarity || "RARE"}`;
@@ -1089,6 +1097,93 @@ function renderRunesList() {
 }
 
 // ---------------- Stash Tab ----------------
+function setCenterTab(tabName) {
+  state.centerTab = tabName === "inspector" ? "inspector" : "inventory";
+  document.querySelectorAll("#centerSubTabs .ctab").forEach((b) => {
+    b.classList.toggle("active", b.dataset.ctab === state.centerTab);
+  });
+  document.getElementById("ctab-inventory")?.classList.toggle("active", state.centerTab === "inventory");
+  document.getElementById("ctab-inspector")?.classList.toggle("active", state.centerTab === "inspector");
+  document.getElementById("invToolbar")?.classList.toggle("hidden", state.centerTab !== "inventory");
+}
+
+function getInventoryTileSpan(it) {
+  const t = `${it.type || ""} ${it.typeLabel || ""} ${it.baseName || ""}`.toLowerCase();
+  const allowed = it.allowedSlots || [];
+  if (allowed.includes("Ring 1") || allowed.includes("Amulet") || allowed.includes("Charm 1") || t.includes("ring") || t.includes("amulet") || t.includes("charm") || t.includes("jewel")) {
+    return { cols: 1, rows: 1 };
+  }
+  if (allowed.includes("Belt") || t.includes("belt")) {
+    return { cols: 2, rows: 1 };
+  }
+  if (allowed.includes("Flask 1") || allowed.includes("Flask 2") || t.includes("flask") || t.includes("wand") || t.includes("dagger") || t.includes("claw")) {
+    return { cols: 1, rows: 2 };
+  }
+  if (allowed.includes("Helmet") || allowed.includes("Gloves") || allowed.includes("Boots") || t.includes("focus") || t.includes("buckler")) {
+    return { cols: 2, rows: 2 };
+  }
+  if (allowed.includes("Body Armour") || t.includes("bow") || t.includes("quiver") || t.includes("staff") || t.includes("two hand") || t.includes("shield") || t.includes("talisman")) {
+    return { cols: 2, rows: 3 };
+  }
+  return { cols: 2, rows: 2 };
+}
+
+function renderInventoryGrid() {
+  const grid = document.getElementById("invGrid");
+  if (!grid || !state.build) return;
+  const stash = state.build.stash || [];
+  const unequippedCount = stash.filter((i) => !i.equippedIn).length;
+  const badge = document.getElementById("invCountBadge");
+  if (badge) badge.textContent = String(unequippedCount);
+
+  const q = (state.invSearch || "").trim().toLowerCase();
+  const items = stash.filter((it) => {
+    if (!state.invShowEquipped && it.equippedIn) return false;
+    if (q) {
+      const hay = `${it.title} ${it.baseName} ${it.colShort} ${(it.mods || []).map((m) => m.rolledLine).join(" ")}`.toLowerCase();
+      return q.split(/\s+/).every((tok) => hay.includes(tok));
+    }
+    return true;
+  });
+
+  if (!items.length) {
+    grid.innerHTML = `<div class="inv-empty-msg">${
+      q
+        ? `No inventory items match "${esc(state.invSearch)}".`
+        : `Your backpack inventory is empty — drag equipped gear down here to unequip, drag items from Gear Catalog, or click <b>+ Paste</b>.`
+    }</div>`;
+    return;
+  }
+
+  grid.innerHTML = items.map((it) => {
+    const span = getInventoryTileSpan(it);
+    const sockCount = it.itemSocketCount || 0;
+    let pipsHtml = "";
+    if (sockCount > 0) {
+      const pips = [];
+      for (let i = 0; i < sockCount; i++) {
+        const r = (it.runes || [])[i];
+        const filled = r && r.name && r.name !== "None";
+        pips.push(`<span class="inv-pip ${filled ? "filled" : ""}"></span>`);
+      }
+      pipsHtml = `<div class="inv-tile-sockets">${pips.join("")}</div>`;
+    }
+    const selCls = state.inspectedItemId === it.id ? "selected" : "";
+    const eqCls = it.equippedIn ? "is-equipped" : "";
+    return `
+      <div class="inv-tile rarity-${esc(it.rarity || "RARE")} ${selCls} ${eqCls}"
+           style="grid-column: span ${span.cols}; grid-row: span ${span.rows};"
+           draggable="true"
+           data-inv-id="${it.id}">
+        ${it.equippedIn ? `<span class="inv-eq-tag">EQ</span>` : ""}
+        ${pipsHtml}
+        <img src="${itemIconUrl(it, it.equippedIn || (it.allowedSlots || [])[0] || "")}" alt="${esc(it.title || it.name)}" loading="lazy" />
+        <div class="inv-tile-name txt-${esc(it.rarity || "RARE")}">${esc(it.title || it.name)}</div>
+      </div>
+    `;
+  }).join("");
+}
+
 function renderStashTab() {
   const stash = state.build ? (state.build.stash || []) : [];
   const counts = {};
@@ -1708,9 +1803,21 @@ function wireEvents() {
     state.inspectedItemId = item ? item.id : null;
     state.selectedSocketIdx = 1;
     renderPaperDoll();
+    renderInventoryGrid();
     renderInspector();
     await loadCatalog(false);
     if (state.activeTab === "runes") await loadValidRunes(false);
+  });
+
+  pd.addEventListener("dblclick", (e) => {
+    const slotEl = e.target.closest(".eq-slot");
+    if (!slotEl || slotEl.dataset.swapSet != null) return;
+    const item = getSlotObj(slotEl.dataset.slot)?.item;
+    if (item) {
+      state.inspectedItemId = item.id;
+      renderInspector();
+      setCenterTab("inspector");
+    }
   });
 
   pd.addEventListener("mousemove", (e) => {
@@ -1773,6 +1880,11 @@ function wireEvents() {
       tile.classList.toggle("drag-target-allowed", ok);
       tile.classList.toggle("drag-target-blocked", !!payload && !ok);
     });
+    const invWrap = document.getElementById("invGridWrap");
+    if (invWrap) {
+      const allowInvDrop = payload?.kind === "EQUIPPED_SLOT" || payload?.kind === "CATALOG_ITEM";
+      invWrap.classList.toggle("drag-target-allowed", !!allowInvDrop);
+    }
   };
 
   const clearDragTargetHints = () => {
@@ -1780,6 +1892,117 @@ function wireEvents() {
       el.classList.remove("drag-target-allowed", "drag-target-blocked", "drag-over-valid", "drag-over-invalid");
     });
   };
+
+  // Center Sub-Tabs (Inventory Grid | Item Inspector)
+  document.getElementById("centerSubTabs")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".ctab");
+    if (!btn) return;
+    setCenterTab(btn.dataset.ctab);
+  });
+  document.getElementById("invSearchInput")?.addEventListener("input", (e) => {
+    state.invSearch = e.target.value || "";
+    renderInventoryGrid();
+  });
+  document.getElementById("chkInvShowEquipped")?.addEventListener("change", (e) => {
+    state.invShowEquipped = !!e.target.checked;
+    renderInventoryGrid();
+  });
+
+  // 1:1 PoE 2 Inventory Grid Interactions (Drag UP to equip, Drag DOWN to unequip, Hover live diff, Double-click to inspect)
+  const invGrid = document.getElementById("invGrid");
+  const invWrap = document.getElementById("invGridWrap");
+  invGrid?.addEventListener("dragstart", (e) => {
+    const tile = e.target.closest(".inv-tile");
+    if (!tile) return;
+    const id = Number(tile.dataset.invId);
+    const it = (state.build?.stash || []).find((x) => x.id === id);
+    if (!it) { e.preventDefault(); return; }
+    state.dragPayload = {
+      kind: "STASH_ITEM",
+      itemId: id,
+      allowedSlots: it.allowedSlots || [],
+    };
+    e.dataTransfer.effectAllowed = "move";
+    hideTooltip();
+    applyDragTargetHints(state.dragPayload);
+  });
+  invGrid?.addEventListener("click", async (e) => {
+    const tile = e.target.closest(".inv-tile");
+    if (!tile) return;
+    const id = Number(tile.dataset.invId);
+    const it = (state.build?.stash || []).find((x) => x.id === id);
+    if (!it) return;
+    if (e.ctrlKey && !it.equippedIn) {
+      const allowed = it.allowedSlots || [];
+      if (allowed.length) {
+        const baseSlot = allowed.includes(state.selectedSlot) ? state.selectedSlot : allowed[0];
+        const r = await rpc("equip_item", { slotName: getActiveSlotName(baseSlot), itemId: id });
+        state.selectedSlot = baseSlot;
+        applyNewState(r.state, r.delta, { id });
+      }
+      return;
+    }
+    state.inspectedItemId = id;
+    renderInventoryGrid();
+    renderInspector();
+  });
+  invGrid?.addEventListener("dblclick", (e) => {
+    const tile = e.target.closest(".inv-tile");
+    if (!tile) return;
+    state.inspectedItemId = Number(tile.dataset.invId);
+    renderInspector();
+    setCenterTab("inspector");
+  });
+  invGrid?.addEventListener("mousemove", (e) => {
+    const tile = e.target.closest(".inv-tile");
+    if (!tile) { hideTooltip(); return; }
+    const id = Number(tile.dataset.invId);
+    const it = (state.build?.stash || []).find((x) => x.id === id);
+    if (!it) { hideTooltip(); return; }
+    if (it.equippedIn) {
+      showItemTooltip(it, e);
+      return;
+    }
+    const allowed = it.allowedSlots || [];
+    const targetBase = allowed.includes(state.selectedSlot) ? state.selectedSlot : (allowed[0] || state.selectedSlot);
+    const slotName = getActiveSlotName(targetBase);
+    const cacheKey = `inv|${slotName}|${id}`;
+    scheduleHoverPreview({
+      cacheKey,
+      ev: e,
+      renderWith: (delta, cmpCtx, evObj) => showItemTooltip(it, evObj, delta, cmpCtx),
+      fetcher: () => rpcQuiet("preview_delta", { slotName, itemId: id, skipItem: true }),
+    });
+  });
+  invGrid?.addEventListener("mouseleave", hideTooltip);
+
+  invWrap?.addEventListener("dragover", (e) => {
+    if (!state.dragPayload) return;
+    if (state.dragPayload.kind === "EQUIPPED_SLOT" || state.dragPayload.kind === "CATALOG_ITEM") {
+      e.preventDefault();
+      invWrap.classList.add("drag-over-valid");
+    }
+  });
+  invWrap?.addEventListener("dragleave", (e) => {
+    if (e.target === invWrap) invWrap.classList.remove("drag-over-valid");
+  });
+  invWrap?.addEventListener("drop", async (e) => {
+    if (!state.dragPayload) return;
+    const payload = state.dragPayload;
+    if (payload.kind !== "EQUIPPED_SLOT" && payload.kind !== "CATALOG_ITEM") return;
+    e.preventDefault();
+    clearDragTargetHints();
+    state.dragPayload = null;
+    if (payload.kind === "EQUIPPED_SLOT") {
+      const r = await rpc("unequip_slot", { slotName: payload.slotName });
+      applyNewState(r.state, r.delta);
+      showToast(`<span class="txt-pos">Moved to Inventory</span>`);
+    } else if (payload.kind === "CATALOG_ITEM") {
+      const r = await rpc("add_catalog_to_stash", { source: payload.source, key: payload.key });
+      applyNewState(r.state, null, r.item);
+      showToast(`<span class="txt-pos">Added ${esc(r.item?.title || "Item")} to Inventory</span>`);
+    }
+  });
 
   document.addEventListener("dragend", () => {
     state.dragPayload = null;
@@ -2218,6 +2441,7 @@ function wireEvents() {
     if (inspBtn) {
       state.inspectedItemId = Number(inspBtn.dataset.inspectStash);
       renderInspector();
+      setCenterTab("inspector");
     } else if (eqBtn) {
       const id = Number(eqBtn.dataset.equipStash);
       const it = (state.build?.stash || []).find((x) => x.id === id);
