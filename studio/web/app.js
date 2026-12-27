@@ -1722,22 +1722,101 @@ function wireEvents() {
   });
   pd.addEventListener("mouseleave", hideTooltip);
 
+  const isDropAllowedOnEqSlot = (payload, baseSlot) => {
+    if (!payload || !baseSlot) return false;
+    if (payload.kind === "CATALOG_ITEM" || payload.kind === "STASH_ITEM") {
+      return Array.isArray(payload.allowedSlots) && payload.allowedSlots.includes(baseSlot);
+    }
+    if (payload.kind === "EQUIPPED_SLOT") {
+      const targetSlot = getActiveSlotName(baseSlot);
+      if (payload.slotName === targetSlot) return false;
+      if (!Array.isArray(payload.allowedSlots) || !payload.allowedSlots.includes(baseSlot)) return false;
+      // If destination slot already holds an item, that item must also fit back in the source slot!
+      const dstItem = getSlotObj(baseSlot)?.item;
+      if (dstItem) {
+        const dstAllowed = dstItem.allowedSlots || [];
+        if (!dstAllowed.includes(payload.sourceBaseSlot)) return false;
+      }
+      return true;
+    }
+    if (payload.kind === "RUNE") {
+      const dstItem = getSlotObj(baseSlot)?.item;
+      if (!dstItem || !dstItem.canHaveSockets) return false;
+      if (Array.isArray(payload.compatibleBaseSlots)) {
+        return payload.compatibleBaseSlots.includes(baseSlot);
+      }
+      return false;
+    }
+    return false;
+  };
+
+  const applyDragTargetHints = (payload) => {
+    document.querySelectorAll(".eq-slot").forEach((el) => {
+      const baseSlot = el.dataset.slot;
+      const ok = isDropAllowedOnEqSlot(payload, baseSlot);
+      el.classList.toggle("drag-target-allowed", ok);
+      el.classList.toggle("drag-target-blocked", !!payload && !ok);
+    });
+    const inspItem = getInspectedItem();
+    document.querySelectorAll("#inspSocketTiles .socket-tile").forEach((tile) => {
+      let ok = false;
+      if (payload?.kind === "RUNE" && inspItem?.canHaveSockets) {
+        ok = true; // runesList only shows runes valid for the currently inspected item
+      } else if (
+        payload?.kind === "ITEM_SOCKET" &&
+        inspItem &&
+        payload.itemId === inspItem.id &&
+        Number(tile.dataset.socketIdx) !== payload.socketIdx
+      ) {
+        ok = true;
+      }
+      tile.classList.toggle("drag-target-allowed", ok);
+      tile.classList.toggle("drag-target-blocked", !!payload && !ok);
+    });
+  };
+
+  const clearDragTargetHints = () => {
+    document.querySelectorAll(".drag-target-allowed, .drag-target-blocked, .drag-over-valid, .drag-over-invalid").forEach((el) => {
+      el.classList.remove("drag-target-allowed", "drag-target-blocked", "drag-over-valid", "drag-over-invalid");
+    });
+  };
+
+  document.addEventListener("dragend", () => {
+    state.dragPayload = null;
+    clearDragTargetHints();
+  });
+
   pd.addEventListener("dragstart", (e) => {
     const slotEl = e.target.closest(".eq-slot");
     if (!slotEl) return;
-    const slotName = getActiveSlotName(slotEl.dataset.slot);
-    const item = getSlotObj(slotEl.dataset.slot)?.item;
+    const baseSlot = slotEl.dataset.slot;
+    const slotName = getActiveSlotName(baseSlot);
+    const item = getSlotObj(baseSlot)?.item;
     if (!item) { e.preventDefault(); return; }
-    state.dragPayload = { kind: "EQUIPPED_SLOT", slotName, itemId: item.id };
+    state.dragPayload = {
+      kind: "EQUIPPED_SLOT",
+      slotName,
+      sourceBaseSlot: baseSlot,
+      itemId: item.id,
+      allowedSlots: item.allowedSlots || [],
+    };
     e.dataTransfer.effectAllowed = "move";
     hideTooltip();
+    applyDragTargetHints(state.dragPayload);
   });
 
   pd.addEventListener("dragover", (e) => {
     const slotEl = e.target.closest(".eq-slot");
     if (!slotEl || !state.dragPayload) return;
-    e.preventDefault();
-    slotEl.classList.add("drag-over-valid");
+    const ok = isDropAllowedOnEqSlot(state.dragPayload, slotEl.dataset.slot);
+    if (ok) {
+      e.preventDefault();
+      slotEl.classList.add("drag-over-valid");
+      slotEl.classList.remove("drag-over-invalid");
+    } else {
+      slotEl.classList.add("drag-over-invalid");
+      slotEl.classList.remove("drag-over-valid");
+    }
   });
   pd.addEventListener("dragleave", (e) => {
     const slotEl = e.target.closest(".eq-slot");
@@ -1746,11 +1825,16 @@ function wireEvents() {
   pd.addEventListener("drop", async (e) => {
     const slotEl = e.target.closest(".eq-slot");
     if (!slotEl || !state.dragPayload) return;
-    e.preventDefault();
-    slotEl.classList.remove("drag-over-valid", "drag-over-invalid");
     const baseSlot = slotEl.dataset.slot;
-    const targetSlot = getActiveSlotName(baseSlot);
     const payload = state.dragPayload;
+    if (!isDropAllowedOnEqSlot(payload, baseSlot)) {
+      clearDragTargetHints();
+      state.dragPayload = null;
+      return;
+    }
+    e.preventDefault();
+    clearDragTargetHints();
+    const targetSlot = getActiveSlotName(baseSlot);
     state.dragPayload = null;
     const carry = document.getElementById("chkCarryAugments").checked;
 
@@ -1858,12 +1942,20 @@ function wireEvents() {
     const item = getInspectedItem();
     state.dragPayload = { kind: "ITEM_SOCKET", itemId: item.id, socketIdx: Number(tile.dataset.socketIdx) };
     e.dataTransfer.effectAllowed = "move";
+    applyDragTargetHints(state.dragPayload);
   });
 
   sockTiles.addEventListener("dragover", (e) => {
     const tile = e.target.closest(".socket-tile");
     if (!tile || !state.dragPayload) return;
-    if (state.dragPayload.kind === "RUNE" || state.dragPayload.kind === "ITEM_SOCKET") {
+    const item = getInspectedItem();
+    const ok =
+      (state.dragPayload.kind === "RUNE" && item?.canHaveSockets) ||
+      (state.dragPayload.kind === "ITEM_SOCKET" &&
+        item &&
+        state.dragPayload.itemId === item.id &&
+        Number(tile.dataset.socketIdx) !== state.dragPayload.socketIdx);
+    if (ok) {
       e.preventDefault();
       tile.classList.add("drag-over-valid");
     }
@@ -1981,9 +2073,16 @@ function wireEvents() {
   catList.addEventListener("dragstart", (e) => {
     const card = e.target.closest(".item-card");
     if (!card) return;
-    state.dragPayload = { kind: "CATALOG_ITEM", source: card.dataset.catSource, key: card.dataset.catKey };
+    const it = state._renderedCatalog?.[Number(card.dataset.catIdx)];
+    state.dragPayload = {
+      kind: "CATALOG_ITEM",
+      source: card.dataset.catSource,
+      key: card.dataset.catKey,
+      allowedSlots: (it && it.allowedSlots) || [],
+    };
     e.dataTransfer.effectAllowed = "copy";
     hideTooltip();
+    applyDragTargetHints(state.dragPayload);
   });
   catList.addEventListener("mousemove", (e) => {
     const card = e.target.closest(".item-card");
@@ -2034,8 +2133,15 @@ function wireEvents() {
   rList.addEventListener("dragstart", (e) => {
     const card = e.target.closest(".item-card");
     if (!card) return;
-    state.dragPayload = { kind: "RUNE", runeName: card.dataset.runeName };
+    const rune = (state.validRunes || []).find((x) => x.name === card.dataset.runeName);
+    state.dragPayload = {
+      kind: "RUNE",
+      runeName: card.dataset.runeName,
+      compatibleBaseSlots: (rune && rune.compatibleBaseSlots) || [],
+    };
     e.dataTransfer.effectAllowed = "copy";
+    hideTooltip();
+    applyDragTargetHints(state.dragPayload);
   });
   rList.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-slot-rune-btn]");
@@ -2094,8 +2200,16 @@ function wireEvents() {
   stList.addEventListener("dragstart", (e) => {
     const card = e.target.closest(".item-card");
     if (!card) return;
-    state.dragPayload = { kind: "STASH_ITEM", itemId: Number(card.dataset.stashId) };
+    const id = Number(card.dataset.stashId);
+    const it = (state.build?.stash || []).find((x) => x.id === id);
+    state.dragPayload = {
+      kind: "STASH_ITEM",
+      itemId: id,
+      allowedSlots: (it && it.allowedSlots) || [],
+    };
     e.dataTransfer.effectAllowed = "move";
+    hideTooltip();
+    applyDragTargetHints(state.dragPayload);
   });
   stList.addEventListener("click", async (e) => {
     const inspBtn = e.target.closest("[data-inspect-stash]");
@@ -2106,7 +2220,11 @@ function wireEvents() {
       renderInspector();
     } else if (eqBtn) {
       const id = Number(eqBtn.dataset.equipStash);
-      const r = await rpc("equip_item", { slotName: getActiveSlotName(state.selectedSlot), itemId: id });
+      const it = (state.build?.stash || []).find((x) => x.id === id);
+      const allowed = (it && it.allowedSlots) || [];
+      const baseSlot = allowed.includes(state.selectedSlot) ? state.selectedSlot : (allowed[0] || state.selectedSlot);
+      const r = await rpc("equip_item", { slotName: getActiveSlotName(baseSlot), itemId: id });
+      state.selectedSlot = baseSlot;
       applyNewState(r.state, r.delta, { id });
     } else if (delBtn) {
       const id = Number(delBtn.dataset.delStash);

@@ -823,6 +823,26 @@ local function isItemCompatibleWithSlot(itemsTab, item, slotName)
 	return false
 end
 
+local BASE_SLOT_NAMES_LIST = {
+	"Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots",
+	"Amulet", "Ring 1", "Ring 2", "Belt", "Flask 1", "Flask 2",
+	"Charm 1", "Charm 2", "Charm 3",
+}
+
+local function getAllowedBaseSlots(item)
+	local out = {}
+	if not item or not item.base or not build or not build.itemsTab then
+		return out
+	end
+	local itemsTab = build.itemsTab
+	for _, sName in ipairs(BASE_SLOT_NAMES_LIST) do
+		if isItemCompatibleWithSlot(itemsTab, item, sName) then
+			t_insert(out, sName)
+		end
+	end
+	return out
+end
+
 -- =========================================================================
 -- 4. EXACT ITEM SERIALIZATION (serializeItem)
 -- =========================================================================
@@ -1135,6 +1155,7 @@ local function serializeItem(item, slotMap)
 		crafted = item.crafted == true,
 		isBeta = isBetaItem(item),
 		equippedIn = (slotMap and item.id and slotMap[item.id]) or nil,
+		allowedSlots = asArray(getAllowedBaseSlots(item)),
 		canHaveSockets = canHaveAugmentSockets(item),
 		itemSocketCount = sockCount,
 		socketLimit = (item.base and item.base.socketLimit) or 0,
@@ -1169,9 +1190,16 @@ local function getUndoTargetTab(tabKey)
 	return nil
 end
 
+local function ensureTabUndoBaseline(tab)
+	if tab and tab.ResetUndo and (not tab.undo or #tab.undo == 0) then
+		pcall(tab.ResetUndo, tab)
+	end
+end
+
 local function recordUndo(tabKey)
 	local tab = getUndoTargetTab(tabKey)
 	if tab and tab.AddUndoState then
+		ensureTabUndoBaseline(tab)
 		pcall(tab.AddUndoState, tab)
 	end
 	t_insert(studioUndoLog, tabKey)
@@ -1184,27 +1212,20 @@ end
 local function getUndoRedoFlags()
 	local canUndo = false
 	local canRedo = false
-	if build and build.undoHandler then
+	for _, k in ipairs({ "itemsTab", "spec", "skillsTab", "configTab" }) do
+		local tab = getUndoTargetTab(k)
+		if tab and tab.undo and #tab.undo >= 2 then
+			canUndo = true
+		end
+		if tab and tab.redo and #tab.redo >= 1 then
+			canRedo = true
+		end
+	end
+	if not canUndo and build and build.undoHandler then
 		canUndo = (build.undoHandler.undo and #build.undoHandler.undo >= 2) == true
+	end
+	if not canRedo and build and build.undoHandler then
 		canRedo = (build.undoHandler.redo and #build.undoHandler.redo >= 1) == true
-	end
-	if not canUndo then
-		for _, k in ipairs({ "itemsTab", "spec", "skillsTab", "configTab" }) do
-			local tab = getUndoTargetTab(k)
-			if tab and tab.undo and #tab.undo >= 2 then
-				canUndo = true
-				break
-			end
-		end
-	end
-	if not canRedo then
-		for _, k in ipairs({ "itemsTab", "spec", "skillsTab", "configTab" }) do
-			local tab = getUndoTargetTab(k)
-			if tab and tab.redo and #tab.redo >= 1 then
-				canRedo = true
-				break
-			end
-		end
 	end
 	return canUndo, canRedo
 end
@@ -2569,6 +2590,12 @@ local function loadBuildByName(name)
 	studioUndoLog = {}
 	studioRedoLog = {}
 	rebuildBuild()
+	for _, k in ipairs({ "itemsTab", "spec", "skillsTab", "configTab" }) do
+		local tab = getUndoTargetTab(k)
+		if tab and tab.ResetUndo then
+			pcall(tab.ResetUndo, tab)
+		end
+	end
 	return buildFullState()
 end
 
@@ -2771,6 +2798,26 @@ function methods.get_valid_runes(params)
 		end
 	end
 
+	local ws = getActiveWeaponSet()
+	-- Precompute which equipped base slots accept each rune name (for strict drag-and-drop)
+	local runeValidSlots = {}
+	for _, baseSlot in ipairs(BASE_SLOT_NAMES_LIST) do
+		local actSlot = (baseSlot == "Weapon 1" or baseSlot == "Weapon 2") and weaponSetSlotName(baseSlot, ws) or baseSlot
+		local sl = itemsTab.slots[actSlot]
+		local eqIt = sl and sl.selItemId and sl.selItemId > 0 and itemsTab.items[sl.selItemId] or nil
+		if eqIt and canHaveAugmentSockets(eqIt) then
+			local okV, vrList = pcall(itemsTab.GetValidRunesForItem, itemsTab, eqIt)
+			if okV and type(vrList) == "table" then
+				for _, vr in ipairs(vrList) do
+					if vr and vr.name and vr.name ~= "None" then
+						runeValidSlots[vr.name] = runeValidSlots[vr.name] or {}
+						t_insert(runeValidSlots[vr.name], baseSlot)
+					end
+				end
+			end
+		end
+	end
+
 	local outRunes = {}
 	for _, r in ipairs(validRunes) do
 		local lines = {}
@@ -2785,6 +2832,7 @@ function methods.get_valid_runes(params)
 			slot = r.slot,
 			limit = r.limit,
 			isSocketBound = r.isSocketBound == true,
+			compatibleBaseSlots = asArray(runeValidSlots[r.name] or {}),
 			lines = asArray(lines),
 		}
 		if calcFunc and scoreClone then
@@ -2880,8 +2928,18 @@ function methods.slot_rune(params)
 	if not runeName or runeName == "" then
 		runeName = "None"
 	end
-	if runeName ~= "None" and not (data.itemMods.Runes and data.itemMods.Runes[runeName]) then
-		error("Unknown rune: " .. tostring(runeName))
+	if runeName ~= "None" then
+		if not (data.itemMods.Runes and data.itemMods.Runes[runeName]) then
+			error("Unknown rune: " .. tostring(runeName))
+		end
+		local validList = build.itemsTab:GetValidRunesForItem(item)
+		local okRune = false
+		for _, vr in ipairs(validList or {}) do
+			if vr.name == runeName then okRune = true; break end
+		end
+		if not okRune then
+			error("'" .. tostring(runeName) .. "' cannot be socketed into " .. tostring(item.title or item.baseName or "this item"))
+		end
 	end
 	item.runes[socketIdx] = runeName
 	item:UpdateRunes()
@@ -3011,12 +3069,17 @@ function methods.equip_item(params)
 	local itemId = tonumber(params.itemId)
 	local slot = itemsTab.slots[slotName]
 	if not slot then error("Unknown slot: " .. tostring(slotName)) end
-	if itemId ~= 0 and not itemsTab.items[itemId] then
+	local item = itemId ~= 0 and itemsTab.items[itemId] or nil
+	if itemId ~= 0 and not item then
 		error("Item not found: " .. tostring(itemId))
+	end
+	if item and not isItemCompatibleWithSlot(itemsTab, item, slotName) then
+		error("'" .. tostring(item.title or item.baseName or "Item") .. "' cannot be equipped in " .. tostring(slotName))
 	end
 	local beforeSnap = snapshotOutput()
 	slot:SetSelItemId(itemId)
 	itemsTab:PopulateSlots()
+	recordUndo("itemsTab")
 	rebuildBuild()
 	return {
 		state = buildFullState(),
@@ -3032,6 +3095,7 @@ function methods.unequip_slot(params)
 	local beforeSnap = snapshotOutput()
 	slot:SetSelItemId(0)
 	itemsTab:PopulateSlots()
+	recordUndo("itemsTab")
 	rebuildBuild()
 	return {
 		state = buildFullState(),
@@ -3044,12 +3108,21 @@ function methods.swap_slots(params)
 	local sA = itemsTab.slots[params.slotA]
 	local sB = itemsTab.slots[params.slotB]
 	if not sA or not sB then error("Unknown slot in swap_slots") end
-	local beforeSnap = snapshotOutput()
 	local idA = sA.selItemId or 0
 	local idB = sB.selItemId or 0
+	local itemA = idA > 0 and itemsTab.items[idA] or nil
+	local itemB = idB > 0 and itemsTab.items[idB] or nil
+	if itemA and not isItemCompatibleWithSlot(itemsTab, itemA, params.slotB) then
+		error("'" .. tostring(itemA.title or itemA.baseName) .. "' cannot go in " .. tostring(params.slotB))
+	end
+	if itemB and not isItemCompatibleWithSlot(itemsTab, itemB, params.slotA) then
+		error("'" .. tostring(itemB.title or itemB.baseName) .. "' cannot go in " .. tostring(params.slotA))
+	end
+	local beforeSnap = snapshotOutput()
 	sA:SetSelItemId(idB)
 	sB:SetSelItemId(idA)
 	itemsTab:PopulateSlots()
+	recordUndo("itemsTab")
 	rebuildBuild()
 	return {
 		state = buildFullState(),
@@ -3067,6 +3140,7 @@ function methods.set_weapon_set(params)
 	local beforeSnap = snapshotOutput()
 	itemsTab.activeItemSet.weaponSet = ws
 	itemsTab:PopulateSlots()
+	recordUndo("itemsTab")
 	rebuildBuild()
 	return {
 		state = buildFullState(),
@@ -3379,6 +3453,9 @@ function methods.equip_catalog_item(params)
 	local beforeSnap = snapshotOutput()
 	local newItem = resolveCatalogItem(params.source, params.key)
 	newItem:BuildModList()
+	if not isItemCompatibleWithSlot(itemsTab, newItem, slotName) then
+		error("'" .. tostring(newItem.title or newItem.baseName or "Item") .. "' cannot be equipped in " .. tostring(slotName))
+	end
 	if params.carryAugments then
 		pcall(function()
 			itemsTab:CopyAnointsAndAugments(newItem, true, false, slotName)
@@ -3387,6 +3464,7 @@ function methods.equip_catalog_item(params)
 	itemsTab:AddItem(newItem, true)
 	slot:SetSelItemId(newItem.id)
 	itemsTab:PopulateSlots()
+	recordUndo("itemsTab")
 	rebuildBuild()
 	local slotMap = buildSlotMap()
 	return {
@@ -3402,6 +3480,7 @@ function methods.add_catalog_to_stash(params)
 	newItem:BuildModList()
 	itemsTab:AddItem(newItem, true)
 	itemsTab:PopulateSlots()
+	recordUndo("itemsTab")
 	local slotMap = buildSlotMap()
 	return {
 		state = buildFullState(),
@@ -3422,10 +3501,11 @@ function methods.paste_item_text(params)
 	end
 	newItem:BuildModList()
 	itemsTab:AddItem(newItem, true)
-	if params.equipSlot and itemsTab.slots[params.equipSlot] then
+	if params.equipSlot and itemsTab.slots[params.equipSlot] and isItemCompatibleWithSlot(itemsTab, newItem, params.equipSlot) then
 		itemsTab.slots[params.equipSlot]:SetSelItemId(newItem.id)
 	end
 	itemsTab:PopulateSlots()
+	recordUndo("itemsTab")
 	rebuildBuild()
 	local slotMap = buildSlotMap()
 	return {
@@ -3443,6 +3523,7 @@ function methods.delete_stash_item(params)
 		error("Item not found: " .. tostring(params.itemId))
 	end
 	itemsTab:DeleteItem(item)
+	recordUndo("itemsTab")
 	rebuildBuild()
 	return {
 		state = buildFullState(),
@@ -5800,17 +5881,8 @@ function methods.undo_redo(params)
 
 	if scope then
 		performed = doTabOp(scope)
-	elseif build and build.undoHandler then
-		if action == "redo" and build.undoHandler.redo and #build.undoHandler.redo >= 1 then
-			build.undoHandler:Redo()
-			performed = true
-		elseif action ~= "redo" and build.undoHandler.undo and #build.undoHandler.undo >= 2 then
-			build.undoHandler:Undo()
-			performed = true
-		end
-	end
-
-	if not performed and not scope then
+	else
+		-- Chronological studioUndoLog / studioRedoLog FIRST so undo always reverts the exact last action!
 		if action == "redo" then
 			while #studioRedoLog > 0 and not performed do
 				local tk = t_remove(studioRedoLog)

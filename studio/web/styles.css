@@ -2036,3 +2036,21 @@ body.poe-dragging * {
   object-fit: contain;
   flex-shrink: 0;
 }
+
+/* ---------------- Strict Valid / Invalid Drop Target Feedback ---------------- */
+.eq-slot.drag-target-allowed,
+.socket-tile.drag-target-allowed {
+  border-color: var(--gold-bright) !important;
+  box-shadow: 0 0 12px rgba(245, 216, 154, 0.45), inset 0 0 8px rgba(214, 178, 113, 0.22);
+}
+.eq-slot.drag-target-blocked,
+.socket-tile.drag-target-blocked {
+  opacity: 0.32;
+  filter: grayscale(0.55);
+}
+.eq-slot.drag-over-invalid,
+.socket-tile.drag-over-invalid {
+  border-color: var(--neg) !important;
+  box-shadow: 0 0 12px rgba(240, 101, 101, 0.55) !important;
+  opacity: 0.55 !important;
+}
