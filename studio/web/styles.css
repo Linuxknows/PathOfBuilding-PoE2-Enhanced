@@ -1987,3 +1987,52 @@ html, body {
 .tc-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .pos { color: var(--pos); }
 .neg { color: var(--neg); }
+
+/* ---------------- Universal Pointer Drag-and-Drop Ghost ---------------- */
+img {
+  -webkit-user-drag: none;
+  user-drag: none;
+}
+[draggable="true"] {
+  cursor: grab;
+}
+body.poe-dragging,
+body.poe-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+.poe-drag-source {
+  opacity: 0.55;
+  outline: 1px dashed var(--gold);
+}
+.poe-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 99999;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: 7px;
+  background: rgba(16, 19, 28, 0.94);
+  border: 1px solid var(--gold);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.78), 0 0 12px rgba(214, 178, 113, 0.25);
+  color: var(--gold-bright);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  will-change: transform;
+}
+.poe-drag-ghost.valid-drop {
+  border-color: var(--pos);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.78), 0 0 14px rgba(91, 217, 139, 0.45);
+  color: #a9f5c4;
+}
+.poe-drag-ghost img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
