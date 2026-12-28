@@ -79,7 +79,7 @@ jobs:
           robocopy "src" "$stage\src" /E /XD Builds ggpk Screenshots __pycache__ /XF Settings.xml poe_api_response.json *.log | Out-Null
           robocopy "runtime" "$stage\runtime" /E /XD Screenshots __pycache__ /XF imgui.ini SimpleGraphic.log | Out-Null
           robocopy "studio" "$stage\studio" /E /XD icon_cache tree_cache __pycache__ /XF *.pyc | Out-Null
-          Copy-Item -Force "LICENSE.md","README.md" $stage
+          Copy-Item -Force "LICENSE","THIRD_PARTY_NOTICES.md","README.md" $stage
           New-Item -ItemType Directory -Force -Path "$stage\src\Builds" | Out-Null
 
           # Package payload inside the single self-contained Windows Setup.exe
@@ -198,7 +198,7 @@ jobs:
           rsync -a --exclude='Builds' --exclude='Settings.xml' --exclude='poe_api_response.json' --exclude='ggpk' --exclude='__pycache__' src/ "$STAGE/shared/src/"
           rsync -a --exclude='Screenshots' --exclude='imgui.ini' --exclude='SimpleGraphic.log' runtime/ "$STAGE/shared/runtime/"
           rsync -a --exclude='icon_cache' --exclude='tree_cache' --exclude='__pycache__' --exclude='*.pyc' studio/ "$STAGE/shared/studio/"
-          cp LICENSE.md README.md "$STAGE/shared/"
+          cp LICENSE THIRD_PARTY_NOTICES.md README.md "$STAGE/shared/"
           cp studio/macos_install.command "$STAGE/Install Plan of Exile 2.command"
           chmod +x "$STAGE/Install Plan of Exile 2.command"
           chmod +x "$STAGE"/bin-*/rusty-path-of-building 2>/dev/null || true

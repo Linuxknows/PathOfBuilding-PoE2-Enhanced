@@ -87,6 +87,8 @@ if [[ -d "$SRC_SHARED" ]]; then
     cp -a "$SRC_SHARED/src" "$DST_APP/Contents/Resources/src"
     cp -a "$SRC_SHARED/runtime" "$DST_APP/Contents/Resources/runtime"
     cp -a "$SRC_SHARED/studio" "$DST_APP/Contents/Resources/studio"
+    [[ -f "$SRC_SHARED/LICENSE" ]] && cp -a "$SRC_SHARED/LICENSE" "$DST_APP/Contents/Resources/"
+    [[ -f "$SRC_SHARED/THIRD_PARTY_NOTICES.md" ]] && cp -a "$SRC_SHARED/THIRD_PARTY_NOTICES.md" "$DST_APP/Contents/Resources/"
     [[ -f "$SRC_SHARED/LICENSE.md" ]] && cp -a "$SRC_SHARED/LICENSE.md" "$DST_APP/Contents/Resources/"
     [[ -f "$SRC_SHARED/README.md" ]] && cp -a "$SRC_SHARED/README.md" "$DST_APP/Contents/Resources/"
 fi

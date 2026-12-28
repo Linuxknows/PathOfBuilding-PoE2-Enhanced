@@ -1,82 +1,55 @@
 <p align="center">
-  <img src="docs/icon.png" alt="Plan of Exile 2" width="160" />
+  <img src="docs/icon.png" alt="Plan of Exile 2" width="148" />
 </p>
 
-# Plan of Exile 2 (`v2.0.0`)
+<h1 align="center">Plan of Exile 2 (<code>v2.0.0</code>)</h1>
 
-![Windows](https://img.shields.io/badge/Windows-x64%20.exe%20Installer-0078D6?style=for-the-badge&logo=windows&logoColor=white)
-![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel%20.app-000000?style=for-the-badge&logo=apple&logoColor=white)
-![Linux](https://img.shields.io/badge/Linux-x86__64%20Native%20GTK4%20App%20%2B%20OSD%20Installer-FCC624?style=for-the-badge&logo=linux&logoColor=black)
+<p align="center">
+  <strong>Standalone native dark desktop build planner for Path of Exile 2 — powered by a live LuaJIT PoB2 calculation engine.</strong>
+</p>
 
-> **Cross-Platform Support (Windows · macOS · Linux):** **Plan of Exile 2** runs natively as a standalone dark desktop build planner on **Windows 10/11 (`.exe` installer)**, **macOS (Apple Silicon & Intel `.app`)**, and **Linux (GTK4 / WebKitGTK 6.0)** — all powered by a persistent live LuaJIT Path of Building 2 calculation engine.
->
-> **Variant & Upstream Attribution:** **Plan of Exile 2** is an **independent variant** built on the [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`) community fork of the original [Path of Building](https://github.com/Openarl/PathOfBuilding) created by **Openarl (David Gowor)** under the MIT License ([LICENSE.md](LICENSE.md)). The Linux release bundle also packages [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building) for classic native Linux execution. Not officially affiliated with Grinding Gear Games or Path of Building Community.
+<p align="center">
+  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-Windows.exe"><img src="https://img.shields.io/badge/Windows-x64%20.exe%20Installer-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows" /></a>
+  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-macOS.zip"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel%20.app-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS" /></a>
+  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-Linux.zip"><img src="https://img.shields.io/badge/Linux-x86__64%20Native%20GTK4%20App-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Download for Linux" /></a>
+</p>
 
-## Download & Quick Install — All Operating Systems
+<p align="center">
+  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.0.0-enhanced"><img src="https://img.shields.io/badge/Release-v2.0.0-c89e52?style=flat-square" alt="Release v2.0.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3fb950?style=flat-square" alt="MIT License" /></a>
+  <a href="https://linuxknows.github.io/Plan-of-Exile-2/"><img src="https://img.shields.io/badge/Website-Landing%20Page-2c3549?style=flat-square" alt="Landing Page" /></a>
+</p>
 
-Grab the single download for your OS from the [Releases](https://github.com/Linuxknows/Plan-of-Exile-2/releases) page (just **3 builds total** — Windows, macOS, and Linux):
+---
 
-| Operating System | Download Asset | How to Install & Run |
+## Why Plan of Exile 2?
+
+| Capability | Plan of Exile 2 (`v2.0.0`) | Stock PoB2 |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (x64)** | **`Plan-of-Exile-2-v2.0.0-Windows.exe`** | Double-click the `.exe` — dark PoE 2 OSD installer sets up **Plan of Exile 2** (with an **optional** checkbox to also install Classic Path of Building PoE2 Enhanced). |
-| **macOS (Apple Silicon & Intel)** | **`Plan-of-Exile-2-v2.0.0-macOS.zip`** | Unzip and double-click **`Install Plan of Exile 2.command`** — auto-detects Apple Silicon or Intel, clears quarantine, and offers an **optional** choice to also install Classic PoB2 Enhanced. |
-| **Linux (x86_64)** | **`Plan-of-Exile-2-v2.0.0-Linux.zip`** | Unzip and run `./install.sh` — native dark GTK4 OSD installer with an **optional** checkbox to also install Classic PoB2 Enhanced (`pob2`). |
+| **Desktop UI & Theme** | Native dark PoE 2 desktop app (`~2s` warm LuaJIT boot, `~10–20ms` live recalcs) + **optional Classic PoB2 mode** | Classic legacy window UI only |
+| **Equipment & Inventory** | **1:1 PoE 2 Paper Doll** + **backpack inventory grid**, official `poe2db.tw` artwork, Weapon Set `I ↔ II`, 3-Charm bar, drag-and-drop Rune/Soul Core socketing, roll sliders, & **full live hover comparison** | Text-list slot dropdowns without visual paper doll or backpack grid |
+| **Skill & Support Slots** | **1:1 PoE 2 `G`-screen Skill Slots** with 5-socket linked support bars, drag-and-drop slotting/swapping, live Spirit meter, & scored Gem Cutter | Plain nested skill group lists |
+| **Passive Tree** | **1:1 official PoE 2 `1_0` sprite tree** with curved orbital arcs, cascading path tooltips, `STR/DEX/INT` travel switching, & **Locked Node / Delirium Anoint unlock guide** | Standard PoB2 tree view without quest/anoint unlock guide |
+| **Live Trade & Economy** | Built-in **Trade & Economy** tab (`poe.ninja` PoE 2 rates + official PoE 2 Trade search with **1-click Compare vs Build** & **+ Stash**) | External browser trade workflow |
+| **PoE 2 `1.0` Mod Coverage** | Audited `1.0` engine: **`134 → 0` unsupported gems**, **`7 → 0` unparsed runes**, plus Repeats & Lucky Damage fixes | Pending upstream unsupported gems & runes |
+| **`1.0` vs `Beta` Pool** | Clean **`1.0` vs `Beta` separation** (legacy gems, uniques, & `0.1–0.5` trees tucked behind opt-in toggles; full XML compatibility) | Mixed legacy/unobtainable entries in main pools |
+| **Cross-Platform Builds** | **Native Windows `.exe`**, **Universal macOS `.app` (Apple Silicon & Intel)**, and **Linux GTK4 / WebKitGTK 6.0** installers | Primarily Windows-focused packaging |
 
-> **Optional Classic Mode (Not Mandatory):** Every installer installs **Plan of Exile 2** by default and lets you optionally opt in to **Classic Path of Building (PoE2) Enhanced** (the classic PoB2 window with our `Gear Planner` & `Skill Slots` tabs) if you want both side-by-side.
+---
 
-## Plan of Exile 2 (`v2.0.0`) Screenshots
+## Download & Quick Install
 
-### 1:1 Equipment Paper Doll, Sockets, Roll Ranges & Full Live Hover Comparison
-![Equipment Paper Doll, Sockets, Roll Ranges & Live Hover Comparison](docs/screenshots/equipment-studio.png)
+Download the single installer for your OS from the **[v2.0.0 Release](https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.0.0-enhanced)** (3 builds total — Windows, macOS, and Linux):
 
-### 1:1 Official Sprite Path of Exile 2 Passive Tree, Curved Arcs & Locked Node / Anoint Guide
-![1:1 Official Sprite Path of Exile 2 Passive Tree & Delirium Anoint / Locked Node Guide](docs/screenshots/passive-tree.png)
+| Operating System | Direct Download | How to Install & Run |
+| :--- | :--- | :--- |
+| **Windows 10 / 11 (x64)** | [**`Plan-of-Exile-2-v2.0.0-Windows.exe`**](https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-Windows.exe) | Double-click the `.exe` — dark PoE 2 OSD installer sets up **Plan of Exile 2** with Desktop & Start Menu shortcuts (no Python or LuaJIT required) and an optional checkbox for Classic PoB2 Enhanced. |
+| **macOS (Apple Silicon & Intel)** | [**`Plan-of-Exile-2-v2.0.0-macOS.zip`**](https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-macOS.zip) | Unzip and double-click **`Install Plan of Exile 2.command`** — auto-detects Apple Silicon (`arm64`) or Intel (`x64`), clears quarantine, installs to Applications, and optionally installs Classic PoB2 Enhanced. |
+| **Linux (x86_64)** | [**`Plan-of-Exile-2-v2.0.0-Linux.zip`**](https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-Linux.zip) | Unzip and run `./install.sh` — native dark GTK4 OSD installer with an optional checkbox to also install Classic PoB2 Enhanced (`pob2`). |
 
-### Skills & Weapons — Linked 5-Socket Support Bars & PoE 2 Gem Hover Tooltip
-![Skills & Weapons — Linked 5-Socket Support Bars & PoE 2 Gem Hover Tooltips](docs/screenshots/skills-weapons.png)
+> **Optional Classic Mode (Not Mandatory):** Every installer sets up **Plan of Exile 2** by default and lets you optionally opt in to **Classic Path of Building (PoE2) Enhanced** (the classic PoB2 window with `Gear Planner` & `Skill Slots` tabs) side-by-side.
 
-### Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes
-![Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes](docs/screenshots/calcs-notes.png)
-
-## What's New in `v2.0.0` — Plan of Exile 2
-- **Standalone Native Desktop App (`studio/` — `plan-of-exile-2`):**
-  - Launches in a native dark GTK4 / WebKitGTK 6.0 window backed by a persistent warm LuaJIT PoB2 calculation engine (`studio/pob_engine.lua`, `~2s` boot, `~10–20ms` live recalculations).
-  - **1:1 PoE 2 Equipment Paper Doll & Live Item Inspector:** Official `poe2db.tw` item & rune artwork (disk-cached locally), Weapon Set `I` ↔ `II` live swapping, 3-Charm bar, Active Flask/Charm `ON/OFF` toggles, overlaid glowing Rune/Soul Core sockets, drag-and-drop equipping/swapping/rune slotting, manual `(min–max)` roll range sliders, and automatic conditional `(if / while / against)` item toggles.
-  - **Full Weapon/Offhand/Armour Type & Specific Set Separation:** Dedicated filters for every PoE 2 weapon/offhand/armour type (`Wand` in Weapon 1 & 2, `Set: Cuirass`, `Set: Hammer`, `Set: Greathammer`, `Set: Tower Shield`, `Set: Buckler`, etc.).
-  - **Separated Offence & Defence + Complete Original PoB2 Sidebar Stats:** Split **Hit DPS** vs **Damage Over Time (Poison / Max-Stack Poison / Bleed / Ignite)**, **Max Life / Armour / Evasion / Energy Shield / Block / Deflect / Resistances with `(+OverCap%)` / Total EHP**, plus the complete `BuildDisplayStats.lua` sidebar breakdown.
-  - **Full Live Better / Worse Hover Comparisons:** Hovering any item in **My Stash**, **Gear Catalog**, **Runes & Cores**, **Skills**, or **Passive Tree** shows ALL changed PoB2 stats (DPS, Life/Mana/ES Regen, Resistances, Evasion, Armour, Deflection, Max Hits, Movement Speed, Spirit, Attributes) in both the tooltip and live on the Left Character Sheet.
-  - **1:1 Original Path of Exile 2 Passive Tree (`studio/tree_assets.py` + `studio/web/tree_view.js`):** Extracts official PoE 2 `1_0` `.dds.zst` sprites into cached WebP atlases (`725` active icons, `684` disabled icons, `421` ornate frames & group rings, `41` class/ascendancy medallions & center wheel) with true curved circular orbital connectors, cascading multi-node path tooltips (`Allocating all N nodes gives...`), **Locked Node Unlock Guide** (Act 1–5 Campaign Quest rewards, Trial of the Sekhemas / Trial of Chaos ascendancies, Oracle/Constraint hidden passives, and Delirium Distilled Emotion anoint recipes), `STR/DEX/INT` travel node switching, and auto-suggested Notables/Keystones with `%` stat changes.
-  - **Original PoE 2 Skills & Weapons Tab (`studio/web/skills_view.js`):** Weapon & Item-Granted Skills + Active/Spirit Skills with linked 5-socket drag-and-drop support bars, accurate per-socket replacement scoring, auto-suggested Supports & Spirit Buffs with `%` stat deltas, full live calculation card, and authentic floating PoE 2 Gem Hover Tooltips.
-  - **Calcs & Notes Tab + Full `⚙ Options` Menu + PoE 2 Import + Built-in `Debug` Drawer:**
-    - Physical/Lightning/Cold/Fire/Chaos damage & defence breakdowns, Tree Jewel sockets, and XML-persisted Build Notes.
-  - **Live PoE 2 Trade Market & Currency Economy Tab (`Trade & Economy` — `studio/economy_api.py`, `studio/web/economy_view.js`):**
-    - Live to-date league currency & market prices powered by `poe.ninja` PoE 2 API (`Divine`, `Exalted`, `Chaos`, `Mirror`, `Runes`, `Soul Cores`, `Distilled Emotions`, `Omens`, `Essences`, `Breach`, `Fragments`, `Uncut Gems`, `Lineage Supports`, `Idols`) with 7-day SVG sparklines, sortable tables, and live benchmark ticker cards.
-    - Embedded **Official Path of Exile 2 Trade Market** live search with price/currency/online filters, 1-click **"Search My Equipped Slot"**, 1-click **"Compare vs Build"** (runs live PoB2 stat delta right on any trade listing!), **"+ Stash"** import, and **"Copy Whisper"**.
-    - Full PoB2 Configuration (Boss tier, Enemy Level/Distance/Resists, Charges/Rage, Player/Enemy conditions, Wither stacks, Custom Modifiers, Tree/App visual options, and PoB2 Share Code / XML export).
-    - Official PoE 2 Account OAuth Character Importer + Share Code / `pobb.in` / XML importer (`studio/poe_importer.py`).
-    - Undo / Redo (`Ctrl+Z` / `Ctrl+Y`) across gear, rolls, sockets, skills, and passives.
-    - Built-in **Studio Debugger** (`Debug` button): live JS/Engine error log, RPC latency profiler, memory monitor, Unsupported/Unparsed Mod Audit, and 1-click Debug Snapshot export.
-- **Core PoE 2 Repeats & Lucky Damage Fixes (`src/Modules/ModParserPoE2Extra.lua`, `src/Modules/CalcOffence.lua`):**
-  - Wired PoE 2 Repeats (`Lioneye's Glare` `+2 Repeats` when no enemies in Presence, `AttackRepeatChance`, `SpellRepeatChance`, `SpellEchoChance`) into `DpsMultiplier` (accurately scaling both Hit DPS and Poison/Bleed/Ignite stack buildup) and fixed Lucky Hit / Lucky Crit flags (`LuckyHits`, `CritLucky`, `LightningLuckyHitsChance`, `SpellCritLuckyChance`).
-
-## Previous Highlights (`v1.0.1-enhanced`)
-- **Multi-Class, Titan, Minion, Totem & Meta Skill DPS Fixes:**
-  - Automatically resolves PoE 2's `dps_display_statset_index` and skips non-damaging container wrappers (`Shockwave Totem`, `Ancestral Warrior Totem + Sunder/Slams`, `Spell Totem`, `Cast on Crit/Freeze/Shock`, `Rolling Slam`, `Siege/Artillery Ballista`, `Tempest Bell`, `Charged Staff`, `Spearfield`, `Dark Effigy`, `Walking Calamity`, `Herald of Ice/Thunder/Blood`, `Ancestral/Infernal Cry`, and more) so skills calculate real DPS out of the box without manual part hunting.
-  - Fixed **`Giant's Blood`** (and `Instruments of Power`, `Lord of the Wilds`, `Arcane Archery`) character import/allocation so off-hand shields and dual 2H weapons are no longer stripped before `OnFrame`.
-  - Wired Titan's **`Mountain Splitter`** (`ThirdSlamThreeAftershocks`) into `AftershockChance` (`+100%` average aftershock chance for self-used non-fissure Slams).
-  - Full **Minion**, **Bleed/Ignite**, **Armour/Block**, and **Energy Shield** support across both `SkillSlotsTab` and `PlannerTab`, plus real PoE 2 `1.0` crafted templates for Maces, Crossbows, Quarterstaves, Spears, Talismans, Wands, Sceptres, Shields, Bucklers, Foci, and Armour/ES gear.
-- **Show All Possible Gear in Gear Planner:** Removed hidden score cutoffs, weapon-type locks, and 120-row truncation; added `All Gear`, `All + Bases`, `Base Items`, and `My Build Items` pools.
-- **Maximized Launch & Resize Crash Fix:** Patched UTF-8 byte-boundary truncation in Lua and `rusty-path-of-building` (`from_utf8_lossy` + start-maximized window + `0x0` resize guard).
-
-## Core Features in Enhanced Edition
-- **In-Game PoE 2 Skill Slots Tab (`src/Classes/SkillSlotsTab.lua`):** Authentic Path of Exile 2 `G`-screen layout with official bundled gem artwork, 5-socket linked support chains, live Spirit orb & meter, clickable Skill Part selector, searchable/sortable Support & Active Gem Cutter scored live against your equipped gear, and **smooth drag-and-drop** (drag gems from the Cutter into sockets, move/swap supports across sockets & rows, and drag skill rows to reorder).
-- **Gear & Tree Planner Tab (`src/Classes/PlannerTab.lua`):** Simplified build planner with 60+ crafted rare templates, unique scanning, search bars, clickable column sorting, Support Gem choices, and **drag-and-drop gear equipping & compatible-slot swapping** across `PlannerTab` and `ItemsTab` (`Ring 1` <-> `Ring 2`, `Weapon 1` <-> `Weapon 2`, `Charm 1` <-> `Charm 2`).
-- **Full PoE 2 `1.0` Calculation & Mod Support:** Audited `CalcOffence`, `CalcDefence`, `CalcPerform`, `CalcSetup`, `ModParser`, `SkillStatMap`, and `StatDescriber` — eliminating `(Not supported in PoB yet)` gems (`134 -> 0`) and unparsed runes (`7 -> 0`).
-- **Clean `1.0` vs `Beta` Separation:** Pre-1.0 gems, unobtainable uniques, legacy unique variants, and `0.1–0.5` passive trees are separated from the active `1.0` pool and clearly labeled `Beta` (with opt-in toggles and full legacy XML build compatibility).
-- **Automated Headless Verification Suite (`spec/run_headless_specs.lua`):** Run `luajit spec/run_headless_specs.lua` to verify calculations, `1.0` vs `Beta` separation, and skill/gear drag-and-drop end-to-end.
-
-## Quick Install (Linux x86_64)
-Download **`Plan-of-Exile-2-v2.0.0-Linux.zip`** from the [Releases](https://github.com/Linuxknows/Plan-of-Exile-2/releases) page, then run:
+### Linux Quick Install Commands
 
 ```bash
 unzip Plan-of-Exile-2-v2.0.0-Linux.zip
@@ -84,66 +57,48 @@ cd Plan-of-Exile-2
 ./install.sh
 ```
 
-- Launch **Plan of Exile 2** (standalone native desktop app) with `plan-of-exile-2` or from your desktop application menu.
-- Launch classic **Path of Building (PoE2)** with `pob2`.
+- Launch **Plan of Exile 2** with `plan-of-exile-2` or from your desktop application menu.
+- If you opted into Classic mode, launch it with `pob2`.
 
 ---
 
-# Path of Building 2 Community (Upstream README)
-## Welcome to Path of Building 2, an offline build planner for Path of Exile 2!
+## Screenshots
 
-## Download
-Head over to the [Releases](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases) page to download the install wizard or portable zip.
+### 1:1 Equipment Paper Doll, Backpack Grid, Sockets, Roll Ranges & Live Hover Comparison
+![Equipment Paper Doll, Sockets, Roll Ranges & Live Hover Comparison](docs/screenshots/equipment-studio.png)
 
-## Features
-* Comprehensive offence + defence calculations:
-  * Calculate your skill DPS, damage over time, life/mana/ES totals and much more!
-  * Can factor in auras, buffs, charges, curses, monster resistances and more, to estimate your effective DPS
-  * Also calculates life/mana reservations
-  * Shows a summary of character stats in the side bar, as well as a detailed calculations breakdown tab which can show you how the stats were derived
-  * Supports all skills and support gems, and most passives and item modifiers
-    * Throughout the program, supported modifiers will show in blue and unsupported ones in red
-  * Full support for minions
-  * Support for party play and support builds
-* Passive skill tree planner:
-  * Support for jewels including most radius/conversion and timeless jewels
-  * Features alternate path tracing (mouse over a sequence of nodes while holding shift, then click to allocate them all)
-  * Fully integrated with the offence/defence calculations; see exactly how each node will affect your character!
-  * Can import PathOfExile.com and PoEPlanner.com passive tree links; links shortened with PoEURL.com also work
-* Skill planner:
-  * Add any number of main or supporting skills to your build
-  * Supporting skills (auras, curses, buffs) can be toggled on and off
-  * Automatically applies Socketed Gem modifiers from the item a skill is socketed into
-  * Automatically applies support gems granted by items
-* Item planner:
-  * Add items from in game by copying and pasting them straight into the program!
-  * Automatically adds quality to non-corrupted items
-  * Search the trade site for the most impactful items
-  * Fully integrated with the offence/defence calculations; see exactly how much of an upgrade a given item is!
-  * Contains a searchable database of all uniques that are currently in game (and some that aren't yet!)
-    * You can choose the modifier rolls when you add a unique to your build
-    * Includes all league-specific items and legacy variants
-  * Features an item crafting system:
-    * You can select from any of the game's base item types
-    * You can select prefix/suffix modifiers from lists
-    * Custom modifiers can be added, with Master and Essence modifiers available
-  * Also contains a database of rare item templates:
-    * Allows you to create rare items for your build to approximate the gear you will be using
-    * Choose which modifiers appear on each item, and the rolls for each modifier, to suit your needs
-    * Has templates that should cover the majority of builds
-* Other features:
-  * You can import passive tree, items, and skills from existing characters
-  * Share builds with other users by generating a share code
-  * Automatic updating; most updates will only take a couple of seconds to apply
+### 1:1 Official Sprite Path of Exile 2 Passive Tree, Curved Arcs & Locked Node / Anoint Guide
+![1:1 Official Sprite Path of Exile 2 Passive Tree & Delirium Anoint / Locked Node Guide](docs/screenshots/passive-tree.png)
 
-## Changelog
-You can find the full version history [here](CHANGELOG.md).
+### Skills & Weapons — Linked 5-Socket Support Bars & PoE 2 Gem Hover Tooltips
+![Skills & Weapons — Linked 5-Socket Support Bars & PoE 2 Gem Hover Tooltips](docs/screenshots/skills-weapons.png)
 
-## Contribute
-You can find instructions on how to contribute code and bug reports [here](CONTRIBUTING.md).
+### Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes
+![Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes](docs/screenshots/calcs-notes.png)
 
-## Licence
-[MIT](https://opensource.org/licenses/MIT)
+---
 
-For 3rd-party licences, see [LICENSE](LICENSE.md).
-The licencing information is considered to be part of the documentation.
+## Feature Breakdown
+
+### Standalone Native Desktop App (`studio/`)
+- **Persistent Live LuaJIT Engine (`studio/pob_engine.lua`):** Native desktop shell (Windows WebView2, macOS WKWebView, Linux GTK4 / WebKitGTK 6.0) backed by a warm LuaJIT PoB2 process (`~2s` boot, `~10–20ms` recalculations).
+- **1:1 PoE 2 Equipment Paper Doll & Backpack Inventory Grid:** Official `poe2db.tw` item & rune artwork (cached locally), Weapon Set `I ↔ II` swapping, 3-Charm bar, Active Flask/Charm toggles, glowing Rune/Soul Core drag-and-drop socketing, `(min–max)` roll sliders, conditional `(if / while / against)` item toggles, and full weapon/offhand/armour set filters.
+- **Separated Offence & Defence + Full Live Hover Comparison:** Split **Hit DPS** vs **Damage Over Time (Poison / Max-Stack Poison / Bleed / Ignite)**, **Max Life / Armour / Evasion / ES / Block / Deflect / Resistances `(+OverCap%)` / Total EHP**, plus the full `BuildDisplayStats.lua` sidebar. Hovering any item in **My Stash**, **Gear Catalog**, **Runes & Cores**, **Skills**, or **Passive Tree** previews every changed stat in both tooltip and character sheet.
+- **1:1 Official Sprite Passive Tree (`studio/tree_assets.py` + `studio/web/tree_view.js`):** Packs official PoE 2 `1_0` `.dds.zst` sprites into cached WebP atlases (`725` active icons, `684` disabled icons, `421` frames/rings, `41` class medallions) with curved orbital connectors, cascading multi-node path tooltips, **Locked Node Unlock Guide** (Act 1–5 Campaign Quests, Trial of the Sekhemas / Trial of Chaos, Oracle/Constraint passives, Delirium Distilled Emotion anoints), `STR/DEX/INT` travel switching, and scored Notable/Keystone suggestions.
+- **PoE 2 Skills & Weapons (`studio/web/skills_view.js`):** Weapon & Item-Granted Skills plus Active/Spirit Skills with linked 5-socket drag-and-drop support bars, per-socket replacement scoring, auto-suggested Supports & Spirit Buffs, and floating PoE 2 Gem Hover Tooltips.
+- **Live Trade Market & Currency Economy (`studio/economy_api.py` + `studio/web/economy_view.js`):** Live league rates via the `poe.ninja` PoE 2 API across 12 categories with 7-day SVG sparklines, paired with embedded official **Path of Exile 2 Trade** search, 1-click **Search My Equipped Slot**, 1-click **Compare vs Build** (live PoB2 DPS/EHP/Resist deltas on trade listings), **+ Stash**, and **Copy Whisper**.
+- **Calcs & Notes, Importer, Undo/Redo & Debugger:** Full offence/defence breakdown, XML-persisted Build Notes, official PoE 2 Account OAuth + Share Code / `pobb.in` / XML importer (`studio/poe_importer.py`), Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), and built-in Studio Debugger (`Debug` drawer with RPC profiler & Unsupported Mod Audit).
+
+### PoE 2 `1.0` Engine & Classic Enhanced Highlights
+- **PoE 2 `1.0` Calculation & Mod Support:** Audited `CalcOffence`, `CalcDefence`, `CalcPerform`, `CalcSetup`, `ModParser`, `SkillStatMap`, and `StatDescriber` — taking unsupported gems from **`134 → 0`** and unparsed runes from **`7 → 0`**, plus fixing Repeats (`Lioneye's Glare`, `AttackRepeatChance`, `SpellRepeatChance`, `SpellEchoChance`), Lucky Hit / Lucky Crit flags, `Giant's Blood`, Titan's `Mountain Splitter`, and multi-part Totem/Minion/Meta skill DPS resolution.
+- **Clean `1.0` vs `Beta` Separation:** Pre-1.0 gems, unobtainable uniques, legacy unique variants, and `0.1–0.5` passive trees are cleanly separated behind opt-in `Beta` toggles while preserving legacy XML build compatibility.
+- **Classic Enhanced Tabs (`src/Classes/SkillSlotsTab.lua` & `src/Classes/PlannerTab.lua`):** Optional Classic PoB2 mode includes the in-game `G`-screen Skill Slots tab, Gear & Tree Planner with 60+ `1.0` rare templates, drag-and-drop equipping/swapping, and UTF-8 / resize stability fixes.
+- **Automated Headless Verification Suite:** Run `luajit spec/run_headless_specs.lua` to verify calculations, `1.0` vs `Beta` separation, and drag-and-drop behavior end-to-end.
+
+---
+
+## Upstream & Credits
+
+**Plan of Exile 2** is an independent open-source variant built on [PathOfBuildingCommunity/PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (`dev` @ `253ac8a`), the community fork of [Openarl/PathOfBuilding](https://github.com/Openarl/PathOfBuilding) originally created by **David Gowor (Openarl)**. Optional Linux and macOS Classic PoB2 bundles package [rusty-path-of-building](https://github.com/meehl/rusty-path-of-building).
+
+Licensed under the **[MIT License](LICENSE)** — see **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** for third-party component and font licenses. Full changelog history is in [CHANGELOG.md](CHANGELOG.md) and contribution guidelines are in [CONTRIBUTING.md](CONTRIBUTING.md). Not officially affiliated with Grinding Gear Games or Path of Building Community.

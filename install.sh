@@ -581,7 +581,7 @@ osd_step 52 "Copying LuaJIT runtime & specs…"
 osd_step 66 "Installing Plan of Exile 2 desktop app…"
 cp -a "$SCRIPT_DIR/studio" "$PREFIX/studio"
 chmod +x "$PREFIX/studio/launch.sh" "$PREFIX/studio/desktop_app.py" "$PREFIX/studio/server.py" 2>/dev/null || true
-for f in LICENSE.md README.md manifest.xml manifest.cfg help.txt changelog.txt; do
+for f in LICENSE THIRD_PARTY_NOTICES.md LICENSE.md README.md manifest.xml manifest.cfg help.txt changelog.txt; do
     [[ -f "$SCRIPT_DIR/$f" ]] && cp -a "$SCRIPT_DIR/$f" "$PREFIX/$f"
 done
 

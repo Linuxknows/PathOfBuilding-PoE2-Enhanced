@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Plan of Exile 2 — Standalone Path of Exile 2 Build Planner (Windows, macOS, Linux)</title>
+  <meta name="description" content="Standalone native dark desktop build planner for Path of Exile 2 powered by a live LuaJIT PoB2 engine. 1:1 Equipment Paper Doll, Official Sprite Passive Tree, G-screen Skill Slots, Live Trade Compare, and full PoE 2 1.0 support." />
+  <link rel="canonical" href="https://linuxknows.github.io/Plan-of-Exile-2/" />
+  <link rel="icon" type="image/png" href="icon.png" />
+
+  <!-- Open Graph / Social -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Plan of Exile 2" />
+  <meta property="og:title" content="Plan of Exile 2 — Standalone PoE 2 Build Planner" />
+  <meta property="og:description" content="1:1 PoE 2 Equipment Paper Doll, Official Sprite Passive Tree & Anoint Guide, G-Screen Skill Slots, Live Trade Compare, and 0 unsupported PoE 2 1.0 gems. Native builds for Windows, macOS & Linux." />
+  <meta property="og:url" content="https://linuxknows.github.io/Plan-of-Exile-2/" />
+  <meta property="og:image" content="https://linuxknows.github.io/Plan-of-Exile-2/social-preview.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Plan of Exile 2 — Standalone PoE 2 Build Planner" />
+  <meta name="twitter:description" content="Standalone native dark desktop build planner for Path of Exile 2. Windows .exe, macOS Apple Silicon/Intel .app, and Linux GTK4." />
+  <meta name="twitter:image" content="https://linuxknows.github.io/Plan-of-Exile-2/social-preview.png" />
+
+  <style>
+    :root {
+      --bg-0: #0a0c12;
+      --bg-1: #10141f;
+      --bg-2: #161b2a;
+      --bg-3: #1d2437;
+      --border: #2a3147;
+      --border-gold: rgba(202, 160, 84, 0.45);
+      --gold: #e6c278;
+      --gold-bright: #f4d898;
+      --gold-dim: #9c7a3e;
+      --crimson: #a83232;
+      --text: #e9e4d9;
+      --text-muted: #a6b0c4;
+      --text-dim: #7c869c;
+      --green: #58d68d;
+      --blue: #58a6ff;
+      --radius: 12px;
+      --max-w: 1180px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg-0);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Inter, Helvetica, Arial, sans-serif;
+      line-height: 1.55;
+    }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(900px 520px at 14% -5%, rgba(190, 140, 58, 0.14), transparent 60%),
+        radial-gradient(700px 460px at 88% 8%, rgba(150, 38, 38, 0.12), transparent 60%),
+        var(--bg-0);
+      min-height: 100vh;
+    }
+
+    a { color: var(--gold); text-decoration: none; }
+    a:hover { color: var(--gold-bright); text-decoration: underline; }
+
+    .wrap {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(10, 12, 18, 0.86);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 66px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: Georgia, "Noto Serif", "Times New Roman", serif;
+      font-weight: 700;
+      font-size: 1.18rem;
+      color: var(--gold-bright);
+      letter-spacing: 0.01em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 38px; height: 38px; border-radius: 6px; }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 0.94rem;
+    }
+    .nav-links a { color: var(--text-muted); font-weight: 500; }
+    .nav-links a:hover { color: var(--gold-bright); text-decoration: none; }
+
+    .btn-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 15px;
+      border-radius: 8px;
+      background: linear-gradient(180deg, #4b391a, #2c200d);
+      border: 1px solid var(--gold-dim);
+      color: var(--gold-bright) !important;
+      font-weight: 600;
+      font-size: 0.9rem;
+      transition: transform 0.14s ease, border-color 0.14s ease;
+    }
+    .btn-nav:hover {
+      border-color: var(--gold);
+      transform: translateY(-1px);
+      text-decoration: none;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 58px 0 42px;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.12fr);
+      gap: 40px;
+      align-items: center;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(202, 160, 84, 0.11);
+      border: 1px solid var(--border-gold);
+      color: var(--gold-bright);
+      font-size: 0.8rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+
+    .hero h1 {
+      margin: 0 0 14px;
+      font-family: Georgia, "Noto Serif", "Times New Roman", serif;
+      font-size: clamp(2.25rem, 4.2vw, 3.25rem);
+      line-height: 1.1;
+      background: linear-gradient(180deg, #fbf0d0 0%, #e0b868 65%, #b88b3f 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-sub {
+      margin: 0 0 26px;
+      font-size: 1.08rem;
+      color: var(--text-muted);
+      max-width: 560px;
+    }
+
+    .dl-group {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .dl-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      padding: 13px 14px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, #21283d, #161b2a);
+      border: 1px solid var(--border);
+      color: var(--text);
+      transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .dl-btn:hover {
+      text-decoration: none;
+      border-color: var(--gold);
+      transform: translateY(-2px);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+    }
+    .dl-btn.primary {
+      background: linear-gradient(180deg, #56401d, #31230f);
+      border-color: var(--gold-dim);
+    }
+    .dl-btn.primary:hover { border-color: var(--gold-bright); }
+    .dl-os {
+      font-weight: 700;
+      font-size: 0.96rem;
+      color: var(--gold-bright);
+    }
+    .dl-meta {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .hero-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 18px;
+      font-size: 0.88rem;
+      color: var(--text-dim);
+    }
+
+    /* Hero Preview Frame */
+    .preview-frame {
+      background: var(--bg-1);
+      border: 1px solid var(--border-gold);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .preview-tabs {
+      display: flex;
+      gap: 4px;
+      padding: 8px 10px;
+      background: #0d1018;
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+
+    .preview-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.14s ease;
+    }
+    .preview-tab:hover { color: var(--text); background: var(--bg-2); }
+    .preview-tab.active {
+      color: var(--gold-bright);
+      background: rgba(202, 160, 84, 0.14);
+      border-color: var(--border-gold);
+    }
+
+    .preview-img-wrap {
+      position: relative;
+      background: #090b10;
+      cursor: zoom-in;
+    }
+    .preview-img-wrap img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* Metrics Strip */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin: 26px 0 54px;
+    }
+
+    .metric-card {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      text-align: center;
+    }
+    .metric-val {
+      font-family: Georgia, "Noto Serif", serif;
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: var(--gold-bright);
+      line-height: 1.2;
+    }
+    .metric-lbl {
+      font-size: 0.84rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* Section Headings */
+    section { padding: 34px 0; }
+
+    .sec-head {
+      margin-bottom: 24px;
+    }
+    .sec-head h2 {
+      margin: 0 0 8px;
+      font-family: Georgia, "Noto Serif", serif;
+      font-size: clamp(1.55rem, 2.5vw, 2.05rem);
+      color: var(--gold-bright);
+    }
+    .sec-head p {
+      margin: 0;
+      color: var(--text-muted);
+      max-width: 720px;
+    }
+
+    /* Comparison Table */
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 680px;
+    }
+    th, td {
+      text-align: left;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      font-size: 0.93rem;
+    }
+    tr:last-child td { border-bottom: none; }
+    thead th {
+      background: #121726;
+      color: var(--gold-bright);
+      font-weight: 700;
+      font-size: 0.88rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    tbody td:first-child {
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      width: 190px;
+    }
+    tbody td:nth-child(2) { color: var(--text); }
+    tbody td:nth-child(3) { color: var(--text-dim); }
+    .tag-ok {
+      color: var(--green);
+      font-weight: 700;
+      margin-right: 6px;
+    }
+
+    /* Feature Grid */
+    .feat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .feat-card {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      transition: border-color 0.15s ease;
+    }
+    .feat-card:hover { border-color: var(--border-gold); }
+    .feat-card h3 {
+      margin: 0 0 8px;
+      font-size: 1.04rem;
+      color: var(--gold-bright);
+    }
+    .feat-card p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    /* Screenshot Gallery */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .shot-card {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+      cursor: zoom-in;
+    }
+    .shot-card:hover {
+      border-color: var(--border-gold);
+      transform: translateY(-2px);
+    }
+    .shot-card img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-bottom: 1px solid var(--border);
+    }
+    .shot-cap {
+      padding: 14px 16px;
+    }
+    .shot-cap strong {
+      display: block;
+      color: var(--gold-bright);
+      font-size: 0.96rem;
+      margin-bottom: 3px;
+    }
+    .shot-cap span {
+      font-size: 0.86rem;
+      color: var(--text-muted);
+    }
+
+    /* Install Cards */
+    .install-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .install-card {
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .install-card h3 {
+      margin: 0;
+      font-size: 1.08rem;
+      color: var(--gold-bright);
+    }
+    .install-card p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+    .install-card pre {
+      margin: 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #090b11;
+      border: 1px solid var(--border);
+      color: #d7e3ff;
+      font-size: 0.81rem;
+      overflow-x: auto;
+    }
+    .install-cta {
+      margin-top: auto;
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: linear-gradient(180deg, #523d1c, #2f210e);
+      border: 1px solid var(--gold-dim);
+      color: var(--gold-bright);
+      font-weight: 700;
+      font-size: 0.88rem;
+    }
+    .install-cta:hover {
+      border-color: var(--gold-bright);
+      text-decoration: none;
+    }
+
+    .note-box {
+      margin-top: 18px;
+      padding: 15px 18px;
+      border-radius: 10px;
+      background: rgba(202, 160, 84, 0.08);
+      border: 1px solid var(--border-gold);
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+    .note-box strong { color: var(--gold-bright); }
+
+    details.sha-box {
+      margin-top: 16px;
+      background: var(--bg-1);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+    details.sha-box summary {
+      cursor: pointer;
+      color: var(--gold);
+      font-weight: 600;
+    }
+    details.sha-box pre {
+      margin: 10px 0 0;
+      padding: 10px 12px;
+      background: #090b11;
+      border-radius: 8px;
+      overflow-x: auto;
+      color: #c9d4ea;
+      font-size: 0.78rem;
+    }
+
+    /* Footer */
+    footer {
+      margin-top: 48px;
+      padding: 32px 0 46px;
+      border-top: 1px solid var(--border);
+      color: var(--text-dim);
+      font-size: 0.87rem;
+    }
+    .foot-grid {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 20px;
+      align-items: flex-start;
+    }
+    .foot-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(5, 7, 11, 0.92);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 96vw;
+      max-height: 92vh;
+      border-radius: 10px;
+      border: 1px solid var(--border-gold);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.8);
+    }
+
+    @media (max-width: 960px) {
+      .hero-grid { grid-template-columns: 1fr; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .feat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .install-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 640px) {
+      .nav-links a:not(.btn-nav) { display: none; }
+      .dl-group { grid-template-columns: 1fr; }
+      .gallery-grid { grid-template-columns: 1fr; }
+      .feat-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav-bar">
+      <a class="brand" href="#">
+        <img src="icon.png" alt="Plan of Exile 2 logo" />
+        <span>Plan of Exile 2</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#compare">Compare</a>
+        <a href="#features">Features</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#install">Download</a>
+        <a class="btn-nav" href="https://github.com/Linuxknows/Plan-of-Exile-2" target="_blank" rel="noopener">GitHub Repo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-grid">
+        <div>
+          <div class="pill-row">
+            <span class="pill">v2.0.0 Release</span>
+            <span class="pill">MIT Open Source</span>
+            <span class="pill">Windows · macOS · Linux</span>
+          </div>
+          <h1>Plan of Exile 2</h1>
+          <p class="hero-sub">
+            Standalone native dark desktop build planner for <strong>Path of Exile 2</strong> — backed by a persistent live LuaJIT PoB2 calculation engine with 1:1 in-game Paper Doll, Official Sprite Passive Tree, G-Screen Skill Slots, and Live Trade Compare.
+          </p>
+
+          <div class="dl-group">
+            <a class="dl-btn primary" href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-Windows.exe">
+              <span class="dl-os">Windows (.exe)</span>
+              <span class="dl-meta">Win 10/11 x64 · 506 MB</span>
+            </a>
+            <a class="dl-btn" href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-macOS.zip">
+              <span class="dl-os">macOS (.app)</span>
+              <span class="dl-meta">Apple Silicon &amp; Intel · 595 MB</span>
+            </a>
+            <a class="dl-btn" href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-Linux.zip">
+              <span class="dl-os">Linux (GTK4)</span>
+              <span class="dl-meta">x86_64 Native · 488 MB</span>
+            </a>
+          </div>
+
+          <div class="hero-links">
+            <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.0.0-enhanced" target="_blank" rel="noopener">Release Notes &amp; Assets →</a>
+            <a href="#install">Quick Install Guide</a>
+            <span>Optional Classic PoB2 mode included</span>
+          </div>
+        </div>
+
+        <div class="preview-frame">
+          <div class="preview-tabs" role="tablist" aria-label="Interface preview tabs">
+            <button class="preview-tab active" data-src="screenshots/equipment-studio.png" data-alt="1:1 Equipment Paper Doll and Live Hover Comparison">Equipment</button>
+            <button class="preview-tab" data-src="screenshots/passive-tree.png" data-alt="1:1 Official Sprite Passive Tree and Anoint Guide">Passive Tree</button>
+            <button class="preview-tab" data-src="screenshots/skills-weapons.png" data-alt="G-Screen Skills and Linked 5-Socket Support Bars">Skills &amp; Weapons</button>
+            <button class="preview-tab" data-src="screenshots/calcs-notes.png" data-alt="Calcs Breakdown and Build Notes">Calcs &amp; Notes</button>
+          </div>
+          <div class="preview-img-wrap" id="heroPreviewWrap">
+            <img id="heroPreviewImg" src="screenshots/equipment-studio.png" alt="Plan of Exile 2 1:1 Equipment Paper Doll and Live Hover Comparison" width="1024" height="618" />
+          </div>
+        </div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric-card">
+          <div class="metric-val">134 → 0</div>
+          <div class="metric-lbl">Unsupported PoE 2 1.0 Gems</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-val">7 → 0</div>
+          <div class="metric-lbl">Unparsed Runes &amp; Cores</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-val">~10–20 ms</div>
+          <div class="metric-lbl">Warm LuaJIT Live Recalcs</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-val">3 Native OS</div>
+          <div class="metric-lbl">Windows · macOS · Linux</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comparison -->
+    <section id="compare">
+      <div class="sec-head">
+        <h2>Why Plan of Exile 2?</h2>
+        <p>Built on the Path of Building 2 LuaJIT calculation engine with a modern native desktop interface designed around Path of Exile 2's actual in-game workflows.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Area</th>
+              <th>Plan of Exile 2 (v2.0.0)</th>
+              <th>Stock PoB2</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Desktop UI</td>
+              <td><span class="tag-ok">✓</span>Native dark desktop app (WebView2 / WKWebView / GTK4) + optional Classic PoB2 mode</td>
+              <td>Legacy classic UI window only</td>
+            </tr>
+            <tr>
+              <td>Equipment &amp; Stash</td>
+              <td><span class="tag-ok">✓</span>1:1 PoE 2 Paper Doll, backpack grid, Weapon Set I ↔ II, 3-Charm bar, drag-and-drop Rune socketing, roll sliders, &amp; full live hover comparison</td>
+              <td>Text-list slot dropdowns without paper doll or backpack grid</td>
+            </tr>
+            <tr>
+              <td>Skill &amp; Support Slots</td>
+              <td><span class="tag-ok">✓</span>1:1 PoE 2 <code>G</code>-screen Skill Slots with 5-socket linked support bars, drag-and-drop slotting, live Spirit meter, &amp; scored Gem Cutter</td>
+              <td>Nested plain-text skill group lists</td>
+            </tr>
+            <tr>
+              <td>Passive Tree</td>
+              <td><span class="tag-ok">✓</span>1:1 official PoE 2 <code>1_0</code> sprite tree with curved arcs, cascading path tooltips, <code>STR/DEX/INT</code> travel switching, &amp; Locked Node / Delirium Anoint unlock guide</td>
+              <td>Standard tree view without quest or anoint unlock guide</td>
+            </tr>
+            <tr>
+              <td>Live Trade &amp; Economy</td>
+              <td><span class="tag-ok">✓</span>Built-in Trade &amp; Economy tab (<code>poe.ninja</code> rates + official PoE 2 Trade search with 1-click <strong>Compare vs Build</strong> &amp; <strong>+ Stash</strong>)</td>
+              <td>External browser trade workflow</td>
+            </tr>
+            <tr>
+              <td>PoE 2 1.0 Coverage</td>
+              <td><span class="tag-ok">✓</span>Audited 1.0 engine: <code>134 → 0</code> unsupported gems, <code>7 → 0</code> unparsed runes, Repeats &amp; Lucky Damage fixes, plus clean <code>1.0</code> vs <code>Beta</code> pool separation</td>
+              <td>Pending upstream unsupported gems, runes, and mixed legacy pools</td>
+            </tr>
+            <tr>
+              <td>Cross-Platform</td>
+              <td><span class="tag-ok">✓</span>Unified native installers for Windows x64, macOS Apple Silicon &amp; Intel, and Linux x86_64</td>
+              <td>Primarily Windows-focused packaging</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features">
+      <div class="sec-head">
+        <h2>Key Capabilities</h2>
+        <p>Every tab connects to the same persistent LuaJIT PoB2 backend — hover any item, rune, support gem, passive node, or live trade listing to see instant DPS, EHP, and mitigation deltas.</p>
+      </div>
+
+      <div class="feat-grid">
+        <div class="feat-card">
+          <h3>1:1 Paper Doll &amp; Backpack</h3>
+          <p>Official <code>poe2db.tw</code> item and rune artwork cached locally, drag-and-drop equipping and rune slotting, manual <code>(min–max)</code> roll sliders, and conditional item modifier toggles.</p>
+        </div>
+        <div class="feat-card">
+          <h3>Official Sprite Passive Tree</h3>
+          <p>Packs official PoE 2 <code>1_0</code> DDS sprites into cached WebP atlases with curved orbital arcs, cascading multi-node path tooltips, and Campaign Quest / Trial / Delirium Anoint unlock recipes.</p>
+        </div>
+        <div class="feat-card">
+          <h3>G-Screen Skills &amp; Gem Cutter</h3>
+          <p>Weapon-granted and active/spirit skills with linked 5-socket drag-and-drop support bars, per-socket replacement scoring, auto-suggested supports, and authentic PoE 2 gem hover tooltips.</p>
+        </div>
+        <div class="feat-card">
+          <h3>Live Trade &amp; Economy</h3>
+          <p>Live <code>poe.ninja</code> PoE 2 league prices across 12 categories with 7-day sparklines plus embedded official PoE 2 Trade search with 1-click <strong>Compare vs Build</strong> and <strong>Copy Whisper</strong>.</p>
+        </div>
+        <div class="feat-card">
+          <h3>Full PoE 2 1.0 Calculation Audit</h3>
+          <p>Split Hit DPS vs DoT (Poison / Max-Stack Poison / Bleed / Ignite), Repeats and Lucky Hit/Crit fixes, <code>Giant's Blood</code> &amp; <code>Mountain Splitter</code> fixes, and clean <code>1.0</code> vs <code>Beta</code> separation.</p>
+        </div>
+        <div class="feat-card">
+          <h3>Import, Undo/Redo &amp; Debugger</h3>
+          <p>Official PoE 2 Account OAuth character import, Share Code / <code>pobb.in</code> / XML support, full Undo/Redo (<code>Ctrl+Z</code> / <code>Ctrl+Y</code>), and a built-in RPC profiler &amp; Unsupported Mod Audit drawer.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Screenshots -->
+    <section id="screenshots">
+      <div class="sec-head">
+        <h2>Interface Gallery</h2>
+        <p>Click any screenshot to inspect full resolution.</p>
+      </div>
+
+      <div class="gallery-grid">
+        <figure class="shot-card" data-zoom="screenshots/equipment-studio.png">
+          <img src="screenshots/equipment-studio.png" alt="Equipment Paper Doll, Sockets, Roll Ranges and Live Hover Comparison" loading="lazy" width="1024" height="618" />
+          <figcaption class="shot-cap">
+            <strong>1:1 Equipment Paper Doll &amp; Live Hover Comparison</strong>
+            <span>Drag-and-drop gear &amp; rune sockets, Weapon Set I ↔ II, roll sliders, and full better/worse stat deltas.</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot-card" data-zoom="screenshots/passive-tree.png">
+          <img src="screenshots/passive-tree.png" alt="1:1 Official Sprite Passive Tree and Locked Node Anoint Guide" loading="lazy" width="1024" height="618" />
+          <figcaption class="shot-cap">
+            <strong>Official Sprite Passive Tree &amp; Anoint Guide</strong>
+            <span>Curved orbital arcs, cascading path tooltips, Delirium Distilled Emotion recipes, and scored Notable suggestions.</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot-card" data-zoom="screenshots/skills-weapons.png">
+          <img src="screenshots/skills-weapons.png" alt="Skills and Weapons with Linked 5-Socket Support Bars" loading="lazy" width="1024" height="618" />
+          <figcaption class="shot-cap">
+            <strong>Skills &amp; Weapons — 5-Socket Support Chains</strong>
+            <span>Weapon-granted &amp; Active/Spirit skills, drag-and-drop support slotting, and floating PoE 2 gem tooltips.</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot-card" data-zoom="screenshots/calcs-notes.png">
+          <img src="screenshots/calcs-notes.png" alt="Calcs Breakdown and Build Notes" loading="lazy" width="1024" height="618" />
+          <figcaption class="shot-cap">
+            <strong>Calcs &amp; Notes — Offence, Ailments &amp; Defence</strong>
+            <span>Full damage type share, ailment multipliers, max hits, resistance overcap, jewel sockets, and XML-persisted notes.</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Download & Install -->
+    <section id="install">
+      <div class="sec-head">
+        <h2>Download &amp; Quick Install</h2>
+        <p>3 unified release builds for <code>v2.0.0</code> — no Python or LuaJIT setup required on Windows or macOS.</p>
+      </div>
+
+      <div class="install-grid">
+        <div class="install-card">
+          <h3>Windows 10 / 11 (x64)</h3>
+          <p>Double-click the self-contained <code>.exe</code> to launch the dark PoE 2 OSD installer with Desktop &amp; Start Menu shortcuts and an optional checkbox for Classic PoB2 Enhanced.</p>
+          <a class="install-cta" href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-Windows.exe">Download Windows .exe</a>
+        </div>
+
+        <div class="install-card">
+          <h3>macOS (Apple Silicon &amp; Intel)</h3>
+          <p>Unzip and double-click <code>Install Plan of Exile 2.command</code>. Automatically selects Apple Silicon (<code>arm64</code>) or Intel (<code>x64</code>), clears quarantine, and installs to Applications.</p>
+          <a class="install-cta" href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-macOS.zip">Download macOS .zip</a>
+        </div>
+
+        <div class="install-card">
+          <h3>Linux (x86_64 GTK4)</h3>
+          <p>Native dark GTK4 / WebKitGTK 6.0 desktop app and OSD installer with optional Classic PoB2 (<code>pob2</code>) installation:</p>
+          <pre>unzip Plan-of-Exile-2-v2.0.0-Linux.zip
+cd Plan-of-Exile-2
+./install.sh</pre>
+          <a class="install-cta" href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.0.0-enhanced/Plan-of-Exile-2-v2.0.0-Linux.zip">Download Linux .zip</a>
+        </div>
+      </div>
+
+      <div class="note-box">
+        <strong>Optional Classic Mode:</strong> Every installer sets up <strong>Plan of Exile 2</strong> by default and offers an optional checkbox to also install <strong>Classic Path of Building (PoE2) Enhanced</strong> (with <code>Gear Planner</code> &amp; <code>Skill Slots</code> tabs) side-by-side.
+      </div>
+
+      <details class="sha-box">
+        <summary>Verify v2.0.0-enhanced SHA-256 Checksums</summary>
+        <pre>428cc8bacd4c518514d068ed72ea8f05d6177c3f5a68c2dce207bdcb91e87ff3  Plan-of-Exile-2-v2.0.0-Windows.exe
+8d91c6d0e97b03f7804a5f0289c03dc3af1de6b723cdab060455113053a2a3f3  Plan-of-Exile-2-v2.0.0-macOS.zip
+cbe3a1d80bb6c766a19b0a4c7629168de5cd4843a295fe6728f5b848ac8d937d  Plan-of-Exile-2-v2.0.0-Linux.zip</pre>
+      </details>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-grid">
+      <div>
+        <div>
+          <strong>Plan of Exile 2</strong> is an independent MIT-licensed variant built on
+          <a href="https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2" target="_blank" rel="noopener">PathOfBuildingCommunity/PathOfBuilding-PoE2</a>
+          and <a href="https://github.com/Openarl/PathOfBuilding" target="_blank" rel="noopener">Openarl/PathOfBuilding</a>
+          (with optional Classic Linux/macOS bundles packaging <a href="https://github.com/meehl/rusty-path-of-building" target="_blank" rel="noopener">rusty-path-of-building</a>).
+        </div>
+        <div style="margin-top:6px;">Not officially affiliated with Grinding Gear Games or Path of Building Community.</div>
+      </div>
+      <div class="foot-links">
+        <a href="https://github.com/Linuxknows/Plan-of-Exile-2" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Linuxknows/Plan-of-Exile-2/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+        <a href="https://github.com/Linuxknows/Plan-of-Exile-2/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">Third-Party Notices</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" aria-hidden="true">
+    <img id="lightboxImg" src="" alt="Full resolution preview" />
+  </div>
+
+  <script>
+    (function () {
+      const heroImg = document.getElementById("heroPreviewImg");
+      const tabs = document.querySelectorAll(".preview-tab");
+      tabs.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          tabs.forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          heroImg.src = btn.dataset.src;
+          heroImg.alt = btn.dataset.alt || "Plan of Exile 2 preview";
+        });
+      });
+
+      const lb = document.getElementById("lightbox");
+      const lbImg = document.getElementById("lightboxImg");
+      function openZoom(src, alt) {
+        lbImg.src = src;
+        lbImg.alt = alt || "Plan of Exile 2 screenshot";
+        lb.classList.add("open");
+        lb.setAttribute("aria-hidden", "false");
+      }
+      function closeZoom() {
+        lb.classList.remove("open");
+        lb.setAttribute("aria-hidden", "true");
+      }
+
+      document.getElementById("heroPreviewWrap").addEventListener("click", () => {
+        openZoom(heroImg.src, heroImg.alt);
+      });
+      document.querySelectorAll("[data-zoom]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const img = el.querySelector("img");
+          openZoom(el.dataset.zoom, img ? img.alt : "");
+        });
+      });
+      lb.addEventListener("click", closeZoom);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeZoom();
+      });
+    })();
+  </script>
+</body>
+</html>
