@@ -54,7 +54,29 @@ html, body {
   font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: 13px;
   overflow: hidden;
+  -webkit-user-select: none;
   user-select: none;
+}
+
+/* Allow text selection only in explicit text inputs, notes, and copyable logs */
+input, textarea, .cv-notes-area, .code-box, .dv-log-msg {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Prevent WebKitGTK / WKWebView native image or text dragging from hijacking gear drag-and-drop */
+img, [draggable="true"], .item-card, .eq-slot, .socket-tile, .gem-sock {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.item-card[draggable="true"], .eq-slot[draggable="true"], .socket-tile[draggable="true"] {
+  cursor: grab;
+}
+body.poe-dragging, body.poe-dragging * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  cursor: grabbing !important;
 }
 
 /* Custom Antique-Bronze Slim Scrollbars */

@@ -2625,14 +2625,20 @@ function wireEvents() {
         await switchWeaponSet(ws === 1 ? 2 : 1);
         return;
       }
+      const prevSlot = state.selectedSlot;
       state.selectedSlot = slotEl.dataset.slot;
+      if (state.selectedSlot !== prevSlot) {
+        state.catalogType = "ALL";
+      }
       const item = getSlotObj(state.selectedSlot)?.item;
       state.inspectedItemId = item ? item.id : null;
       state.selectedSocketIdx = 1;
+      hideTooltip();
       renderPaperDoll();
       renderInspector();
       if (state.activeTab === "catalog") await loadCatalog(true);
       else if (state.activeTab === "runes") await loadValidRunes(true);
+      else if (state.activeTab === "stash") renderStashTab();
     } catch (_) {}
   });
 
@@ -2787,16 +2793,19 @@ function wireEvents() {
     try {
       if (payload.kind === "CATALOG_ITEM") {
         const r = await rpc("equip_catalog_item", { slotName: targetSlot, source: payload.source, key: payload.key, carryAugments: carry });
+        if (state.selectedSlot !== baseSlot) state.catalogType = "ALL";
         state.selectedSlot = baseSlot;
-        applyNewState(r.state, r.delta, r.item);
+        applyNewState(r.state, r.delta, r.item, { forceSideRefresh: true });
       } else if (payload.kind === "STASH_ITEM") {
         const r = await rpc("equip_item", { slotName: targetSlot, itemId: payload.itemId });
+        if (state.selectedSlot !== baseSlot) state.catalogType = "ALL";
         state.selectedSlot = baseSlot;
-        applyNewState(r.state, r.delta, { id: payload.itemId });
+        applyNewState(r.state, r.delta, { id: payload.itemId }, { forceSideRefresh: true });
       } else if (payload.kind === "EQUIPPED_SLOT" && payload.slotName !== targetSlot) {
         const r = await rpc("swap_slots", { slotA: payload.slotName, slotB: targetSlot });
+        if (state.selectedSlot !== baseSlot) state.catalogType = "ALL";
         state.selectedSlot = baseSlot;
-        applyNewState(r.state, r.delta);
+        applyNewState(r.state, r.delta, null, { forceSideRefresh: true });
       } else if (payload.kind === "RUNE") {
         const dstItem = getSlotObj(baseSlot)?.item;
         if (dstItem && dstItem.canHaveSockets) {
@@ -3113,15 +3122,28 @@ function wireEvents() {
     const card = e.target.closest(".item-card");
     if (!card) return;
     const it = state._renderedCatalog?.[Number(card.dataset.catIdx)];
+    const fallbackSlot = SLOT_LABELS[state.selectedSlot] ? [state.selectedSlot] : [];
     state.dragPayload = {
       kind: "CATALOG_ITEM",
       source: card.dataset.catSource,
       key: card.dataset.catKey,
-      allowedSlots: (it && it.allowedSlots) || [],
+      allowedSlots: (it && Array.isArray(it.allowedSlots) && it.allowedSlots.length) ? it.allowedSlots : fallbackSlot,
     };
     e.dataTransfer.effectAllowed = "copy";
     hideTooltip();
     applyDragTargetHints(state.dragPayload);
+  });
+  catList.addEventListener("dblclick", async (e) => {
+    if (e.target.closest("button")) return;
+    const card = e.target.closest(".item-card[data-cat-idx]");
+    if (!card) return;
+    const it = state._renderedCatalog?.[Number(card.dataset.catIdx)];
+    if (!it) return;
+    try {
+      const carry = document.getElementById("chkCarryAugments").checked;
+      const r = await rpc("equip_catalog_item", { slotName: getActiveSlotName(state.selectedSlot), source: it.catalogSource, key: it.catalogKey, carryAugments: carry });
+      applyNewState(r.state, r.delta, r.item, { forceSideRefresh: true });
+    } catch (_) {}
   });
   catList.addEventListener("mousemove", (e) => {
     const card = e.target.closest(".item-card");

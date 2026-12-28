@@ -6,11 +6,11 @@
 // across Linux Wayland (WebKitGTK), Windows (WebView2), macOS (WKWebView), and browsers.
 
 (function () {
-  const DRAG_THRESHOLD_PX = 6;
+  const DRAG_THRESHOLD_PX = 10;
   const INTERACTIVE_SELECTOR = "button, input, select, textarea, a, label, [data-clear-socket]";
 
   let pending = null; // { source, startX, startY, pointerId }
-  let active = null;  // { source, ghost, lastTarget, validDrop, dataTransfer }
+  let active = null;  // { source, startX, startY, maxDistSq, ghost, lastTarget, validDrop, dataTransfer }
   let suppressNextClickUntil = 0;
 
   function makeMockDataTransfer() {
@@ -123,9 +123,11 @@
     }
 
     const dropEl = performDrop ? document.elementFromPoint(clientX, clientY) : null;
+    let didDrop = false;
     if (performDrop && dropEl) {
       const accepted = dispatchDragEvent(dropEl, "dragover", clientX, clientY, st.dataTransfer);
       if (accepted) {
+        didDrop = true;
         dispatchDragEvent(dropEl, "drop", clientX, clientY, st.dataTransfer);
       }
     } else if (st.lastTarget) {
@@ -135,7 +137,13 @@
     clearAllDragHighlights();
     const dragEndTarget = st.source && st.source.isConnected ? st.source : document.body;
     dispatchDragEvent(dragEndTarget, "dragend", clientX, clientY, st.dataTransfer);
-    suppressNextClickUntil = Date.now() + 260;
+
+    // Only suppress the subsequent click if a real drag happened (dropped or left source element).
+    // Small hand jitter inside the same slot/card should still register as a clean click!
+    const stayedInSource = Boolean(dropEl && st.source && st.source.contains(dropEl));
+    if (didDrop || !stayedInSource || (st.maxDistSq || 0) >= 22 * 22) {
+      suppressNextClickUntil = Date.now() + 220;
+    }
   }
 
   // Block broken native WebKitGTK / HTML5 dragstart so pointer DnD owns the gesture cleanly
@@ -143,6 +151,30 @@
     "dragstart",
     (e) => {
       if (e.isTrusted) {
+        e.preventDefault();
+      }
+    },
+    true
+  );
+
+  // Prevent WebKitGTK / Chromium from starting text highlighting when dragging gear cards or slots
+  window.addEventListener(
+    "selectstart",
+    (e) => {
+      if (e.target && e.target.closest && e.target.closest("input, textarea")) return;
+      if (active || pending || (e.target && findDraggableSource(e.target))) {
+        e.preventDefault();
+      }
+    },
+    true
+  );
+  window.addEventListener(
+    "mousedown",
+    (e) => {
+      if (e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest(INTERACTIVE_SELECTOR)) return;
+      if (findDraggableSource(e.target)) {
+        // Prevent browser text selection while STILL allowing normal click events to fire!
         e.preventDefault();
       }
     },
@@ -203,8 +235,10 @@
       if (pending && !active) {
         const dx = e.clientX - pending.startX;
         const dy = e.clientY - pending.startY;
-        if (dx * dx + dy * dy < DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) return;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) return;
 
+        try { window.getSelection?.()?.removeAllRanges?.(); } catch (_) {}
         const dt = makeMockDataTransfer();
         const canceled = dispatchDragEvent(pending.source, "dragstart", e.clientX, e.clientY, dt);
         if (canceled) {
@@ -216,6 +250,9 @@
         document.body.classList.add("poe-dragging");
         active = {
           source: pending.source,
+          startX: pending.startX,
+          startY: pending.startY,
+          maxDistSq: distSq,
           ghost,
           lastTarget: null,
           validDrop: false,
@@ -225,6 +262,10 @@
       }
 
       if (!active) return;
+      const adx = e.clientX - active.startX;
+      const ady = e.clientY - active.startY;
+      const adistSq = adx * adx + ady * ady;
+      if (adistSq > active.maxDistSq) active.maxDistSq = adistSq;
       e.preventDefault();
       active.ghost.style.transform = `translate3d(${Math.round(e.clientX + 14)}px, ${Math.round(e.clientY + 14)}px, 0)`;
 
