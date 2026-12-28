@@ -72,6 +72,7 @@ const state = {
   catalogItems: [],
   catalogTypes: [],
   catalogScored: false,
+  fitMyLevel: false,
   showBeta: false,
   runeKind: "ALL",
   runeSearch: "",
@@ -746,6 +747,53 @@ function renderPaperDoll() {
   });
 }
 
+function getItemReqInfo(item) {
+  const r = (item && item.requirements) || {};
+  const level = Math.max(0, Math.round(Number(r.level || 0)));
+  const str = Math.max(0, Math.round(Number(r.str || 0)));
+  const dex = Math.max(0, Math.round(Number(r.dex || 0)));
+  const intel = Math.max(0, Math.round(Number(r.int || 0)));
+  const charLvl = Number(state.build?.character?.level || 100);
+  const st = state.build?.stats || {};
+  const charStr = Number(st.str ?? 9999);
+  const charDex = Number(st.dex ?? 9999);
+  const charInt = Number(st.int ?? 9999);
+  const unmetLevel = level > charLvl;
+  const unmetStr = str > charStr;
+  const unmetDex = dex > charDex;
+  const unmetInt = intel > charInt;
+  return {
+    level, str, dex, int: intel,
+    unmetLevel, unmetStr, unmetDex, unmetInt,
+    unmetAny: unmetLevel || unmetStr || unmetDex || unmetInt,
+  };
+}
+
+function formatReqPillHtml(item) {
+  const q = getItemReqInfo(item);
+  if (q.level <= 0 && q.str <= 0 && q.dex <= 0 && q.int <= 0) {
+    return `<span class="req-pill">Lv 1</span>`;
+  }
+  const bits = [];
+  if (q.level > 0) bits.push(`Req Lv ${q.level}`);
+  else bits.push(`Lv 1`);
+  if (q.str > 0) bits.push(`${q.str} Str`);
+  if (q.dex > 0) bits.push(`${q.dex} Dex`);
+  if (q.int > 0) bits.push(`${q.int} Int`);
+  return `<span class="req-pill ${q.unmetAny ? "unmet" : ""}" title="${q.unmetAny ? "Exceeds your character's current Level or Attributes" : "Requirements met"}">${bits.join(" · ")}</span>`;
+}
+
+function formatTooltipReqHtml(item) {
+  const q = getItemReqInfo(item);
+  const parts = [];
+  if (q.level > 0) parts.push(`<span class="${q.unmetLevel ? "txt-neg" : ""}">Level <b>${q.level}</b></span>`);
+  if (q.str > 0) parts.push(`<span class="${q.unmetStr ? "txt-neg" : ""}"><b>${q.str}</b> Str</span>`);
+  if (q.dex > 0) parts.push(`<span class="${q.unmetDex ? "txt-neg" : ""}"><b>${q.dex}</b> Dex</span>`);
+  if (q.int > 0) parts.push(`<span class="${q.unmetInt ? "txt-neg" : ""}"><b>${q.int}</b> Int</span>`);
+  if (!parts.length) return "";
+  return `<div class="tt-req">Requires: ${parts.join(", ")}</div>`;
+}
+
 function renderInspector() {
   const item = getInspectedItem();
   const emptyEl = document.getElementById("inspectorEmpty");
@@ -773,11 +821,31 @@ function renderInspector() {
   document.getElementById("inspTitle").textContent = item.title || item.name;
   document.getElementById("inspBase").textContent = item.baseName + (item.equippedIn ? ` · Equipped in ${SLOT_LABELS[item.equippedIn] || item.equippedIn}` : " · In Stash");
   document.getElementById("inspSetBadge").textContent = item.colShort || item.typeLabel || item.type;
-  document.getElementById("inspIlvl").textContent = `iLvl ${item.itemLevel || 1}`;
+  const reqInfo = getItemReqInfo(item);
+  const reqEl = document.getElementById("inspReqLvl");
+  if (reqEl) {
+    reqEl.textContent = reqInfo.level > 0 ? `Req Lv ${reqInfo.level}` : "Req Lv 1";
+    reqEl.classList.toggle("unmet", reqInfo.unmetLevel);
+    reqEl.title = reqInfo.unmetLevel
+      ? `Requires Level ${reqInfo.level} (your character is Level ${state.build?.character?.level || 1})`
+      : `Requires Level ${reqInfo.level || 1}`;
+  }
+  const ilvlEl = document.getElementById("inspIlvl");
+  if (ilvlEl) {
+    ilvlEl.textContent = item.itemLevel > 0 ? `iLvl ${item.itemLevel}` : "";
+    ilvlEl.classList.toggle("hidden", !(item.itemLevel > 0));
+  }
   document.getElementById("btnUnequipItem").classList.toggle("hidden", !item.equippedIn);
 
   // Base weapon / armour numbers
   const statBits = [];
+  if (reqInfo.str > 0 || reqInfo.dex > 0 || reqInfo.int > 0) {
+    const rParts = [];
+    if (reqInfo.str > 0) rParts.push(`<b class="${reqInfo.unmetStr ? "txt-neg" : ""}">${reqInfo.str} Str</b>`);
+    if (reqInfo.dex > 0) rParts.push(`<b class="${reqInfo.unmetDex ? "txt-neg" : ""}">${reqInfo.dex} Dex</b>`);
+    if (reqInfo.int > 0) rParts.push(`<b class="${reqInfo.unmetInt ? "txt-neg" : ""}">${reqInfo.int} Int</b>`);
+    statBits.push(`Req ${rParts.join(" · ")}`);
+  }
   if (item.weaponData) {
     const w = item.weaponData;
     if (w.totalDps > 0) statBits.push(`DPS <b>${fmtNum(w.totalDps)}</b>`);
@@ -929,7 +997,13 @@ function renderCatalogControls(totalCount) {
 }
 
 function renderCatalogList() {
-  const items = [...(state.catalogItems || [])];
+  const charLvl = Number(state.build?.character?.level || 100);
+  const fitLbl = document.getElementById("lblFitMyLevel");
+  if (fitLbl) fitLbl.textContent = `≤ Lv ${charLvl}`;
+  let items = [...(state.catalogItems || [])];
+  if (state.fitMyLevel) {
+    items = items.filter((it) => getItemReqInfo(it).level <= charLvl);
+  }
   if (state.catalogSort === "hitDps") items.sort((a, b) => (b.hitDpsPct || 0) - (a.hitDpsPct || 0));
   else if (state.catalogSort === "dotDps") items.sort((a, b) => (b.dotDpsPct || 0) - (a.dotDpsPct || 0));
   else if (state.catalogSort === "dps") items.sort((a, b) => (b.dpsPct || 0) - (a.dpsPct || 0));
@@ -939,6 +1013,8 @@ function renderCatalogList() {
   else if (state.catalogSort === "es") items.sort((a, b) => (b.esDelta || 0) - (a.esDelta || 0));
   else if (state.catalogSort === "res") items.sort((a, b) => (b.resDelta || 0) - (a.resDelta || 0));
   else if (state.catalogSort === "ehp") items.sort((a, b) => (b.ehpPct || 0) - (a.ehpPct || 0));
+  else if (state.catalogSort === "reqLevel") items.sort((a, b) => getItemReqInfo(a).level - getItemReqInfo(b).level || (b.score || 0) - (a.score || 0));
+  else if (state.catalogSort === "reqLevelDesc") items.sort((a, b) => getItemReqInfo(b).level - getItemReqInfo(a).level || (b.score || 0) - (a.score || 0));
   else if (state.catalogSort === "name") items.sort((a, b) => (a.title || "").localeCompare(b.title || ""));
   else if (state.catalogSort === "type") items.sort((a, b) => (a.colShort || "").localeCompare(b.colShort || "") || (b.score || 0) - (a.score || 0));
   else items.sort((a, b) => (b.score || 0) - (a.score || 0));
@@ -971,7 +1047,7 @@ function renderCatalogList() {
             <img class="card-art" src="${itemIconUrl(it, state.selectedSlot)}" alt="" loading="lazy" />
             <div style="min-width:0">
               <div class="card-title txt-${esc(it.rarity || "RARE")}">${it.isBeta ? '<span style="color:#aaa">[Beta] </span>' : ""}${esc(it.title || it.name)}</div>
-              <div class="card-sub">${esc(it.baseName)} · <span style="color:#a8c4e8">${esc(it.colShort || it.typeLabel)}</span></div>
+              <div class="card-sub">${esc(it.baseName)} · <span style="color:#a8c4e8">${esc(it.colShort || it.typeLabel)}</span> ${formatReqPillHtml(it)}</div>
             </div>
           </div>
           <div class="card-right" style="flex-wrap:wrap;justify-content:flex-end">${badges.slice(0, 3).join("")}</div>
@@ -1003,7 +1079,7 @@ function renderCatalogList() {
                 <img class="card-art" src="${itemIconUrl(it, state.selectedSlot)}" alt="" loading="lazy" />
                 <div style="min-width:0">
                   <div class="card-title txt-${esc(it.rarity || "RARE")}">${it.isBeta ? '<span style="color:#aaa">[Beta] </span>' : ""}${esc(it.title || it.name)}</div>
-                  <div class="card-sub">${esc(it.baseName)} · <span style="color:#a8c4e8">${esc(it.colShort || it.typeLabel)}</span></div>
+                  <div class="card-sub">${esc(it.baseName)} · <span style="color:#a8c4e8">${esc(it.colShort || it.typeLabel)}</span> ${formatReqPillHtml(it)}</div>
                 </div>
               </div>
             </div>
@@ -1170,12 +1246,16 @@ function renderInventoryGrid() {
     }
     const selCls = state.inspectedItemId === it.id ? "selected" : "";
     const eqCls = it.equippedIn ? "is-equipped" : "";
+    const rq = getItemReqInfo(it);
+    const lvlTag = rq.level > 0
+      ? `<span class="inv-lvl-tag ${rq.unmetLevel ? "unmet" : ""}">Lv ${rq.level}</span>`
+      : "";
     return `
       <div class="inv-tile rarity-${esc(it.rarity || "RARE")} ${selCls} ${eqCls}"
            style="grid-column: span ${span.cols}; grid-row: span ${span.rows};"
            draggable="true"
            data-inv-id="${it.id}">
-        ${it.equippedIn ? `<span class="inv-eq-tag">EQ</span>` : ""}
+        ${it.equippedIn ? `<span class="inv-eq-tag">EQ</span>` : lvlTag}
         ${pipsHtml}
         <img src="${itemIconUrl(it, it.equippedIn || (it.allowedSlots || [])[0] || "")}" alt="${esc(it.title || it.name)}" loading="lazy" />
         <div class="inv-tile-name txt-${esc(it.rarity || "RARE")}">${esc(it.title || it.name)}</div>
@@ -1229,7 +1309,7 @@ function renderStashTab() {
           <img class="card-art" src="${itemIconUrl(it, it.equippedIn || "")}" alt="" loading="lazy" />
           <div style="min-width:0">
             <div class="card-title txt-${esc(it.rarity || "RARE")}">${esc(it.title || it.name)}</div>
-            <div class="card-sub">${esc(it.baseName)} · <span style="color:#a8c4e8">${esc(it.colShort || it.typeLabel)}</span></div>
+            <div class="card-sub">${esc(it.baseName)} · <span style="color:#a8c4e8">${esc(it.colShort || it.typeLabel)}</span> ${formatReqPillHtml(it)}</div>
           </div>
         </div>
         <div class="card-right">
@@ -1435,6 +1515,11 @@ function showItemTooltip(item, ev, delta = null, compareCtx = null) {
     props.push(`Sockets: <b>${item.itemSocketCount}</b>${filled.length ? ` (${esc(filled.join(", "))})` : ""}`);
   }
 
+  if (item.itemLevel > 0) {
+    props.push(`Item Level: <b>${item.itemLevel}</b>`);
+  }
+  const reqHtml = formatTooltipReqHtml(item);
+
   const modsHtml = (item.mods || []).map((m) => {
     const rng = m.minVal != null && m.maxVal != null ? `<span class="tt-mod-range">[${m.minVal}–${m.maxVal}]</span>` : "";
     return `<div class="tt-mod ${esc(m.section)}">${esc(m.rolledLine)}${rng}</div>`;
@@ -1450,6 +1535,7 @@ function showItemTooltip(item, ev, delta = null, compareCtx = null) {
     <div class="tt-body">
       <img class="tt-art" src="${itemIconUrl(item, item.equippedIn || state.selectedSlot)}" alt="" />
       ${props.length ? props.map((p) => `<div class="tt-prop">${p}</div>`).join("") + `<div class="tt-sep"></div>` : ""}
+      ${reqHtml ? reqHtml + `<div class="tt-sep"></div>` : ""}
       ${modsHtml || `<div class="tt-prop">Normal Base Item</div>`}
     </div>
     ${deltaHtml}
@@ -2269,6 +2355,10 @@ function wireEvents() {
   });
   document.getElementById("catalogSortSelect").addEventListener("change", (e) => {
     state.catalogSort = e.target.value;
+    renderCatalogList();
+  });
+  document.getElementById("chkFitMyLevel")?.addEventListener("change", (e) => {
+    state.fitMyLevel = e.target.checked;
     renderCatalogList();
   });
   document.getElementById("btnScoreCatalog").addEventListener("click", () => loadCatalog(true));

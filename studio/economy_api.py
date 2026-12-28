@@ -391,6 +391,23 @@ class EconomyTradeClient:
                 online = acct.get("online") or {}
                 frame = int(item.get("frameType", 2) or 2)
                 rarity_map = {0: "NORMAL", 1: "MAGIC", 2: "RARE", 3: "UNIQUE", 4: "GEM", 5: "CURRENCY"}
+                req_lvl, req_str, req_dex, req_int = 0, 0, 0, 0
+                for rq in item.get("requirements") or []:
+                    rname = _clean_trade_mod(rq.get("name", "")).lower()
+                    rvals = rq.get("values") or []
+                    rv = 0
+                    if rvals and isinstance(rvals[0], (list, tuple)) and rvals[0]:
+                        mnum = re.search(r"\d+", str(rvals[0][0]))
+                        if mnum:
+                            rv = int(mnum.group(0))
+                    if "level" in rname:
+                        req_lvl = rv
+                    elif "str" in rname:
+                        req_str = rv
+                    elif "dex" in rname:
+                        req_dex = rv
+                    elif "int" in rname:
+                        req_int = rv
 
                 listings.append({
                     "id": str(entry.get("id") or ""),
@@ -398,6 +415,10 @@ class EconomyTradeClient:
                     "baseType": str(item.get("baseType") or item.get("typeLine") or ""),
                     "rarity": rarity_map.get(frame, "RARE"),
                     "ilvl": int(item.get("ilvl") or 0),
+                    "reqLevel": req_lvl,
+                    "reqStr": req_str,
+                    "reqDex": req_dex,
+                    "reqInt": req_int,
                     "corrupted": bool(item.get("corrupted", False)),
                     "icon": str(item.get("icon") or ""),
                     "sockets": len(item.get("sockets") or []),

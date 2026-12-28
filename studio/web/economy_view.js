@@ -497,8 +497,17 @@
       return;
     }
 
+    const charLvl = Number(window.StudioBridge?.getState?.()?.character?.level || 100);
     listEl.innerHTML = listings.map(it => {
       const priceStr = it.priceAmount != null ? `${it.priceAmount} ${it.priceCurrency}` : "Unpriced";
+      const reqParts = [];
+      if (it.reqLevel > 0) reqParts.push(`Req Lv ${it.reqLevel}`);
+      if (it.reqStr > 0) reqParts.push(`${it.reqStr} Str`);
+      if (it.reqDex > 0) reqParts.push(`${it.reqDex} Dex`);
+      if (it.reqInt > 0) reqParts.push(`${it.reqInt} Int`);
+      const reqBadge = reqParts.length
+        ? ` <span class="req-pill ${it.reqLevel > charLvl ? "unmet" : ""}">${esc(reqParts.join(" · "))}</span>`
+        : "";
       const allMods = [
         ...(it.enchantMods || []).map(m => `<div class="tm-mod enchant">${esc(m)}</div>`),
         ...(it.runeMods || []).map(m => `<div class="tm-mod rune">${esc(m)}</div>`),
@@ -532,7 +541,7 @@
             ${it.icon ? `<img class="tc-icon" src="${esc(it.icon)}" loading="lazy" alt="" />` : ""}
             <div class="tc-title-col">
               <div class="tc-name rar-${esc(it.rarity)}">${esc(it.name)}${it.corrupted ? ` <span class="tc-corrupt">Corrupted</span>` : ""}</div>
-              <div class="tc-base">${esc(it.baseType)} · iLvl ${it.ilvl || "—"}${it.sockets ? ` · ${it.sockets} Socket${it.sockets > 1 ? "s" : ""}` : ""}</div>
+              <div class="tc-base">${esc(it.baseType)} · iLvl ${it.ilvl || "—"}${it.sockets ? ` · ${it.sockets} Socket${it.sockets > 1 ? "s" : ""}` : ""}${reqBadge}</div>
             </div>
             <div class="tc-price-col">
               <div class="tc-price">${esc(priceStr)}</div>

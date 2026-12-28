@@ -237,6 +237,7 @@
               </div>
               <div class="insp-header-badges">
                 <span id="inspSetBadge" class="type-pill">Type</span>
+                <span id="inspReqLvl" class="req-pill">Req Lv 1</span>
                 <span id="inspIlvl" class="ilvl-pill">iLvl 80</span>
                 <button id="btnUnequipItem" class="poe-btn sm danger">Unequip</button>
               </div>
@@ -332,9 +333,15 @@
                 <option value="res">Sort: Resistances</option>
                 <option value="ehp">Sort: Total EHP %</option>
                 <option value="type">Sort: Weapon / Armour Set</option>
+                <option value="reqLevel">Sort: Req Level (Low→High)</option>
+                <option value="reqLevelDesc">Sort: Req Level (High→Low)</option>
                 <option value="name">Sort: Name A–Z</option>
               </select>
               <button id="btnScoreCatalog" class="poe-btn sm gold" title="Run live PoB2 calculation to score DPS & EHP deltas for this slot">⚡ Score Live</button>
+              <label class="poe-check sm" title="Only show items your character can equip at their current level">
+                <input type="checkbox" id="chkFitMyLevel" />
+                <span id="lblFitMyLevel">My Lv</span>
+              </label>
               <label class="poe-check sm">
                 <input type="checkbox" id="chkShowBeta" />
                 <span>Beta</span>

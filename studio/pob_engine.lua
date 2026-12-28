@@ -993,13 +993,14 @@ local function serializeItem(item, slotMap)
 		}
 	end
 
-	-- Requirements
+	-- Requirements (fall back to base item requirements for plain/unrolled items)
 	local req = item.requirements or {}
+	local baseReq = (item.base and item.base.req) or {}
 	local reqOut = {
-		level = safeNum(req.level),
-		str = safeNum(req.strMod or req.str),
-		dex = safeNum(req.dexMod or req.dex),
-		int = safeNum(req.intMod or req.int),
+		level = m_max(safeNum(req.level), safeNum(baseReq.level)),
+		str = safeNum(req.strMod or req.str or baseReq.str),
+		dex = safeNum(req.dexMod or req.dex or baseReq.dex),
+		int = safeNum(req.intMod or req.int or baseReq.int),
 	}
 
 	-- Anoints
