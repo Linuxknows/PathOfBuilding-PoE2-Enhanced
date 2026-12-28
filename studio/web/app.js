@@ -2405,8 +2405,11 @@ function wireEvents() {
       showToast(`<span class="txt-neg">${esc(err?.message || "Sign-in failed")}</span>`);
     }
   });
-  document.getElementById("btnLoadChars")?.addEventListener("click", async () => {
+  document.getElementById("btnLoadChars")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    if (btn && btn.disabled) return;
     const listEl = document.getElementById("importCharList");
+    if (btn) btn.disabled = true;
     listEl.innerHTML = `<div class="hint-line" style="padding:12px">Loading characters from api.pathofexile.com…</div>`;
     try {
       const r = await fetch("/api/import/characters").then((x) => x.json());
@@ -2428,6 +2431,8 @@ function wireEvents() {
       `).join("");
     } catch (err) {
       listEl.innerHTML = `<div class="alert-item danger">${esc(err.message)}</div>`;
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
   document.getElementById("importCharList")?.addEventListener("click", (e) => {
@@ -2442,8 +2447,11 @@ function wireEvents() {
     const sel = document.getElementById("buildSelect");
     sel.innerHTML = state.builds.map((b) => `<option value="${esc(b)}" ${b === (activeName || bList.currentBuild) ? "selected" : ""}>${esc(b.replace(/\.xml$/i, ""))}</option>`).join("");
   };
-  document.getElementById("btnConfirmImportChar")?.addEventListener("click", async () => {
+  document.getElementById("btnConfirmImportChar")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    if (btn && btn.disabled) return;
     if (!selectedImportChar) { showToast(`<span class="txt-neg">Select a character first.</span>`); return; }
+    if (btn) btn.disabled = true;
     setStatus("busy", "Importing character…");
     try {
       const r = await fetch("/api/import/character", {
@@ -2467,6 +2475,8 @@ function wireEvents() {
     } catch (err) {
       setStatus("error", err.message);
       showToast(`<span class="txt-neg">${esc(err.message)}</span>`);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
   document.getElementById("btnConfirmImportCode")?.addEventListener("click", async () => {

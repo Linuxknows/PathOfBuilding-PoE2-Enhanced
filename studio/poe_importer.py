@@ -124,6 +124,9 @@ class PoEImporter:
         self._lock = threading.RLock()
         self._oauth_server: HTTPServer | None = None
         self._oauth_timer: threading.Timer | None = None
+        self._rate_limited_until: float = 0.0
+        self._char_list_cache: tuple[float, list[dict[str, Any]]] | None = None
+        self._char_detail_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     # ---------------- Settings.xml Token Storage ----------------
     def _read_tokens(self) -> dict[str, Any]:
@@ -260,7 +263,15 @@ class PoEImporter:
             raise RuntimeError("Not signed in to Path of Exile. Click 'Sign in with Path of Exile' first.")
 
     # ---------------- Official PoE 2 Character API ----------------
-    def _api_get(self, endpoint: str, _retried: bool = False) -> dict[str, Any]:
+    def _api_get(self, endpoint: str, _retried: bool = False, _rate_retried: bool = False) -> dict[str, Any]:
+        now = time.time()
+        wait_left = self._rate_limited_until - now
+        if wait_left > 0.25:
+            secs = max(1, int(wait_left + 0.99))
+            raise RuntimeError(
+                f"Path of Exile API rate limit cooldown — please wait {secs}s before trying again."
+            )
+
         token = self._ensure_valid_token(force_refresh=_retried)
         url = f"{POE_API_BASE}{endpoint}"
         req = urllib.request.Request(
@@ -281,14 +292,37 @@ class PoEImporter:
             body = exc.read(400).decode("utf-8", "ignore")[:300]
             if exc.code == 401:
                 if not _retried and self._read_tokens().get("refreshToken"):
-                    return self._api_get(endpoint, _retried=True)
+                    return self._api_get(endpoint, _retried=True, _rate_retried=_rate_retried)
                 raise RuntimeError("Path of Exile session expired (401). Please click 'Sign in with Path of Exile'.") from exc
+            if exc.code == 429:
+                retry_hdr = exc.headers.get("Retry-After") if exc.headers else None
+                try:
+                    retry_after = max(1, min(300, int(float(retry_hdr)))) if retry_hdr else 15
+                except (TypeError, ValueError):
+                    retry_after = 15
+                if not _rate_retried and retry_after <= 4:
+                    time.sleep(retry_after + 0.25)
+                    return self._api_get(endpoint, _retried=_retried, _rate_retried=True)
+                self._rate_limited_until = time.time() + retry_after
+                raise RuntimeError(
+                    f"Path of Exile API rate limit reached — GGG requires waiting {retry_after}s before retrying."
+                ) from exc
             raise RuntimeError(f"Path of Exile API error {exc.code}: {body or exc.reason}") from exc
         except urllib.error.URLError as exc:
             raise RuntimeError(f"Could not reach api.pathofexile.com: {exc.reason}") from exc
 
     def list_characters(self) -> dict[str, Any]:
-        data = self._api_get("/character/poe2")
+        now = time.time()
+        with self._lock:
+            cached = self._char_list_cache
+        if cached and (now - cached[0]) < 60.0:
+            return {"characters": cached[1], "auth": self.get_auth_status(), "cached": True}
+        try:
+            data = self._api_get("/character/poe2")
+        except RuntimeError:
+            if cached:
+                return {"characters": cached[1], "auth": self.get_auth_status(), "cached": True}
+            raise
         chars = data.get("characters") or []
         cleaned = []
         for c in chars:
@@ -302,13 +336,23 @@ class PoEImporter:
                 }
             )
         cleaned.sort(key=lambda x: (-x["level"], x["name"].lower()))
+        with self._lock:
+            self._char_list_cache = (time.time(), cleaned)
         return {"characters": cleaned, "auth": self.get_auth_status()}
 
     def fetch_character(self, char_name: str) -> dict[str, Any]:
         if not char_name:
             raise ValueError("Character name is required.")
+        now = time.time()
+        with self._lock:
+            cached = self._char_detail_cache.get(char_name)
+        if cached and (now - cached[0]) < 30.0:
+            return cached[1]
         enc = urllib.parse.quote(char_name, safe="")
-        return self._api_get(f"/character/poe2/{enc}")
+        data = self._api_get(f"/character/poe2/{enc}")
+        with self._lock:
+            self._char_detail_cache[char_name] = (time.time(), data)
+        return data
 
     # ---------------- PKCE OAuth Sign-In Flow ----------------
     def _shutdown_oauth_server(self, target_srv: HTTPServer | None = None) -> None:
