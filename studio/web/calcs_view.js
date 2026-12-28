@@ -2,7 +2,13 @@
 // Mirrors original PoB2 CalcsTab + NotesTab with live engine breakdown & XML-persisted notes.
 (function () {
   const B = () => window.StudioBridge;
-  const esc = (s) => (B()?.esc ? B().esc(s) : String(s ?? ""));
+  const esc = (s) => (
+    B()?.esc
+      ? B().esc(s)
+      : String(s ?? "").replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        }[c]))
+  );
   const fmtNum = (n) => (B()?.fmtNum ? B().fmtNum(n) : String(Math.round(Number(n) || 0)));
 
   const cv = {
@@ -10,6 +16,9 @@
     initialized: false,
     lastRev: null,
     calcs: null,
+    weights: null,
+    weightsKey: null,
+    weightsLoading: false,
     notesText: "",
     notesLoadedForBuild: null,
     loading: false,
@@ -118,6 +127,51 @@
         background: #0b0e16;
         border: 1px solid var(--border-dim);
         font-size: 11.5px;
+        transition: border-color 0.14s, background 0.14s;
+      }
+      .cv-jewel-row:hover {
+        border-color: var(--border-gold);
+        background: #121622;
+      }
+      .cv-jewel-main { min-width: 0; flex: 1; cursor: pointer; }
+      .cv-jewel-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+      .cv-weights-list { display: flex; flex-direction: column; gap: 6px; }
+      .cv-weight-row {
+        display: grid;
+        grid-template-columns: minmax(120px, 1.1fr) minmax(90px, 1.2fr) 128px;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 6px;
+        border-radius: 4px;
+        background: #0b0d14;
+        border: 1px solid rgba(255, 255, 255, 0.05);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+      .cv-weight-lbl {
+        color: var(--text-main);
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .cv-weight-bars { display: flex; flex-direction: column; gap: 3px; }
+      .cv-bar-track {
+        height: 6px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.06);
+        overflow: hidden;
+      }
+      .cv-bar-fill { height: 100%; border-radius: 3px; transition: width 0.2s ease; }
+      .cv-bar-fill.dps { background: linear-gradient(90deg, #b88a3c, #f5d89a); }
+      .cv-bar-fill.ehp { background: linear-gradient(90deg, #2d8f5e, #5bd98b); }
+      .cv-weight-vals {
+        display: flex;
+        justify-content: flex-end;
+        gap: 6px;
+        font-size: 10.5px;
+        font-weight: 700;
+        white-space: nowrap;
       }
       .cv-notes-area {
         width: 100%;
@@ -156,6 +210,14 @@
             </div>
             <div id="cvDefenceBody"><div class="hint-line">Loading defence breakdown…</div></div>
           </div>
+
+          <div class="cv-card">
+            <div class="cv-card-head">
+              <span class="cv-card-title">Stat Scaling Weights ("Next Best Stat")</span>
+              <span class="hint-line" id="cvWeightsMeta">Live DPS &amp; EHP impact per unit</span>
+            </div>
+            <div id="cvWeightsBody"><div class="hint-line">Calculating marginal stat weights…</div></div>
+          </div>
         </div>
 
         <div class="cv-col">
@@ -179,6 +241,27 @@
     `;
 
     cv.rootEl.querySelector("#cvRefreshBtn")?.addEventListener("click", () => loadAll(true));
+    cv.rootEl.querySelector("#cvJewelsBody")?.addEventListener("click", (e) => {
+      const inspBtn = e.target.closest("[data-cv-inspect-item]");
+      if (inspBtn) {
+        const itemId = Number(inspBtn.dataset.cvInspectItem);
+        if (itemId) B().inspectItemById?.(itemId);
+        return;
+      }
+      const locBtn = e.target.closest("[data-cv-locate-node]");
+      if (locBtn) {
+        const nodeId = locBtn.dataset.cvLocateNode;
+        if (nodeId) B().locateTreeNode?.(nodeId);
+        return;
+      }
+      const rowMain = e.target.closest(".cv-jewel-main");
+      if (rowMain) {
+        const itemId = Number(rowMain.dataset.cvRowItem || 0);
+        const nodeId = rowMain.dataset.cvRowNode;
+        if (itemId) B().inspectItemById?.(itemId);
+        else if (nodeId) B().locateTreeNode?.(nodeId);
+      }
+    });
     cv.rootEl.querySelector("#cvSaveNotesBtn")?.addEventListener("click", async () => {
       const text = cv.rootEl.querySelector("#cvNotesArea")?.value || "";
       try {
@@ -255,11 +338,39 @@
           <div class="cv-kv"><span class="k">Total DoT DPS</span><span class="v" style="color:#d07ef2">${fmtNum(off.dotDps)}</span></div>
           <div class="cv-kv"><span class="k">Poison DPS (Current / Max)</span><span class="v">${fmtNum(psn.dps ?? ail.poisonDps)} / ${fmtNum(psn.maxStackDps ?? ail.poisonMaxStackDps)}</span></div>
           <div class="cv-kv"><span class="k">Poison Stacks / Duration</span><span class="v">${Math.round(psn.maxStacks ?? ail.poisonStacksMax ?? 0)}× · ${Number(psn.duration ?? ail.poisonDuration ?? 0).toFixed(2)}s (${Math.round(psn.chance ?? ail.poisonChance ?? 0)}%)</span></div>
-          <div class="cv-kv"><span class="k">Bleed DPS / Chance</span><span class="v">${fmtNum(bld.dps ?? ail.bleedDps)} (${Math.round(bld.chance ?? ail.bleedChance ?? 0)}%)</span></div>
+          <div class="cv-kv"><span class="k">Bleed DPS / Chance</span><span class="v" style="color:#ec6d6d">${fmtNum(bld.dps ?? ail.bleedDps)} (${Math.round(bld.chance ?? ail.bleedChance ?? 0)}%)</span></div>
+          ${(bld.damage || bld.duration) ? `<div class="cv-kv"><span class="k">Bleed Total Dmg / Duration</span><span class="v">${fmtNum(bld.damage)} · ${Number(bld.duration || 0).toFixed(2)}s</span></div>` : ""}
           <div class="cv-kv"><span class="k">Ignite DPS / Chance</span><span class="v">${fmtNum(ign.dps ?? ail.igniteDps)} (${Math.round(ign.chance ?? ail.igniteChance ?? 0)}%)</span></div>
-          <div class="cv-kv"><span class="k">Impale DPS / Chance</span><span class="v">${fmtNum(imp.dps ?? ail.impaleDps)} (${Math.round(imp.chance ?? 0)}%)</span></div>
+          ${(imp.dps || imp.storedDamage) ? `<div class="cv-kv"><span class="k">Impale DPS / Stored</span><span class="v">${fmtNum(imp.dps)} (${Math.round(imp.storedDamage || 0)}%)</span></div>` : ""}
         </div>
       </div>
+      ${(() => {
+        const aoe = off.aoe || {};
+        const r = Number(aoe.radius || off.aoeRadius || 0);
+        const modPct = Math.round((aoe.aoeMod || 1) * 100);
+        const effT = aoe.effectiveTargets || 1;
+        const maxR = aoe.maxReach || 1;
+        const ov = aoe.overlap || 1;
+        const pack = aoe.packSize || 8;
+        return `
+        <div class="cv-stat-box" style="margin-top:8px;border-left:3px solid #48b8d0">
+          <h4 style="color:#6fd3e8">AoE &amp; Pack Clear Calculator (${effT}/${pack} enemies · ${ov}× overlap)</h4>
+          <div class="cv-grid-2">
+            <div>
+              <div class="cv-kv"><span class="k">Total AoE Pack DPS</span><span class="v" style="color:#9be8f7">${fmtNum(aoe.aoeTotalDps)}</span></div>
+              <div class="cv-kv"><span class="k">AoE Hit DPS (${effT}×${ov})</span><span class="v">${fmtNum(aoe.aoeHitDps)}</span></div>
+              <div class="cv-kv"><span class="k">AoE DoT DPS (${effT} targets)</span><span class="v" style="color:#d07ef2">${fmtNum(aoe.aoeDotDps)}</span></div>
+              <div class="cv-kv"><span class="k">Total Damage / Press</span><span class="v" style="color:var(--gold-bright)">${fmtNum(aoe.aoeDamagePerUse)}</span></div>
+            </div>
+            <div>
+              <div class="cv-kv"><span class="k">AoE Radius / Area</span><span class="v">${r > 0 ? `${r.toFixed(1)}m (${Number(aoe.areaSqM || 0).toFixed(1)} m²)` : (aoe.isArea ? "Melee / Sweep AoE" : "Single-Target / Proj")}</span></div>
+              <div class="cv-kv"><span class="k">Area of Effect Modifier</span><span class="v">${modPct}%</span></div>
+              <div class="cv-kv"><span class="k">Estimated Max Reach</span><span class="v">${maxR} enemies</span></div>
+              <div class="cv-kv"><span class="k">Multi-Target Stats</span><span class="v">Proj ${aoe.projectiles || 1}${aoe.fork ? ` · Fork ${aoe.fork}` : ""}${aoe.chain ? ` · Chain ${aoe.chain}` : ""}${aoe.pierce ? ` · Pierce ${aoe.pierce >= 99 ? "All" : aoe.pierce}` : ""}${aoe.split ? ` · Split ${aoe.split}` : ""}</span></div>
+            </div>
+          </div>
+        </div>`;
+      })()}
     `;
 
     const def = c.defence || {};
@@ -281,7 +392,7 @@
           <h4>Pools &amp; Recovery</h4>
           <div class="cv-kv"><span class="k">Max Life (% Inc)</span><span class="v pob-c-life">${fmtNum(life.total ?? def.life)}${life.incPct ? ` (${life.incPct > 0 ? "+" : ""}${Math.round(life.incPct)}%)` : ""}</span></div>
           <div class="cv-kv"><span class="k">Life Regen / Leech</span><span class="v">${Number(reg.life ?? def.lifeRegen ?? 0).toFixed(1)}/s · ${Number(lch.lifeRate ?? def.lifeLeechRate ?? 0).toFixed(1)}/s</span></div>
-          <div class="cv-kv"><span class="k">Energy Shield (% Inc)</span><span class="v pob-c-es">${fmtNum(es.total ?? def.es)}${es.incPct ? ` (+${Math.round(es.incPct)}%)` : ""}</span></div>
+          <div class="cv-kv"><span class="k">Energy Shield (% Inc)</span><span class="v pob-c-es">${fmtNum(es.total ?? def.es)}${es.incPct ? ` (${es.incPct > 0 ? "+" : ""}${Math.round(es.incPct)}%)` : ""}</span></div>
           <div class="cv-kv"><span class="k">ES Regen / Recharge</span><span class="v">${Number(reg.es ?? def.esRegen ?? 0).toFixed(1)}/s · ${Number(es.recharge ?? def.esRecharge ?? 0).toFixed(1)}/s</span></div>
           <div class="cv-kv"><span class="k">Mana / Regen</span><span class="v pob-c-mana">${fmtNum(mana.total ?? def.mana)} (${Number(reg.mana ?? def.manaRegen ?? 0).toFixed(1)}/s)</span></div>
           <div class="cv-kv"><span class="k">Spirit (Unreserved / Total)</span><span class="v pob-c-spirit">${Math.round(spirit.unreserved ?? def.spiritUnreserved ?? 0)} / ${Math.round(spirit.total ?? def.spirit ?? 0)}</span></div>
@@ -303,18 +414,109 @@
     if (jCnt) jCnt.textContent = `${jewels.length} allocated socket${jewels.length === 1 ? "" : "s"}`;
     if (jewEl) {
       jewEl.innerHTML = jewels.length
-        ? jewels.map((j) => `
-            <div class="cv-jewel-row">
-              <div>
-                <div style="font-weight:700" class="${j.item ? `txt-${esc(j.item.rarity || "RARE")}` : ""}">
-                  ${j.item ? esc(j.item.title || j.item.name) : "Empty Jewel Socket"}
+        ? jewels.map((j) => {
+            const itemId = j.itemId || j.item?.id || "";
+            const nodeId = j.nodeId != null ? String(j.nodeId) : "";
+            return `
+              <div class="cv-jewel-row">
+                <div class="cv-jewel-main" data-cv-row-item="${esc(itemId)}" data-cv-row-node="${esc(nodeId)}" title="${itemId ? "Click to inspect Jewel in Roll Editor" : "Click to locate empty Jewel Socket on Passive Tree"}">
+                  <div style="font-weight:700" class="${j.item ? `txt-${esc(j.item.rarity || "RARE")}` : ""}">
+                    ${j.item ? esc(j.item.title || j.item.name) : "Empty Jewel Socket"}
+                  </div>
+                  <div class="hint-line">${esc(j.slotName)}${j.item?.baseName ? ` · ${esc(j.item.baseName)}` : ""}</div>
                 </div>
-                <div class="hint-line">${esc(j.slotName)}${j.item?.baseName ? ` · ${esc(j.item.baseName)}` : ""}</div>
+                <div class="cv-jewel-actions">
+                  ${itemId ? `<button class="poe-btn xs gold" data-cv-inspect-item="${esc(itemId)}" title="Inspect Jewel in Equipment Editor">Inspect</button>` : `<span class="type-pill">Empty</span>`}
+                  ${nodeId ? `<button class="poe-btn xs" data-cv-locate-node="${esc(nodeId)}" title="Locate this Jewel Socket on the Passive Tree">Tree</button>` : ""}
+                </div>
               </div>
-              <span class="type-pill">${j.item ? "Socketed" : "Empty"}</span>
-            </div>
-          `).join("")
+            `;
+          }).join("")
         : `<div class="hint-line">No allocated Passive Tree Jewel Sockets in this build yet.</div>`;
+    }
+  }
+
+  function renderStatWeights() {
+    const body = cv.rootEl?.querySelector("#cvWeightsBody");
+    if (!body) return;
+    if (cv.weightsLoading && !cv.weights) {
+      body.innerHTML = `<div class="hint-line">Calculating marginal stat weights via PoB2 engine…</div>`;
+      return;
+    }
+    const rawList = Array.isArray(cv.weights)
+      ? cv.weights
+      : (Array.isArray(cv.weights?.weights) ? cv.weights.weights : (Array.isArray(cv.weights?.stats) ? cv.weights.stats : []));
+    if (!rawList.length) {
+      body.innerHTML = `<div class="hint-line">Marginal stat weights unavailable for the current build state.</div>`;
+      return;
+    }
+    const rows = rawList.map((w) => {
+      const dpsPct = Number(w.dpsPct ?? w.combinedDpsPct ?? w.offPct ?? 0);
+      const ehpPct = Number(w.ehpPct ?? w.defPct ?? 0);
+      return {
+        label: w.label || w.name || w.modLine || "Stat",
+        modLine: w.modLine || w.line || "",
+        dpsPct,
+        ehpPct,
+        best: Math.max(Math.abs(dpsPct), Math.abs(ehpPct)),
+      };
+    }).filter((r) => r.best >= 0.05);
+    rows.sort((a, b) => Math.max(b.dpsPct, b.ehpPct) - Math.max(a.dpsPct, a.ehpPct));
+    if (!rows.length) {
+      body.innerHTML = `<div class="hint-line">No measurable DPS or EHP scaling detected for test stat increments.</div>`;
+      return;
+    }
+    const maxDps = Math.max(0.1, ...rows.map((r) => Math.max(0, r.dpsPct)));
+    const maxEhp = Math.max(0.1, ...rows.map((r) => Math.max(0, r.ehpPct)));
+
+    body.innerHTML = `
+      <div class="cv-weights-list">
+        ${rows.slice(0, 14).map((r) => {
+          const dpsW = r.dpsPct > 0 ? Math.min(100, (r.dpsPct / maxDps) * 100) : 0;
+          const ehpW = r.ehpPct > 0 ? Math.min(100, (r.ehpPct / maxEhp) * 100) : 0;
+          const dpsTxt = Math.abs(r.dpsPct) >= 0.05
+            ? `<span style="color:${r.dpsPct >= 0 ? "var(--gold-bright)" : "var(--neg)"}">${r.dpsPct > 0 ? "+" : ""}${r.dpsPct.toFixed(1)}% DPS</span>`
+            : "";
+          const ehpTxt = Math.abs(r.ehpPct) >= 0.05
+            ? `<span style="color:${r.ehpPct >= 0 ? "var(--pos)" : "var(--neg)"}">${r.ehpPct > 0 ? "+" : ""}${r.ehpPct.toFixed(1)}% EHP</span>`
+            : "";
+          return `
+            <div class="cv-weight-row" title="${esc(r.modLine || r.label)}">
+              <div class="cv-weight-lbl">${esc(r.label)}</div>
+              <div class="cv-weight-bars">
+                ${dpsW > 0 ? `<div class="cv-bar-track"><div class="cv-bar-fill dps" style="width:${dpsW.toFixed(1)}%"></div></div>` : ""}
+                ${ehpW > 0 ? `<div class="cv-bar-track"><div class="cv-bar-fill ehp" style="width:${ehpW.toFixed(1)}%"></div></div>` : ""}
+              </div>
+              <div class="cv-weight-vals">${dpsTxt}${ehpTxt}</div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  async function loadStatWeights(force = false) {
+    const st = B().getState?.();
+    const rev = st?.outputRevision ?? 0;
+    const ws = st?.character?.weaponSet || 1;
+    const key = `${rev}:${ws}`;
+    if (!force && cv.weightsKey === key && cv.weights) {
+      renderStatWeights();
+      return;
+    }
+    if (cv.weightsLoading) return;
+    cv.weightsLoading = true;
+    renderStatWeights();
+    try {
+      const res = await B().rpcQuiet("get_stat_weights", {});
+      cv.weights = res;
+      cv.weightsKey = key;
+    } catch (_) {
+      cv.weights = null;
+      cv.weightsKey = key;
+    } finally {
+      cv.weightsLoading = false;
+      renderStatWeights();
     }
   }
 
@@ -325,6 +527,7 @@
     const bName = st?.buildName || "";
     if (!force && cv.lastRev === rev && cv.calcs) {
       renderCalcs();
+      loadStatWeights(false);
       return;
     }
     cv.loading = true;
@@ -343,6 +546,7 @@
         if (ta) ta.value = cv.notesText;
       }
       renderCalcs();
+      loadStatWeights(force);
     } catch (_) {
     } finally {
       cv.loading = false;

@@ -51,7 +51,7 @@ fi
 # Ask user whether they also want the OPTIONAL Classic Path of Building (PoE2) Enhanced
 INSTALL_CLASSIC=0
 if [[ -f "$SRC_RUSTY" ]]; then
-    PROMPT_CHOICE="$(osascript -e 'button returned of (display dialog "Install Plan of Exile 2 (v2.0.0) into Applications?\n\nOptional: You can also install Classic Path of Building (PoE2) Enhanced (classic PoB2 window with Gear Planner & Skill Slots) alongside Plan of Exile 2." with title "Plan of Exile 2 Installer" buttons {"Cancel", "Install Both (+ Classic PoB2)", "Plan of Exile 2 Only"} default button "Plan of Exile 2 Only")' 2>/dev/null || echo "FALLBACK")"
+    PROMPT_CHOICE="$(osascript -e 'button returned of (display dialog "Install Plan of Exile 2 (v2.1.0) into Applications?\n\nOptional: You can also install Classic Path of Building (PoE2) Enhanced (classic PoB2 window with Gear Planner & Skill Slots) alongside Plan of Exile 2." with title "Plan of Exile 2 Installer" buttons {"Cancel", "Install Both (+ Classic PoB2)", "Plan of Exile 2 Only"} default button "Plan of Exile 2 Only")' 2>/dev/null || echo "FALLBACK")"
     if [[ "$PROMPT_CHOICE" == "Cancel" ]]; then
         echo "Installation canceled."
         exit 0
@@ -63,8 +63,8 @@ if [[ -f "$SRC_RUSTY" ]]; then
     fi
 fi
 
-echo "==> Installing $APP_NAME (v2.0.0, $ARCH_TAG) to $TARGET_DIR"
-notify_mac "Plan of Exile 2 Installer" "Installing Plan of Exile 2 v2.0.0 ($ARCH_TAG)…"
+echo "==> Installing $APP_NAME (v2.1.0, $ARCH_TAG) to $TARGET_DIR"
+notify_mac "Plan of Exile 2 Installer" "Installing Plan of Exile 2 v2.1.0 ($ARCH_TAG)…"
 step_bar 12 "Preserving existing builds & settings…"
 
 TMP_KEEP=""
@@ -130,7 +130,7 @@ EOF
   <key>CFBundleName</key><string>Path of Building (PoE2) Enhanced</string>
   <key>CFBundleExecutable</key><string>launch</string>
   <key>CFBundleIdentifier</key><string>io.github.linuxknows.pob2enhanced</string>
-  <key>CFBundleVersion</key><string>2.0.0</string>
+  <key>CFBundleVersion</key><string>2.1.0</string>
   <key>CFBundleIconFile</key><string>icon.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
 </dict>
@@ -144,7 +144,7 @@ printf "\n\nInstalled to: %s\n" "$DST_APP"
 [[ "$INSTALL_CLASSIC" -eq 1 ]] && printf "Classic PoB2 installed to: %s\n" "$DST_CLASSIC_APP"
 notify_mac "Plan of Exile 2 Installed" "Installed to $TARGET_DIR. Open from Applications or Spotlight."
 
-DONE_MSG="Plan of Exile 2 v2.0.0 has been installed to $TARGET_DIR!"
+DONE_MSG="Plan of Exile 2 v2.1.0 has been installed to $TARGET_DIR!"
 if [[ "$INSTALL_CLASSIC" -eq 1 ]]; then
     DONE_MSG="$DONE_MSG\n\nClassic Path of Building (PoE2) Enhanced was also installed."
 fi

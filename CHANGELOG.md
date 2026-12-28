@@ -1,5 +1,18 @@
 # Changelog
 
+## [v2.1.0](https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.1.0) (2026/12/28)
+
+### Highlights — Plan of Exile 2 (`v2.1.0`)
+- **Authentic PoE 2 Gothic Carved-Stone Visual Overhaul:** Custom carved-stone gothic relief backdrop behind the 1:1 Equipment Paper Doll, translucent smoked-obsidian recessed item wells, larger equipment & full-width 3-Charm slots, glowing arcane Rune/Soul Core medallions, and a unified obsidian & burnished antique-gold theme across all 7 tabs.
+- **Dedicated In-Game Trade Market Tab + Separate Economy Tab:** Split into full-width **Trade** (all 68 official PoE 2 categories, 9,423 searchable official Stat Filters with Pseudo/Explicit/Implicit/Enchant/Augment/Fractured badges, Weapon/Armour/Requirement/Misc/Buyout filters, server-side sorting, **`⚡ Compare All Visible`** live PoB2 upgrade sorting, `Equip Now`, `+ Stash`, `Copy Whisper`, and `+10` pagination) and dedicated **Economy** (`poe.ninja` live league rates & 7d sparklines).
+- **New `Archetypes` Tab (All 32 PoE 2 `1.0` Archetypes × 7 Level Stages):** Covers all 10 classes, all 27 ascendancies, all 12 weapon families, and 224 stages (`Lv 15 · 30 · 45 · 60 · 75 · 85 · 95`) with dual interactive SVG DPS/EHP progression charts, live **`★ Your Build (Lv X)`** overlay, interpolated gap diagnosis, 3-way compare, Auto-Match, and 100% `Gems.lua`-verified `1.0` gems.
+- **Live AoE / Pack Clear Damage Calculator & Full Bleed DoT Engine:** Pack size (`1–30`), overlap (`1×–10×`), real radius/area/Fork/Chain/Pierce reach, live AoE DPS hover deltas, full `8s`-base Bleed + Aggravated `2×` toggle, and strict `1.0` vs removed Beta gem audit (moving 83 Tier-0 supports & 32 unreleased actives to Beta).
+- **UX & Planning Upgrades:** Dedicated full-space Roll & Socket Editor with smooth in-place drag sliders, **`📌 Pin Baseline`** cumulative delta mode, actionable Build Alerts with 1-click jumps, collapsible `Complete PoB2 Stats` accordion, **My Stash** live upgrade badges & sort, **Combo Full DPS** bar + Spirit breakdown popover, **Calcs Stat Scaling Weights** ("Next Best Stat") + clickable jewel sockets, and Passive Tree point budget + quick search pills.
+- **4× Faster Load Times & Zero-Staleness Caching:** Shared fast-calc `serializeSkills()` (`1,462 ms → 348 ms`), targeted weapon catalog scoring, lazy-loaded Archetypes bundle (`-600 KB` off startup), progressive backdrop compression (`715 KB → 165 KB`), monotonic `studioGlobalRev` + Weapon Set cache keying, and `ETag` `304 Not Modified` static serving.
+- **Security & Crash-Safety Hardening:** Strict localhost `Host`/`Origin`/`Sec-Fetch-Site`/`Content-Type` CSRF & DNS-rebinding guards, security headers (`X-Frame-Options: DENY`, `nosniff`, `no-referrer`), SSRF & zlib-bomb protection in `poe_importer.py` and `icon_fetcher.py`, atomic `0600` OAuth token & XML build saves, secret scrubbing on debug snapshots, 30s LuaJIT RPC deadlock timeout, `NaN`/`Infinity` JSON guards, `m_ceil` attribute-deficit crash fix, and XSS/URL validation across all frontend views.
+
+---
+
 ## [v0.27.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.27.0) (2026/12/20)
 
 [Full Changelog](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/compare/v0.26.0...v0.27.0)

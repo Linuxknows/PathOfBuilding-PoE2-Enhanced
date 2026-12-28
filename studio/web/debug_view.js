@@ -81,14 +81,18 @@
   }
 
   function clearClientLogs() {
-    const tel = getTelemetry();
-    if (typeof tel.clear === "function") {
-      tel.clear();
+    if (typeof bridge().clearDebugTelemetry === "function") {
+      bridge().clearDebugTelemetry();
     } else {
-      if (Array.isArray(tel.clientErrors)) tel.clientErrors.length = 0;
-      if (Array.isArray(tel.errors)) tel.errors.length = 0;
-      if (Array.isArray(tel.consoleLogs)) tel.consoleLogs.length = 0;
-      if (Array.isArray(tel.assetErrors)) tel.assetErrors.length = 0;
+      const tel = getTelemetry();
+      if (typeof tel.clear === "function") {
+        tel.clear();
+      } else {
+        if (Array.isArray(tel.clientErrors)) tel.clientErrors.length = 0;
+        if (Array.isArray(tel.errors)) tel.errors.length = 0;
+        if (Array.isArray(tel.consoleLogs)) tel.consoleLogs.length = 0;
+        if (Array.isArray(tel.assetErrors)) tel.assetErrors.length = 0;
+      }
     }
     dv.fallbackClientLogs.length = 0;
     dv.fallbackAssetErrors.length = 0;
@@ -98,6 +102,7 @@
   }
 
   function installFallbackErrorHooks() {
+    if (typeof bridge().getDebugTelemetry === "function") return;
     if (window.__pob2DebugFallbackHooks) return;
     window.__pob2DebugFallbackHooks = true;
     window.addEventListener("error", (ev) => {
@@ -145,15 +150,18 @@
 
   function updateBadge() {
     const count = getClientErrorCount();
-    const badges = document.querySelectorAll("#debugErrorBadge, #debugBadge, .debug-badge-count");
-    badges.forEach((b) => {
-      b.textContent = count > 99 ? "99+" : String(count);
-      b.classList.toggle("hidden", count === 0);
-    });
     const tabCnt = dv.backdrop && dv.backdrop.querySelector("#dvLogErrPill");
     if (tabCnt) {
       tabCnt.textContent = String(count);
       tabCnt.classList.toggle("hidden", count === 0);
+    }
+    // When app.js supplies StudioBridge.getDebugTelemetry, app.js owns #debugBadge (including .warn-only state).
+    if (typeof bridge().getDebugTelemetry !== "function") {
+      const badges = document.querySelectorAll("#debugErrorBadge, #debugBadge, .debug-badge-count");
+      badges.forEach((b) => {
+        b.textContent = count > 99 ? "99+" : String(count);
+        b.classList.toggle("hidden", count === 0);
+      });
     }
   }
 
@@ -537,12 +545,14 @@
     for (let i = 0; i < clientErrs.length; i++) {
       const e = clientErrs[i];
       const lv = String(e.level || "error").toLowerCase();
+      const src = String(e.source || e.kind || "client");
+      const isAsset = src.toLowerCase() === "asset";
       items.push({
         ts: e.ts || e.time || 0,
-        level: lv.includes("warn") ? "warn" : "error",
-        source: e.source || e.kind || "client",
+        level: isAsset ? "asset" : (lv.includes("warn") ? "warn" : "error"),
+        source: src,
         message: `${e.message || e.msg || ""}${e.detail ? "\n" + e.detail : ""}`.trim(),
-        bucket: lv.includes("warn") ? "warn" : "error",
+        bucket: isAsset ? "asset" : (lv.includes("warn") ? "warn" : "error"),
       });
     }
     const consoleLogs = tel.consoleLogs || [];
@@ -596,7 +606,7 @@
       }
     };
     pushSrv(srv.server_logs || srv.serverLogs || srv.logs, "server");
-    pushSrv(srv.engine_stderr || srv.engineStderr || srv.lua_logs || srv.luaLogs, "luajit");
+    pushSrv(srv.engineLogs || srv.engine_logs || srv.engine_stderr || srv.engineStderr || srv.lua_logs || srv.luaLogs, "luajit");
     return items;
   }
 
@@ -611,10 +621,7 @@
     }
   }
 
-  function renderLogsTab() {
-    const pane = dv.backdrop && dv.backdrop.querySelector("#dvPane-logs");
-    if (!pane) return;
-    const all = collectUnifiedLogs();
+  function buildFilteredLogsHtml(all) {
     const q = dv.logSearch.trim().toLowerCase();
     const filtered = all.filter((it) => {
       if (dv.logFilter === "error" && it.level !== "error") return false;
@@ -624,6 +631,28 @@
       if (q && !(it.message.toLowerCase().includes(q) || it.source.toLowerCase().includes(q))) return false;
       return true;
     });
+    if (filtered.length === 0) {
+      return `<div style="padding:24px;text-align:center;color:var(--text-muted);background:#0f121a;border-radius:6px;border:1px solid #222634">No log entries match the current filter.</div>`;
+    }
+    return filtered.slice(-300).reverse().map((it) => `
+      <div class="dv-log-row lvl-${esc(it.level)}">
+        <span class="dv-log-ts">${esc(fmtTime(it.ts))}</span>
+        <span class="dv-log-src">${esc(it.source)}</span>
+        <div class="dv-log-msg">${esc(it.message)}</div>
+      </div>
+    `).join("");
+  }
+
+  function renderLogListOnly() {
+    const listEl = dv.backdrop && dv.backdrop.querySelector("#dvPane-logs .dv-log-list");
+    if (!listEl) return;
+    listEl.innerHTML = buildFilteredLogsHtml(collectUnifiedLogs());
+  }
+
+  function renderLogsTab() {
+    const pane = dv.backdrop && dv.backdrop.querySelector("#dvPane-logs");
+    if (!pane) return;
+    const all = collectUnifiedLogs();
 
     pane.innerHTML = `
       <div class="dv-toolbar">
@@ -641,17 +670,7 @@
           <button type="button" class="poe-btn xs" id="dvBtnClearClient">Clear Client Logs</button>
         </div>
       </div>
-      <div class="dv-log-list">
-        ${filtered.length === 0
-          ? `<div style="padding:24px;text-align:center;color:var(--text-muted);background:#0f121a;border-radius:6px;border:1px solid #222634">No log entries match the current filter.</div>`
-          : filtered.slice(-300).reverse().map((it) => `
-            <div class="dv-log-row lvl-${esc(it.level)}">
-              <span class="dv-log-ts">${esc(fmtTime(it.ts))}</span>
-              <span class="dv-log-src">${esc(it.source)}</span>
-              <div class="dv-log-msg">${esc(it.message)}</div>
-            </div>
-          `).join("")}
-      </div>
+      <div class="dv-log-list">${buildFilteredLogsHtml(all)}</div>
     `;
 
     pane.querySelectorAll("[data-log-filter]").forEach((b) => {
@@ -664,7 +683,7 @@
     if (srch) {
       srch.addEventListener("input", () => {
         dv.logSearch = srch.value;
-        renderLogsTab();
+        renderLogListOnly();
       });
     }
     const clr = pane.querySelector("#dvBtnClearClient");
@@ -934,15 +953,19 @@
     const tel = getTelemetry();
     const srv = dv.serverLogs || {};
     const d = dv.auditData || {};
-    const rpcs = Array.isArray(tel.rpcCalls) ? tel.rpcCalls : [];
+    const rpcs = Array.isArray(tel.rpcs)
+      ? tel.rpcs
+      : (Array.isArray(tel.rpcCalls) ? tel.rpcCalls : (Array.isArray(srv.recentRpcs) ? srv.recentRpcs : []));
     const slow = rpcs.filter((r) => Number(r.ms ?? r.durationMs ?? 0) > 150);
     const logs = collectUnifiedLogs().filter((l) => l.level === "error" || l.level === "warn");
+    const startupMs = srv.startupMs ?? srv.startup_ms ?? tel.startupMs;
+    const pyRssMb = srv.python_rss_mb ?? srv.pythonRssMb ?? (srv.pythonRssKb != null ? (srv.pythonRssKb / 1024).toFixed(1) : null);
 
     const out = [];
     out.push(`# Plan of Exile 2 — Debug Report`);
     out.push(`- **Timestamp:** ${new Date().toISOString()}`);
     out.push(`- **Build:** ${d.buildName || (bridge().getState && bridge().getState()?.buildName) || "Unknown"} (Rev #${d.outputRevision || 0})`);
-    out.push(`- **Cold Startup:** ${srv.startup_ms ?? tel.startupMs ?? "—"} ms | **LuaJIT Mem:** ${d.luaMemKb ?? "—"} KB | **Python RSS:** ${srv.python_rss_mb ?? "—"} MB`);
+    out.push(`- **Cold Startup:** ${startupMs ?? "—"} ms | **LuaJIT Mem:** ${d.luaMemKb ?? srv.luaRssKb ?? "—"} KB | **Python RSS:** ${pyRssMb ?? "—"} MB`);
     out.push(`- **Client Errors:** ${getClientErrorCount()} | **RPC Calls:** ${rpcs.length} (${slow.length} slow >150ms)`);
     out.push("");
 
@@ -995,11 +1018,17 @@
         try { dv.auditData = await bridge().rpc("debug_audit", {}); } catch (_) {}
       }
       const tel = getTelemetry();
+      const srv = dv.serverLogs || {};
+      const rpcs = Array.isArray(tel.rpcs)
+        ? tel.rpcs.slice(-200)
+        : (Array.isArray(tel.rpcCalls) ? tel.rpcCalls.slice(-200) : []);
       const payload = {
         timestamp: new Date().toISOString(),
         telemetry: {
-          startupMs: tel.startupMs ?? null,
-          rpcCalls: Array.isArray(tel.rpcCalls) ? tel.rpcCalls.slice(-200) : [],
+          startupMs: srv.startupMs ?? srv.startup_ms ?? tel.startupMs ?? null,
+          pythonRssKb: srv.pythonRssKb ?? null,
+          rpcs,
+          rpcCalls: rpcs,
           clientErrors: tel.clientErrors || tel.errors || [],
           consoleLogs: tel.consoleLogs || [],
           assetErrors: tel.assetErrors || [],

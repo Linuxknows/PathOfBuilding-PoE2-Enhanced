@@ -184,6 +184,147 @@
         color: #93f0ee;
         box-shadow: inset 0 0 8px rgba(92, 222, 222, 0.14);
         white-space: nowrap;
+        cursor: pointer;
+        transition: border-color 0.14s, box-shadow 0.14s;
+      }
+      .sv-spirit-meter:hover {
+        border-color: #93f0ee;
+        box-shadow: 0 0 10px rgba(92, 222, 222, 0.35), inset 0 0 8px rgba(92, 222, 222, 0.2);
+      }
+      /* Combo Full DPS Summary Strip */
+      .sv-combo-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 6px 12px;
+        background: linear-gradient(90deg, rgba(64, 118, 196, 0.14) 0%, rgba(16, 20, 30, 0.96) 55%, rgba(16, 19, 28, 0.98) 100%);
+        border-bottom: 1px solid rgba(92, 146, 224, 0.35);
+        flex-shrink: 0;
+      }
+      .sv-combo-total {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 6px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .sv-combo-lbl {
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #8cb8f5;
+      }
+      .sv-combo-val {
+        font-family: Georgia, serif;
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--gold-bright);
+      }
+      .sv-combo-chips {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex-wrap: wrap;
+        flex: 1;
+        justify-content: flex-end;
+      }
+      .sv-combo-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 99px;
+        font-size: 10.5px;
+        font-weight: 600;
+        background: #121622;
+        border: 1px solid #2e364c;
+        color: var(--text-muted);
+        cursor: pointer;
+        transition: all 0.12s;
+        white-space: nowrap;
+      }
+      .sv-combo-chip:hover { border-color: #6ea8ff; color: #fff; }
+      .sv-combo-chip.active {
+        background: rgba(74, 146, 232, 0.22);
+        border-color: rgba(110, 178, 255, 0.72);
+        color: #c2e0ff;
+      }
+      .sv-combo-chip .sv-cc-dps {
+        font-size: 9.5px;
+        color: var(--gold);
+        font-variant-numeric: tabular-nums;
+      }
+      /* Spirit Reservation Breakdown Popover */
+      .sv-spirit-popover {
+        position: fixed;
+        z-index: 10060;
+        width: 310px;
+        max-width: 92vw;
+        background: linear-gradient(180deg, #141a24 0%, #0b0e15 100%);
+        border: 1px solid rgba(92, 222, 222, 0.65);
+        border-radius: 6px;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.88), 0 0 16px rgba(92, 222, 222, 0.18);
+        padding: 9px 11px;
+        color: var(--text-main);
+        font-size: 11.5px;
+      }
+      .sv-spirit-popover.hidden { display: none !important; }
+      .sv-sp-hdr {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 6px;
+        margin-bottom: 6px;
+        border-bottom: 1px solid rgba(92, 222, 222, 0.25);
+        font-family: Georgia, serif;
+        font-size: 12.5px;
+        font-weight: 700;
+        color: #8ef2f2;
+      }
+      .sv-sp-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        max-height: 220px;
+        overflow-y: auto;
+      }
+      .sv-sp-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 4px 6px;
+        border-radius: 4px;
+        background: rgba(18, 24, 34, 0.85);
+        border: 1px solid #242e40;
+      }
+      .sv-sp-row.off { opacity: 0.52; }
+      .sv-sp-name {
+        font-weight: 600;
+        color: var(--text-main);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+        flex: 1;
+      }
+      .sv-sp-cost {
+        font-weight: 700;
+        color: #7eeaea;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .sv-sp-foot {
+        margin-top: 7px;
+        padding-top: 6px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
       }
       .sv-spirit-meter .sv-spirit-orb-dot {
         width: 8px;
@@ -1555,6 +1696,9 @@
     const poisonChance = pick(g.poisonChance ?? g.poisonChancePerHit, st.poisonChance);
 
     const bleedDps = pick(g.bleedDps, st.bleedDps);
+    const bleedDuration = pick(g.bleedDuration, st.bleedDuration);
+    const bleedChance = pick(g.bleedChance ?? g.bleedChancePerHit, st.bleedChance);
+    const bleedDamage = pick(g.bleedDamage, st.bleedDamage);
     const igniteDps = pick(g.igniteDps, st.igniteDps);
     const impaleDps = pick(g.impaleDps, st.impaleDps);
 
@@ -1589,6 +1733,9 @@
       poisonDuration,
       poisonChance,
       bleedDps,
+      bleedDuration,
+      bleedChance,
+      bleedDamage,
       igniteDps,
       impaleDps,
       manaCost,
@@ -1657,8 +1804,8 @@
 
   function gemImgHtml(name, attrCls) {
     const mono = makeMonogram(name);
-    const cls = attrCls ? ` attr-${esc(attrCls)}` : "";
-    return `<img src="${gemIconUrl(name)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=\\'sv-gem-fallback${cls}\\'>${mono}</span>'" />`;
+    const attrVal = attrCls ? ` attr-${attrCls}` : "";
+    return `<img src="${esc(gemIconUrl(name))}" alt="" loading="lazy" data-sv-gem-mono="${esc(mono)}" data-sv-gem-attr="${esc(attrVal)}" />`;
   }
 
   // ==================== Authentic PoE 2 Floating Gem Tooltip ====================
@@ -1716,9 +1863,14 @@
     pushSigned(delta.avgDamage ?? delta.averageDamage ?? delta.avgHit, delta.avgDamagePct ?? delta.avgHitPct, "Average Damage", { minAbs: 0.5 });
     pushSigned(delta.hitDps, delta.hitDpsPct, "Hit DPS", { minAbs: 0.5 });
 
-    const dotVal = delta.dotDps ?? delta.poisonDps;
-    const dotPct = delta.dotDpsPct ?? delta.poisonDpsPct;
-    pushSigned(dotVal, dotPct, delta.poisonDps && Math.abs(delta.poisonDps) >= Math.abs(delta.dotDps || 0) * 0.8 ? "Poison / DoT DPS" : "DoT DPS", { minAbs: 0.5 });
+    const dotVal = delta.dotDps ?? delta.bleedDps ?? delta.poisonDps;
+    const dotPct = delta.dotDpsPct ?? delta.bleedDpsPct ?? delta.poisonDpsPct;
+    const dAbs = Math.abs(delta.dotDps || 0);
+    let dotLabel = "DoT DPS";
+    if (delta.bleedDps && Math.abs(delta.bleedDps) >= dAbs * 0.8) dotLabel = "Bleed / DoT DPS";
+    else if (delta.poisonDps && Math.abs(delta.poisonDps) >= dAbs * 0.8) dotLabel = "Poison / DoT DPS";
+    else if (delta.igniteDps && Math.abs(delta.igniteDps) >= dAbs * 0.8) dotLabel = "Ignite / DoT DPS";
+    pushSigned(dotVal, dotPct, dotLabel, { minAbs: 0.5 });
 
     const pMaxVal = delta.poisonMaxDps ?? delta.poisonMax;
     const pMaxPct = delta.poisonMaxPct;
@@ -1918,7 +2070,8 @@
   function renderSkillRow(g, isWeapon) {
     const idx = getGroupIdx(g);
     const activeGem = getActiveGem(g);
-    const name = g.activeSkillName || g.label || g.name || activeGem?.name || `Skill ${idx}`;
+    const name = activeGem?.name || g.activeSkillName || g.label || g.name || `Skill ${idx}`;
+    const noteTag = (g.label && activeGem?.name && g.label.trim().toLowerCase() !== activeGem.name.trim().toLowerCase()) ? g.label.trim() : "";
     const iconName = activeGem?.name || g.activeSkillName || name;
     const selected = sv.selectedGroupIdx === idx;
     const enabled = g.enabled !== false;
@@ -1946,6 +2099,9 @@
     }
     if (selPart) {
       badgesHtml += `<span class="sv-badge-part" title="Active Part / StatSet: ${esc(selPart.label)}">${esc(selPart.shortLabel || selPart.label)}</span>`;
+    }
+    if (noteTag) {
+      badgesHtml += `<span class="sv-badge-src" title="${esc(noteTag)}">${esc(noteTag)}</span>`;
     }
 
     // 5 Linked Support Sockets + Gold Link Bar Width
@@ -2073,8 +2229,51 @@
     const meterEl = sv.rootEl.querySelector("#svSpiritMeter");
     if (meterEl) {
       meterEl.classList.toggle("deficit", spiritDeficit);
-      meterEl.title = `Spirit Reserved: ${spiritUsed} / ${spiritTotal} (${spiritUnres} unreserved)`;
-      meterEl.innerHTML = `<span class="sv-spirit-orb-dot"></span><span>Spirit ${spiritUsed} / ${spiritTotal}</span>`;
+      meterEl.title = `Spirit Reserved: ${spiritUsed} / ${spiritTotal} (${spiritUnres} unreserved) · Click for reservation breakdown`;
+      meterEl.innerHTML = `<span class="sv-spirit-orb-dot"></span><span>Spirit ${spiritUsed} / ${spiritTotal} ▾</span>`;
+    }
+
+    // Combo Full DPS Summary Strip
+    const comboEl = sv.rootEl.querySelector("#svComboFullDpsBar");
+    if (comboEl) {
+      const dmgGroups = groups.filter((g) => {
+        const ls = resolveSkillLiveStats(g);
+        return ls.combinedDps > 0.5 || ls.hitDps > 0.5 || ls.dotDps > 0.5 || Boolean(g.includeInFullDPS || g.fullDps);
+      });
+      const fullDpsVal = Number(stats.fullDps || 0);
+      const includedCount = dmgGroups.filter((g) => Boolean(g.includeInFullDPS || g.fullDps) && g.enabled !== false).length;
+      if (dmgGroups.length > 0) {
+        comboEl.classList.remove("hidden");
+        comboEl.innerHTML = `
+          <div class="sv-combo-total" title="Combined Full DPS across all skills toggled into Full DPS">
+            <span class="sv-combo-lbl">Combo Full DPS (${includedCount})</span>
+            <span class="sv-combo-val">${fullDpsVal > 0 ? fmtCompact(fullDpsVal) : "—"}</span>
+          </div>
+          <div class="sv-combo-chips">
+            ${dmgGroups.slice(0, 8).map((g) => {
+              const gIdx = getGroupIdx(g);
+              const ag = getActiveGem(g);
+              const nm = ag?.name || g.activeSkillName || g.label || g.name || `Skill ${gIdx}`;
+              const ls = resolveSkillLiveStats(g);
+              const on = Boolean(g.includeInFullDPS || g.fullDps);
+              return `
+                <button type="button" class="sv-combo-chip ${on ? "active" : ""}" data-sv-fulldps="${gIdx}" title="${on ? "Remove from" : "Include in"} Combo Full DPS">
+                  <span>${on ? "✓" : "+"} ${esc(nm)}</span>
+                  ${ls.combinedDps > 0.5 ? `<span class="sv-cc-dps">${fmtCompact(ls.combinedDps)}</span>` : ""}
+                </button>
+              `;
+            }).join("")}
+          </div>
+        `;
+      } else {
+        comboEl.classList.add("hidden");
+      }
+    }
+
+    // Refresh Spirit popover if currently open
+    const spPop = document.getElementById("svSpiritPopover");
+    if (spPop && !spPop.classList.contains("hidden")) {
+      renderSpiritPopoverContent(spPop);
     }
 
     if (!groups.length) {
@@ -2162,7 +2361,8 @@
     const idx = getGroupIdx(g);
     const isWeapon = isWeaponOrItemGroup(g);
     const activeGem = getActiveGem(g);
-    const name = g.activeSkillName || g.label || g.name || activeGem?.name || `Skill ${idx}`;
+    const name = activeGem?.name || g.activeSkillName || g.label || g.name || `Skill ${idx}`;
+    const noteTag = (g.label && activeGem?.name && g.label.trim().toLowerCase() !== activeGem.name.trim().toLowerCase()) ? g.label.trim() : "";
     const iconName = activeGem?.name || g.activeSkillName || name;
     const attrCls = getGemAttrClass(g);
     const enabled = g.enabled !== false;
@@ -2243,7 +2443,14 @@
     if (ls.poisonDps > 0.5) addCell("Poison DPS", fmtCompact(ls.poisonDps), "poison");
     if (ls.poisonDuration > 0.05) addCell("Poison Duration", `${ls.poisonDuration.toFixed(2)}s`, "poison");
     if (ls.poisonChance > 0.5) addCell("Poison Chance", `${Math.round(ls.poisonChance)}%`, "poison");
-    if (ls.bleedDps > 0.5) addCell("Bleed DPS", fmtCompact(ls.bleedDps), "bleed");
+    if (ls.bleedDps > 0.5) {
+      addCell("Bleed DPS", fmtCompact(ls.bleedDps), "bleed");
+      const bDur = Number(ls.bleedDuration || 0);
+      const bCh = Math.round(Number(ls.bleedChance || 0));
+      if (bDur > 0 || bCh > 0) addCell("Bleed Dur / Chance", `${bDur > 0 ? `${bDur.toFixed(2)}s` : "—"}${bCh > 0 ? ` · ${bCh}%` : ""}`, "bleed");
+      const bDmg = Number(ls.bleedDamage || 0);
+      if (bDmg > 0.5) addCell("Total Dmg / Bleed", fmtCompact(bDmg), "bleed");
+    }
     if (ls.igniteDps > 0.5) addCell("Ignite DPS", fmtCompact(ls.igniteDps), "ignite");
     if (ls.impaleDps > 0.5) addCell("Impale DPS", fmtCompact(ls.impaleDps));
 
@@ -2688,10 +2895,132 @@
       sv.supportsLoadedKey = null;
       sv.suggestedLoadedKey = null;
     }
+    if (typeof opts.beforeApply === "function") {
+      try { opts.beforeApply(r); } catch (_) {}
+    }
     if (r?.state) {
       B().applyNewState(r.state, r.delta);
     }
     return r;
+  }
+
+  // ==================== Spirit Reservation Breakdown Popover ====================
+
+  function ensureSpiritPopover() {
+    let pop = document.getElementById("svSpiritPopover");
+    if (!pop) {
+      pop = document.createElement("div");
+      pop.id = "svSpiritPopover";
+      pop.className = "sv-spirit-popover hidden";
+      document.body.appendChild(pop);
+      pop.addEventListener("click", async (e) => {
+        const closeBtn = e.target.closest("#svSpCloseBtn");
+        if (closeBtn) {
+          pop.classList.add("hidden");
+          return;
+        }
+        const togBtn = e.target.closest("[data-sp-toggle-group]");
+        if (togBtn) {
+          const gIdx = Number(togBtn.dataset.spToggleGroup);
+          const curEn = togBtn.dataset.spEnabled === "1";
+          try {
+            await runSkillAction({ action: "toggle_enabled", groupIdx: gIdx, enabled: !curEn }, { invalidateCaches: true });
+            renderSpiritPopoverContent(pop);
+          } catch (_) {}
+        }
+      });
+      document.addEventListener("click", (e) => {
+        if (pop.classList.contains("hidden")) return;
+        if (pop.contains(e.target)) return;
+        if (e.target.closest("#svSpiritMeter, #vitalSpiritPill, #statSpirit")) return;
+        pop.classList.add("hidden");
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !pop.classList.contains("hidden")) {
+          pop.classList.add("hidden");
+        }
+      });
+    }
+    return pop;
+  }
+
+  function renderSpiritPopoverContent(pop) {
+    const stats = getBaseStats();
+    const spiritTotal = Math.round(Number(stats.spirit || 0));
+    const spiritUnres = Math.round(Number(stats.spiritUnreserved ?? spiritTotal));
+    const spiritUsed = Math.max(0, spiritTotal - spiritUnres);
+    const groups = getGroups();
+    const spiritRows = groups
+      .map((g) => {
+        const idx = getGroupIdx(g);
+        const ag = getActiveGem(g);
+        const name = ag?.name || g.activeSkillName || g.label || g.name || `Skill ${idx}`;
+        const cost = Math.round(Number(g.spiritCost ?? g.spiritReserved ?? g.reservation ?? ag?.spiritCost ?? 0));
+        const isSp = isSpiritSkill(g) || cost > 0;
+        if (!isSp) return null;
+        return {
+          idx,
+          name,
+          cost,
+          enabled: g.enabled !== false,
+          wsLbl: getWeaponSetLabel(g),
+        };
+      })
+      .filter(Boolean);
+
+    const activeReservedSum = spiritRows.filter((r) => r.enabled).reduce((acc, r) => acc + r.cost, 0);
+    const extraRes = Math.max(0, spiritUsed - activeReservedSum);
+
+    pop.innerHTML = `
+      <div class="sv-sp-hdr">
+        <span>Spirit Reservation Breakdown</span>
+        <button type="button" class="poe-btn xs" id="svSpCloseBtn">✕</button>
+      </div>
+      <div class="sv-sp-list">
+        ${spiritRows.length === 0
+          ? `<div style="padding:10px;text-align:center;color:var(--text-muted)">No Spirit skills socketed in this build.</div>`
+          : spiritRows.map((r) => `
+              <div class="sv-sp-row ${r.enabled ? "" : "off"}">
+                <span class="sv-sp-name" title="${esc(r.name)}">${esc(r.name)} <span style="font-size:9.5px;color:var(--text-muted)">(${esc(r.wsLbl)})</span></span>
+                <span class="sv-sp-cost">${r.cost > 0 ? `${r.cost} Sp` : "0 Sp"}</span>
+                <button type="button" class="sv-mpill ${r.enabled ? "on" : "off"}" data-sp-toggle-group="${r.idx}" data-sp-enabled="${r.enabled ? "1" : "0"}">${r.enabled ? "ON" : "OFF"}</button>
+              </div>
+            `).join("")}
+        ${extraRes > 0 ? `
+          <div class="sv-sp-row">
+            <span class="sv-sp-name" style="color:var(--text-muted)">Support / Minion / Other Reservations</span>
+            <span class="sv-sp-cost">${extraRes} Sp</span>
+          </div>
+        ` : ""}
+      </div>
+      <div class="sv-sp-foot">
+        <span>Reserved: <b style="color:#7eeaea">${spiritUsed} / ${spiritTotal}</b></span>
+        <span>Remaining: <b style="color:${spiritUnres < 0 ? "var(--neg)" : "var(--pos)"}">${spiritUnres}</b></span>
+      </div>
+    `;
+  }
+
+  function toggleSpiritPopover(anchorEl) {
+    const pop = ensureSpiritPopover();
+    const isSameAnchor = pop._anchor === anchorEl && !pop.classList.contains("hidden");
+    if (isSameAnchor) {
+      pop.classList.add("hidden");
+      return;
+    }
+    pop._anchor = anchorEl;
+    renderSpiritPopoverContent(pop);
+    pop.classList.remove("hidden");
+    if (anchorEl && anchorEl.getBoundingClientRect) {
+      const rect = anchorEl.getBoundingClientRect();
+      const pw = pop.offsetWidth || 310;
+      const ph = pop.offsetHeight || 200;
+      let left = rect.left;
+      let top = rect.bottom + 6;
+      if (left + pw > window.innerWidth - 10) left = Math.max(10, window.innerWidth - pw - 10);
+      if (top + ph > window.innerHeight - 10) top = Math.max(10, rect.top - ph - 6);
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(top)}px`;
+    }
   }
 
   // ==================== Shell Construction ====================
@@ -2704,9 +3033,9 @@
           <div class="sv-board-topbar">
             <div class="sv-board-title-group">
               <span class="sv-board-title">Skills &amp; Weapons</span>
-              <span id="svSpiritMeter" class="sv-spirit-meter" title="Spirit Reserved / Total">
+              <span id="svSpiritMeter" class="sv-spirit-meter" role="button" tabindex="0" title="Spirit Reserved / Total · Click for breakdown">
                 <span class="sv-spirit-orb-dot"></span>
-                <span>Spirit 0 / 0</span>
+                <span>Spirit 0 / 0 ▾</span>
               </span>
             </div>
             <div class="sv-board-actions">
@@ -2714,6 +3043,8 @@
               <button class="poe-btn xs gold" id="svBtnOpenCut">+ Cut New Skill</button>
             </div>
           </div>
+
+          <div id="svComboFullDpsBar" class="sv-combo-bar hidden"></div>
 
           <div class="sv-board-colstrip">
             <div>Skill Gem</div>
@@ -2932,7 +3263,19 @@
   function wireEvents() {
     const root = sv.rootEl;
 
+    // CSP-safe delegated image fallback (replaces inline onerror attribute)
+    root.addEventListener("error", (e) => {
+      const img = e.target;
+      if (!img || img.tagName !== "IMG" || !img.hasAttribute("data-sv-gem-mono")) return;
+      const span = document.createElement("span");
+      const attrCls = img.getAttribute("data-sv-gem-attr") || "";
+      span.className = `sv-gem-fallback${attrCls}`;
+      span.textContent = img.getAttribute("data-sv-gem-mono") || "?";
+      img.replaceWith(span);
+    }, true);
+
     root.addEventListener("click", async (e) => {
+      try {
       // Right Cutter Mode Tabs
       const modeBtn = e.target.closest(".sv-mode-btn");
       if (modeBtn) {
@@ -2984,22 +3327,39 @@
         return;
       }
 
+      // Spirit Meter Popover
+      const spMeter = e.target.closest("#svSpiritMeter");
+      if (spMeter) {
+        e.stopPropagation();
+        toggleSpiritPopover(spMeter);
+        return;
+      }
+
       // Add Active / Spirit Skill
       const addBtn = e.target.closest("[data-sv-add-skill]");
       if (addBtn) {
         const gemId = addBtn.dataset.svAddSkill;
-        const r = await runSkillAction({ action: "add_skill", gemId }, { invalidateCaches: true });
-        const groups = getGroups();
-        const added = r?.groupIdx
-          ? groups.find((g) => getGroupIdx(g) === Number(r.groupIdx))
-          : groups[groups.length - 1];
-        if (added) {
-          sv.selectedGroupIdx = getGroupIdx(added);
-          sv.selectedSocketIdx = findFirstEmptySocket(added);
-          sv.rightMode = "supports";
-          B().showToast?.(`<span class="txt-pos">Added ${esc(added.label || added.name || "Skill")} to Build</span>`);
-          render();
-        }
+        let addedLabel = "Skill";
+        await runSkillAction(
+          { action: "add_skill", gemId },
+          {
+            invalidateCaches: true,
+            beforeApply: (r) => {
+              const sk = r?.state?.skills;
+              const nextGroups = Array.isArray(sk) ? sk : (Array.isArray(sk?.groups) ? sk.groups : []);
+              const added = r?.groupIdx
+                ? nextGroups.find((g) => getGroupIdx(g) === Number(r.groupIdx))
+                : nextGroups[nextGroups.length - 1];
+              if (added) {
+                sv.selectedGroupIdx = getGroupIdx(added);
+                sv.selectedSocketIdx = findFirstEmptySocket(added);
+                sv.rightMode = "supports";
+                addedLabel = added.label || added.name || "Skill";
+              }
+            },
+          }
+        );
+        B().showToast?.(`<span class="txt-pos">Added ${esc(addedLabel)} to Build</span>`);
         return;
       }
 
@@ -3013,10 +3373,15 @@
         const existing = grp ? getNormalizedSupports(grp)[socketIdx] : null;
         const payload = { action: "slot_support", groupIdx, socketIdx, gemId };
         if (existing?.gemIdx) payload.gemIdx = Number(existing.gemIdx);
-        await runSkillAction(payload, { invalidateCaches: true });
-        const updatedGrp = getGroups().find((g) => getGroupIdx(g) === groupIdx);
-        if (updatedGrp) sv.selectedSocketIdx = findFirstEmptySocket(updatedGrp);
-        render();
+        await runSkillAction(payload, {
+          invalidateCaches: true,
+          beforeApply: (r) => {
+            const sk = r?.state?.skills;
+            const nextGroups = Array.isArray(sk) ? sk : (Array.isArray(sk?.groups) ? sk.groups : []);
+            const updatedGrp = nextGroups.find((g) => getGroupIdx(g) === groupIdx);
+            if (updatedGrp) sv.selectedSocketIdx = findFirstEmptySocket(updatedGrp);
+          },
+        });
         return;
       }
 
@@ -3135,9 +3500,11 @@
           loadCompatibleSupports(gIdx, false);
         }
       }
+      } catch (_) {}
     });
 
     root.addEventListener("change", async (e) => {
+      try {
       const partSel = e.target.closest("[data-sv-part]");
       if (partSel) {
         e.stopPropagation();
@@ -3167,11 +3534,15 @@
 
       if (e.target.id === "svBetaCheck" || e.target.id === "svBetaCheckCut") {
         sv.showBeta = e.target.checked;
+        if (typeof B().setOption === "function") {
+          B().setOption("showBeta", sv.showBeta);
+        }
         renderCutterTabsAndToolbars();
         if (sv.rightMode === "supports") loadCompatibleSupports(sv.selectedGroupIdx, true);
         else if (sv.rightMode === "suggested") loadSuggestedSkills(true);
         else loadActiveGems(true);
       }
+      } catch (_) {}
     });
 
     root.addEventListener("input", (e) => {
@@ -3199,7 +3570,9 @@
       const socketIdx = Number(sock.dataset.svSocket);
       const payload = { action: "remove_support", groupIdx, socketIdx };
       if (sock.dataset.svGemIdx) payload.gemIdx = Number(sock.dataset.svGemIdx);
-      await runSkillAction(payload, { invalidateCaches: true });
+      try {
+        await runSkillAction(payload, { invalidateCaches: true });
+      } catch (_) {}
     });
 
     // Drag-and-Drop Support Gems & Socket-to-Socket Swap
@@ -3271,30 +3644,32 @@
       const payload = sv.dragPayload;
       sv.dragPayload = null;
 
-      if (payload.kind === "CUTTER_SUPPORT") {
-        sv.selectedGroupIdx = dstGroup;
-        sv.selectedSocketIdx = dstSock;
-        const rpcParams = { action: "slot_support", groupIdx: dstGroup, socketIdx: dstSock, gemId: payload.gemId };
-        if (dstGemIdx) rpcParams.gemIdx = dstGemIdx;
-        await runSkillAction(rpcParams, { invalidateCaches: true });
-      } else if (
-        payload.kind === "SOCKET_SUPPORT" &&
-        payload.groupIdx === dstGroup &&
-        payload.socketIdx !== dstSock &&
-        payload.gemIdx &&
-        dstGemIdx
-      ) {
-        sv.selectedGroupIdx = dstGroup;
-        sv.selectedSocketIdx = dstSock;
-        await runSkillAction({
-          action: "swap_support",
-          groupIdx: dstGroup,
-          socketA: payload.socketIdx,
-          socketB: dstSock,
-          gemIdxA: payload.gemIdx,
-          gemIdxB: dstGemIdx,
-        });
-      }
+      try {
+        if (payload.kind === "CUTTER_SUPPORT") {
+          sv.selectedGroupIdx = dstGroup;
+          sv.selectedSocketIdx = dstSock;
+          const rpcParams = { action: "slot_support", groupIdx: dstGroup, socketIdx: dstSock, gemId: payload.gemId };
+          if (dstGemIdx) rpcParams.gemIdx = dstGemIdx;
+          await runSkillAction(rpcParams, { invalidateCaches: true });
+        } else if (
+          payload.kind === "SOCKET_SUPPORT" &&
+          payload.groupIdx === dstGroup &&
+          payload.socketIdx !== dstSock &&
+          payload.gemIdx &&
+          dstGemIdx
+        ) {
+          sv.selectedGroupIdx = dstGroup;
+          sv.selectedSocketIdx = dstSock;
+          await runSkillAction({
+            action: "swap_support",
+            groupIdx: dstGroup,
+            socketA: payload.socketIdx,
+            socketB: dstSock,
+            gemIdxA: payload.gemIdx,
+            gemIdxB: dstGemIdx,
+          });
+        }
+      } catch (_) {}
     });
 
     // Authentic PoE 2 Floating Gem Tooltip + Live Character Sheet Delta Preview
@@ -3347,10 +3722,29 @@
   function init(rootEl) {
     if (!rootEl) return;
     sv.rootEl = rootEl;
+    sv.showBeta = Boolean(B().getOptions?.()?.showBeta);
     injectStyles();
     ensureTooltipEl();
     buildShell();
     wireEvents();
+    if (typeof B().onOptionChange === "function") {
+      B().onOptionChange((key, val) => {
+        if (key === "showBeta") {
+          const next = Boolean(val);
+          if (sv.showBeta !== next) {
+            sv.showBeta = next;
+            sv.supportsLoadedKey = null;
+            sv.suggestedLoadedKey = null;
+            if (sv.rootEl && sv.rootEl.classList.contains("active")) {
+              renderCutterTabsAndToolbars();
+              if (sv.rightMode === "supports") loadCompatibleSupports(sv.selectedGroupIdx, true);
+              else if (sv.rightMode === "suggested") loadSuggestedSkills(true);
+              else loadActiveGems(true);
+            }
+          }
+        }
+      });
+    }
     sv.initialized = true;
     render();
   }
@@ -3375,16 +3769,16 @@
     const groups = getGroups();
     if (!groups.length) return;
 
-    const supKey = `${rev}:${sv.selectedGroupIdx}:${sv.showBeta ? 1 : 0}`;
-    if (sv.selectedGroupIdx && sv.supportsLoadedKey !== supKey && !sv.supportsLoading) {
+    const supKey = `${rev}:${sv.selectedGroupIdx}:${sv.selectedSocketIdx || 1}:${sv.showBeta ? 1 : 0}`;
+    if (sv.rightMode === "supports" && sv.selectedGroupIdx && sv.supportsLoadedKey !== supKey && !sv.supportsLoading) {
       loadCompatibleSupports(sv.selectedGroupIdx, false);
     }
 
     const sugKey = `${rev}:${sv.showBeta ? 1 : 0}`;
-    if (sv.suggestedLoadedKey !== sugKey && !sv.suggestedLoading) {
+    if (sv.rightMode === "suggested" && sv.suggestedLoadedKey !== sugKey && !sv.suggestedLoading) {
       loadSuggestedSkills(false);
     }
   }
 
-  window.SkillsView = { init, render };
+  window.SkillsView = { init, render, toggleSpiritPopover };
 })();

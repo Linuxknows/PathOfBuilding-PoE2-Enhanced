@@ -11,14 +11,15 @@ window across all operating systems:
 from __future__ import annotations
 
 import argparse
+import json
 import os
-import shutil
 import signal
-import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -46,26 +47,27 @@ from server import (  # noqa: E402
 )
 
 
-def pick_free_port(preferred: int = 47821) -> int:
-    for candidate in (preferred, 0):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            try:
-                s.bind((HOST, candidate))
-                return int(s.getsockname()[1])
-            except OSError:
-                continue
-    raise RuntimeError("Could not bind a localhost port for Plan of Exile 2.")
-
-
-def start_embedded_server(port: int) -> tuple[StudioHTTPServer, PoBEngine, threading.Thread]:
+def start_embedded_server(preferred_port: int = 47821) -> tuple[StudioHTTPServer, PoBEngine, threading.Thread, int]:
     engine = PoBEngine(engine_script=ENGINE_SCRIPT, src_dir=SRC_DIR)
-    httpd = StudioHTTPServer(
-        (HOST, port),
-        StudioRequestHandler,
-        engine=engine,
-        web_dir=WEB_DIR,
-        assets_dir=ASSETS_DIR,
-    )
+    httpd: StudioHTTPServer | None = None
+    last_err: OSError | None = None
+    candidates = (preferred_port, 0) if preferred_port > 0 else (0,)
+    for candidate in candidates:
+        try:
+            httpd = StudioHTTPServer(
+                (HOST, candidate),
+                StudioRequestHandler,
+                engine=engine,
+                web_dir=WEB_DIR,
+                assets_dir=ASSETS_DIR,
+            )
+            break
+        except OSError as exc:
+            last_err = exc
+    if httpd is None:
+        raise RuntimeError(f"Could not bind a localhost port for Plan of Exile 2: {last_err}")
+
+    bound_port = int(httpd.server_address[1])
 
     def _boot_engine() -> None:
         try:
@@ -82,17 +84,68 @@ def start_embedded_server(port: int) -> tuple[StudioHTTPServer, PoBEngine, threa
         daemon=True,
     )
     http_thread.start()
-    return httpd, engine, http_thread
+    return httpd, engine, http_thread, bound_port
 
 
-def run_gtk4_webkit6(url: str, on_close) -> bool:
+def _is_external_http_uri(uri: str | None) -> bool:
+    if not isinstance(uri, str) or not uri or len(uri) > 2048:
+        return False
+    if any(ord(c) < 32 or ord(c) == 127 or c.isspace() for c in uri):
+        return False
+    parsed = urllib.parse.urlsplit(uri)
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    try:
+        _ = parsed.port
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    if not host or host in ("127.0.0.1", "localhost", "::1", "0.0.0.0"):
+        return False
+    return True
+
+
+def _open_external_via_server(base_url: str, uri: str, gio_fallback=None) -> None:
+    if not _is_external_http_uri(uri):
+        return
+
+    def _worker() -> None:
+        endpoint = f"{base_url.rstrip('/')}/api/open_external"
+        try:
+            body = json.dumps({"url": uri}).encode("utf-8")
+            req = urllib.request.Request(
+                endpoint,
+                data=body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=3.0) as resp:
+                if 200 <= getattr(resp, "status", 200) < 300:
+                    return
+        except Exception:
+            pass
+        if gio_fallback is not None:
+            try:
+                gio_fallback(uri)
+                return
+            except Exception:
+                pass
+        try:
+            webbrowser.open(uri)
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, name="studio-open-external", daemon=True).start()
+
+
+def run_gtk4_webkit6(url: str, on_close, register_quit=None) -> bool:
     try:
         import gi
 
         gi.require_version("Gtk", "4.0")
         gi.require_version("Gdk", "4.0")
         gi.require_version("WebKit", "6.0")
-        from gi.repository import Gdk, Gio, Gtk, WebKit
+        from gi.repository import Gdk, Gio, GLib, Gtk, WebKit
     except Exception:
         return False
 
@@ -137,11 +190,11 @@ def run_gtk4_webkit6(url: str, on_close) -> bool:
 
             # Open external links (target="_blank" or non-localhost http/https) in the user's browser
             def _open_external(uri: str) -> None:
-                if uri and uri.startswith(("http://", "https://")) and not uri.startswith(("http://127.0.0.1", "http://localhost")):
-                    try:
-                        Gio.AppInfo.launch_default_for_uri(uri, None)
-                    except Exception:
-                        webbrowser.open(uri)
+                _open_external_via_server(
+                    url,
+                    uri,
+                    gio_fallback=lambda u: Gio.AppInfo.launch_default_for_uri(u, None),
+                )
 
             def _on_create(_wv, nav_action):
                 try:
@@ -158,7 +211,7 @@ def run_gtk4_webkit6(url: str, on_close) -> bool:
                         WebKit.PolicyDecisionType.NEW_WINDOW_ACTION,
                     ):
                         uri = decision.get_navigation_action().get_request().get_uri()
-                        if uri and uri.startswith(("http://", "https://")) and not uri.startswith(("http://127.0.0.1", "http://localhost")):
+                        if _is_external_http_uri(uri):
                             decision.ignore()
                             _open_external(uri)
                             return True
@@ -204,19 +257,25 @@ def run_gtk4_webkit6(url: str, on_close) -> bool:
             win.present()
 
     app = PoE2StudioApp()
+    if register_quit is not None:
+        register_quit(lambda: GLib.idle_add(app.quit))
     app.run(None)
     return True
 
 
-def run_gtk3_webkit2(url: str, on_close) -> bool:
+def run_gtk3_webkit2(url: str, on_close, register_quit=None) -> bool:
     try:
         import gi
 
         gi.require_version("Gtk", "3.0")
         gi.require_version("WebKit2", "4.1")
-        from gi.repository import Gdk, Gtk, WebKit2
+        from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
     except Exception:
         return False
+
+    gtk_settings = Gtk.Settings.get_default()
+    if gtk_settings is not None:
+        gtk_settings.set_property("gtk-application-prefer-dark-theme", True)
 
     win = Gtk.Window(title="Plan of Exile 2 — Path of Exile 2 Build Planner")
     win.set_default_size(1600, 960)
@@ -232,16 +291,78 @@ def run_gtk3_webkit2(url: str, on_close) -> bool:
     settings = webview.get_settings()
     settings.set_enable_developer_extras(True)
     settings.set_enable_smooth_scrolling(True)
+    if hasattr(settings, "set_javascript_can_access_clipboard"):
+        settings.set_javascript_can_access_clipboard(True)
     webview.connect("context-menu", lambda *_args: True)
+
+    def _open_external(uri: str) -> None:
+        _open_external_via_server(
+            url,
+            uri,
+            gio_fallback=lambda u: Gio.AppInfo.launch_default_for_uri(u, None),
+        )
+
+    def _on_create(_wv, nav_action):
+        try:
+            uri = nav_action.get_request().get_uri()
+            _open_external(uri)
+        except Exception:
+            pass
+        return None
+
+    def _on_decide_policy(_wv, decision, decision_type):
+        try:
+            if decision_type in (
+                WebKit2.PolicyDecisionType.NAVIGATION_ACTION,
+                WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION,
+            ):
+                uri = decision.get_navigation_action().get_request().get_uri()
+                if _is_external_http_uri(uri):
+                    decision.ignore()
+                    _open_external(uri)
+                    return True
+        except Exception:
+            pass
+        return False
+
+    webview.connect("create", _on_create)
+    webview.connect("decide-policy", _on_decide_policy)
 
     rgba = Gdk.RGBA()
     rgba.parse("#090a0d")
     webview.set_background_color(rgba)
 
+    fs_state = {"active": False}
+
+    def _on_window_state(_w, event):
+        fs_state["active"] = bool(event.new_window_state & Gdk.WindowState.FULLSCREEN)
+        return False
+
+    def _on_key(_w, event):
+        keyval = event.keyval
+        state = event.state
+        if keyval == Gdk.KEY_F5 or (
+            (state & Gdk.ModifierType.CONTROL_MASK) and keyval in (Gdk.KEY_r, Gdk.KEY_R)
+        ):
+            webview.reload_bypass_cache()
+            return True
+        if keyval == Gdk.KEY_F11:
+            if fs_state["active"]:
+                win.unfullscreen()
+            else:
+                win.fullscreen()
+            return True
+        return False
+
+    win.connect("window-state-event", _on_window_state)
+    win.connect("key-press-event", _on_key)
+
     win.add(webview)
     webview.load_uri(url)
     win.maximize()
     win.show_all()
+    if register_quit is not None:
+        register_quit(lambda: GLib.idle_add(Gtk.main_quit))
     Gtk.main()
     return True
 
@@ -275,7 +396,7 @@ def run_pywebview(url: str, on_close) -> bool:
     return True
 
 
-def run_browser_app_fallback(url: str) -> bool:
+def run_browser_app_fallback(url: str, stop_event: threading.Event | None = None) -> bool:
     """Fallback standalone app-mode browser window (Edge/Chrome --app) or default browser."""
     if sys.platform == "win32":
         for exe in (
@@ -299,8 +420,11 @@ def run_browser_app_fallback(url: str) -> bool:
     webbrowser.open(url)
     print(f"[Plan of Exile 2] Running at {url} — press Ctrl+C to stop.")
     try:
-        while True:
-            time.sleep(1.0)
+        while stop_event is None or not stop_event.is_set():
+            if stop_event is not None:
+                stop_event.wait(0.5)
+            else:
+                time.sleep(1.0)
     except KeyboardInterrupt:
         pass
     return True
@@ -311,11 +435,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=0, help="Local RPC port (0 = auto)")
     args = parser.parse_args(argv)
 
-    port = pick_free_port(args.port if args.port > 0 else 47821)
-    httpd, engine, _http_thread = start_embedded_server(port)
+    preferred_port = args.port if args.port > 0 else 47821
+    httpd, engine, _http_thread, port = start_embedded_server(preferred_port)
     url = f"http://{HOST}:{port}/"
 
     cleaned = {"done": False}
+    stop_event = threading.Event()
+    ui_quit_holder = {"fn": None}
+
+    def register_quit(fn) -> None:
+        ui_quit_holder["fn"] = fn
 
     def cleanup() -> None:
         if cleaned["done"]:
@@ -331,18 +460,35 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             pass
 
+    def _handle_signal(_signum: int, _frame) -> None:
+        # Lock-free signal handler: never acquire httpd/engine locks inside signal context.
+        if stop_event.is_set():
+            os._exit(130)
+        stop_event.set()
+        engine.request_stop()
+        quit_fn = ui_quit_holder.get("fn")
+        if quit_fn is not None:
+            try:
+                quit_fn()
+            except Exception:
+                pass
+
     if hasattr(signal, "SIGINT"):
-        signal.signal(signal.SIGINT, lambda *_: (cleanup(), os._exit(0)))
+        signal.signal(signal.SIGINT, _handle_signal)
     if hasattr(signal, "SIGTERM"):
-        signal.signal(signal.SIGTERM, lambda *_: (cleanup(), os._exit(0)))
+        signal.signal(signal.SIGTERM, _handle_signal)
 
     try:
         if sys.platform.startswith("linux"):
-            ok = run_gtk4_webkit6(url, cleanup) or run_gtk3_webkit2(url, cleanup) or run_pywebview(url, cleanup)
+            ok = (
+                run_gtk4_webkit6(url, cleanup, register_quit=register_quit)
+                or run_gtk3_webkit2(url, cleanup, register_quit=register_quit)
+                or run_pywebview(url, cleanup)
+            )
         else:
             ok = run_pywebview(url, cleanup)
         if not ok:
-            run_browser_app_fallback(url)
+            run_browser_app_fallback(url, stop_event=stop_event)
     finally:
         cleanup()
     return 0

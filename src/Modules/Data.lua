@@ -1058,14 +1058,32 @@ data.gemNameForModSource = { }
 -- Lookup table - [Gem.grantedEffectId] = VaalGemId
 data.gemGrantedEffectIdForVaalGemId = { }
 data.gemVaalGemIdForBaseGemId = { }
+local OBTAINABLE_TIER0_ACTIVES = {
+	["Summon Spectre"] = true,
+	["Tamed Companion"] = true,
+}
 local function setupGem(gem, gemId)
 	gem.id = gemId
 	gem.grantedEffect = data.skills[gem.grantedEffectId]
-	if gem.legacy and gem.grantedEffect then
-		gem.grantedEffect.legacy = true
-		gem.grantedEffect.isBeta = true
+	local ge = gem.grantedEffect
+	local isSup = (gem.tags and gem.tags.support == true) or (ge ~= nil and ge.support == true)
+	local unobtainable10 = false
+	if (gem.Tier or 0) <= 0 then
+		if isSup then
+			if not (ge and ge.isLineage == true) then
+				unobtainable10 = true
+			end
+		else
+			if not (ge and (ge.fromItem or ge.fromTree)) and not OBTAINABLE_TIER0_ACTIVES[gem.name] then
+				unobtainable10 = true
+			end
+		end
 	end
-	gem.isBeta = (gem.legacy == true) or (gem.grantedEffect ~= nil and gem.grantedEffect.isBeta == true)
+	if (gem.legacy or unobtainable10) and ge then
+		if gem.legacy then ge.legacy = true end
+		ge.isBeta = true
+	end
+	gem.isBeta = (gem.legacy == true) or unobtainable10 or (ge ~= nil and ge.isBeta == true)
 	data.gemForSkill[gem.grantedEffect] = gemId
 	data.gemsByGameId[gem.gameId] = data.gemsByGameId[gem.gameId] or {}
 	data.gemsByGameId[gem.gameId][gem.variantId] = gem

@@ -36,10 +36,36 @@ def _decompress_zst_file(src: Path) -> bytes:
             with dctx.stream_reader(f) as reader:
                 return reader.read()
     zstd_bin = shutil.which("zstd") or shutil.which("zstd.exe") or "zstd"
-    kwargs: dict[str, Any] = {}
+    kwargs: dict[str, Any] = {"timeout": 30}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     return subprocess.check_output([zstd_bin, "-dc", str(src)], **kwargs)
+
+
+def _atomic_save_webp(img: Image.Image, dest: Path, quality: int = 84, method: int = 4) -> None:
+    tmp = dest.parent / f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        img.save(tmp, format="WEBP", quality=quality, method=method)
+        os.replace(tmp, dest)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def _atomic_write_text(dest: Path, text: str) -> None:
+    tmp = dest.parent / f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, dest)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def _extract_dds_slice(raw: bytes, slice_idx_1based: int, crop_box: tuple[int, int, int, int] | None = None) -> Image.Image:
@@ -107,18 +133,21 @@ class TreeAssetManager:
         self.cache_dir = Path(cache_dir)
         self.bg_cache_dir = self.cache_dir / "bg"
         self.manifest_path = self.cache_dir / "manifest.json"
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._manifest: dict[str, Any] | None = None
         self._dds_coords: dict[str, dict[str, Any]] | None = None
         self._raw_cache: dict[str, bytes] = {}
 
     def _load_dds_coords(self) -> dict[str, dict[str, Any]]:
-        if self._dds_coords is None:
-            tree_json = self.tree_data_dir / "tree.json"
-            with tree_json.open("r", encoding="utf-8") as f:
-                td = json.load(f)
-            self._dds_coords = td.get("ddsCoords") or {}
-        return self._dds_coords
+        if self._dds_coords is not None:
+            return self._dds_coords
+        with self._lock:
+            if self._dds_coords is None:
+                tree_json = self.tree_data_dir / "tree.json"
+                with tree_json.open("r", encoding="utf-8") as f:
+                    td = json.load(f)
+                self._dds_coords = td.get("ddsCoords") or {}
+            return self._dds_coords
 
     def _decompress_dds(self, fname: str) -> bytes:
         if fname in self._raw_cache:
@@ -205,7 +234,7 @@ class TreeAssetManager:
                 except Exception:
                     continue
 
-        sheet.save(self.cache_dir / atlas_name, format="WEBP", quality=82, method=4)
+        _atomic_save_webp(sheet, self.cache_dir / atlas_name, quality=82, method=4)
         return [atlas_name], mapping
 
     def _pack_frames_and_groups(self) -> tuple[list[str], dict[str, list[Any]]]:
@@ -283,7 +312,7 @@ class TreeAssetManager:
             mapping[key] = entry
             mapping[key.lower()] = entry
 
-        sheet.save(self.cache_dir / atlas_name, format="WEBP", quality=86, method=4)
+        _atomic_save_webp(sheet, self.cache_dir / atlas_name, quality=86, method=4)
         return [atlas_name], mapping
 
     def _build_all_atlases(self) -> dict[str, Any]:
@@ -333,7 +362,7 @@ class TreeAssetManager:
             "frames": frames,
             "backgrounds": bg_keys,
         }
-        self.manifest_path.write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
+        _atomic_write_text(self.manifest_path, json.dumps(manifest, separators=(",", ":")))
         return manifest
 
     def get_atlas_path(self, filename: str) -> Path | None:
@@ -391,7 +420,7 @@ class TreeAssetManager:
                     (max(1, int(round(im.width * scale))), max(1, int(round(im.height * scale)))),
                     Image.Resampling.LANCZOS,
                 )
-            im.save(out_path, format="WEBP", quality=84, method=4)
+            _atomic_save_webp(im, out_path, quality=84, method=4)
             return out_path
 
 

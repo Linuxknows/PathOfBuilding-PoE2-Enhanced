@@ -15,14 +15,16 @@
   const DEFAULT_ORBIT_RADII = [0, 82, 162, 335, 493, 662, 846, 251, 1080, 1322];
 
   const FALLBACK_CLASSES = [
-    { id: 1, name: "Warrior", ascendancies: [{ id: 1, name: "Titan" }, { id: 2, name: "Warbringer" }, { id: 3, name: "Smith of Kitava" }] },
-    { id: 2, name: "Ranger", ascendancies: [{ id: 1, name: "Deadeye" }, { id: 2, name: "Pathfinder" }] },
-    { id: 3, name: "Witch", ascendancies: [{ id: 1, name: "Blood Mage" }, { id: 2, name: "Infernalist" }, { id: 3, name: "Lich" }] },
-    { id: 4, name: "Sorceress", ascendancies: [{ id: 1, name: "Stormweaver" }, { id: 2, name: "Chronomancer" }] },
-    { id: 5, name: "Mercenary", ascendancies: [{ id: 1, name: "Witchhunter" }, { id: 2, name: "Gemling Legionnaire" }, { id: 3, name: "Tactician" }] },
-    { id: 6, name: "Monk", ascendancies: [{ id: 1, name: "Invoker" }, { id: 2, name: "Acolyte of Chayula" }] },
-    { id: 7, name: "Huntress", ascendancies: [{ id: 1, name: "Amazon" }, { id: 2, name: "Ritualist" }] },
-    { id: 8, name: "Druid", ascendancies: [{ id: 1, name: "Oracle" }, { id: 2, name: "Shaman" }] },
+    { id: 1, name: "Ranger", ascendancies: [{ id: 1, name: "Deadeye" }, { id: 2, name: "Pathfinder" }] },
+    { id: 2, name: "Huntress", ascendancies: [{ id: 1, name: "Amazon" }, { id: 2, name: "Spirit Walker" }, { id: 3, name: "Ritualist" }] },
+    { id: 3, name: "Warrior", ascendancies: [{ id: 1, name: "Titan" }, { id: 2, name: "Warbringer" }, { id: 3, name: "Smith of Kitava" }] },
+    { id: 4, name: "Duelist", ascendancies: [{ id: 1, name: "Master at Arms" }, { id: 2, name: "Knight" }] },
+    { id: 5, name: "Mercenary", ascendancies: [{ id: 1, name: "Tactician" }, { id: 2, name: "Witchhunter" }, { id: 3, name: "Gemling Legionnaire" }] },
+    { id: 6, name: "Druid", ascendancies: [{ id: 1, name: "Oracle" }, { id: 2, name: "Shaman" }] },
+    { id: 7, name: "Witch", ascendancies: [{ id: 1, name: "Infernalist" }, { id: 2, name: "Blood Mage" }, { id: 3, name: "Lich" }, { id: 4, name: "Abyssal Lich" }] },
+    { id: 8, name: "Sorceress", ascendancies: [{ id: 1, name: "Stormweaver" }, { id: 2, name: "Chronomancer" }, { id: 3, name: "Disciple of Varashta" }] },
+    { id: 9, name: "Shadow", ascendancies: [{ id: 1, name: "Assassin" }, { id: 2, name: "Infiltrator" }] },
+    { id: 10, name: "Monk", ascendancies: [{ id: 1, name: "Martial Artist" }, { id: 2, name: "Invoker" }, { id: 3, name: "Acolyte of Chayula" }] },
   ];
 
   const TYPE_LABELS = {
@@ -136,6 +138,8 @@
 
     // Locate beacon animation
     locateTarget: null,
+    pendingLocateNodeId: null,
+    pendingSearchQuery: null,
 
     // Auto-Suggested Tree Modifiers (right panel) + Node Power Heatmap map
     rankFocus: "overall",
@@ -233,6 +237,35 @@
         white-space: nowrap;
       }
       .tv-points-pill b { color: var(--gold-bright); }
+      .tv-points-pill.over-budget {
+        background: rgba(240, 101, 101, 0.16);
+        border-color: rgba(240, 101, 101, 0.65);
+        color: #ffbbbb;
+      }
+      .tv-points-pill.over-budget b { color: #ff8e8e; }
+      .tv-quick-pills {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        flex-wrap: wrap;
+      }
+      .tv-qpill {
+        background: #141824;
+        border: 1px solid #2b3145;
+        color: var(--text-muted);
+        border-radius: 99px;
+        padding: 2px 7px;
+        font-size: 10px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.12s;
+      }
+      .tv-qpill:hover { border-color: var(--border-gold); color: #fff; }
+      .tv-qpill.active {
+        background: rgba(214, 178, 113, 0.2);
+        border-color: var(--gold);
+        color: var(--gold-bright);
+      }
       .tv-search-wrap { display: inline-flex; align-items: center; gap: 4px; min-width: 195px; }
       .tv-match-badge { font-size: 10.5px; color: var(--gold-bright); white-space: nowrap; font-variant-numeric: tabular-nums; }
       .tv-canvas-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
@@ -767,8 +800,18 @@
     const base = getBaseStats();
     const hitFlat = Number(d.hitDps ?? d.hitDpsDelta ?? 0);
     const dotFlat = Number(d.dotDps ?? d.dotDpsDelta ?? 0);
+    const bleedFlat = Number(d.bleedDps ?? raw?.bleedDps ?? 0);
+    const bleedDmgFlat = Number(d.bleedDamage ?? 0);
+    const bleedChanceFlat = Number(d.bleedChance ?? raw?.bleedChance ?? 0);
+    const bleedDurFlat = Number(d.bleedDuration ?? raw?.bleedDuration ?? 0);
+    const poisonFlat = Number(d.poisonDps ?? 0);
+    const igniteFlat = Number(d.igniteDps ?? 0);
     const combFlat = Number(d.dps ?? d.combinedDps ?? d.dpsDelta ?? 0);
     const lifeFlat = Number(d.life ?? d.lifeDelta ?? 0);
+    const lifeRegenFlat = Number(d.lifeRegen ?? 0);
+    const manaRegenFlat = Number(d.manaRegen ?? 0);
+    const esRegenFlat = Number(d.esRegen ?? 0);
+    const moveSpeedFlat = Number(d.moveSpeed ?? 0);
     const armFlat = Number(d.armour ?? d.armourDelta ?? 0);
     const evaFlat = Number(d.evasion ?? d.evasionDelta ?? 0);
     const esFlat = Number(d.es ?? d.energyShield ?? d.esDelta ?? 0);
@@ -778,8 +821,18 @@
     return {
       hitFlat,
       dotFlat,
+      bleedFlat,
+      bleedDmgFlat,
+      bleedChanceFlat,
+      bleedDurFlat,
+      poisonFlat,
+      igniteFlat,
       combFlat,
       lifeFlat,
+      lifeRegenFlat,
+      manaRegenFlat,
+      esRegenFlat,
+      moveSpeedFlat,
       armFlat,
       evaFlat,
       esFlat,
@@ -787,6 +840,9 @@
       resFlat,
       hitPct: resolvePct(d.hitDpsPct ?? d.hitPct, hitFlat, base.hitDps),
       dotPct: resolvePct(d.dotDpsPct ?? d.dotPct, dotFlat, base.dotDps),
+      bleedPct: resolvePct(d.bleedDpsPct ?? raw?.bleedDpsPct, bleedFlat, base.bleedDps),
+      bleedDmgPct: resolvePct(d.bleedDamagePct ?? raw?.bleedDamagePct, bleedDmgFlat, base.bleedDamage),
+      bleedDurPct: resolvePct(d.bleedDurationPct, bleedDurFlat, base.bleedDuration),
       combPct: resolvePct(d.dpsPct ?? d.combinedDpsPct, combFlat, base.combinedDps),
       lifePct: resolvePct(d.lifePct, lifeFlat, base.life),
       armPct: resolvePct(d.armourPct, armFlat, base.armour),
@@ -1250,6 +1306,10 @@
   }
 
   function locateNode(nodeId, pathIdsOverride = null) {
+    if (!tv.graphLoaded) {
+      tv.pendingLocateNodeId = String(nodeId);
+      return;
+    }
     const n = tv.nodeMap.get(String(nodeId));
     if (!n) return;
     tv.selectedNodeId = n.id;
@@ -1347,7 +1407,7 @@
       const id = String(item.nodeId ?? item.id);
       const m = extractNodeDeltas(item);
       const pts = Math.max(1, Number(item.pathCost ?? item.points ?? item.dist ?? 1));
-      const off = Math.max(0, m.combPct, m.hitPct, m.dotPct) / Math.sqrt(pts);
+      const off = Math.max(0, m.combPct, m.hitPct, m.dotPct, m.bleedPct) / Math.sqrt(pts);
       const def = Math.max(0, m.ehpPct, m.lifePct, m.evaPct * 0.6, m.armPct * 0.6, m.esPct * 0.8) / Math.sqrt(pts);
       if (off > maxOff) maxOff = off;
       if (def > maxDef) maxDef = def;
@@ -1901,7 +1961,8 @@
 
   function requestRedraw() {
     tv.needsDraw = true;
-    if (!tv.rafId && tv.canvas) {
+    if (!tv.activated || !tv.canvas) return;
+    if (!tv.rafId) {
       tv.rafId = requestAnimationFrame(drawFrame);
     }
   }
@@ -1942,10 +2003,51 @@
       lines.push({ cls, text: txt, isBetter: signVal >= 0 });
     };
 
+    pushLine("Bleed DPS", m.bleedPct, m.bleedFlat, 1);
+    if (Math.abs(m.bleedDmgPct) >= 0.05 || Math.abs(m.bleedDmgFlat) >= 10) {
+      pushLine("Total Dmg / Bleed", m.bleedDmgPct, m.bleedDmgFlat, 10);
+    }
+    if (Math.abs(m.bleedChanceFlat) >= 0.5) {
+      lines.push({
+        cls: m.bleedChanceFlat >= 0 ? "txt-pos" : "txt-neg",
+        text: `Bleed Chance: ${m.bleedChanceFlat > 0 ? "+" : ""}${m.bleedChanceFlat.toFixed(1)}%`,
+        isBetter: m.bleedChanceFlat >= 0,
+      });
+    }
+    if (Math.abs(m.bleedDurFlat) >= 0.05) {
+      lines.push({
+        cls: m.bleedDurFlat >= 0 ? "txt-pos" : "txt-neg",
+        text: `Bleed Duration: ${m.bleedDurFlat > 0 ? "+" : ""}${m.bleedDurFlat.toFixed(2)}s${Math.abs(m.bleedDurPct) >= 0.05 ? ` (${fmtPct(m.bleedDurPct)})` : ""}`,
+        isBetter: m.bleedDurFlat >= 0,
+      });
+    }
     pushLine("Hit DPS", m.hitPct, m.hitFlat, 1);
-    pushLine("DoT", m.dotPct, m.dotFlat, 1);
+    if (Math.abs(m.dotFlat - m.bleedFlat) >= 1 || (Math.abs(m.bleedPct) < 0.05 && Math.abs(m.bleedFlat) < 1)) {
+      pushLine("DoT", m.dotPct, m.dotFlat, 1);
+    }
     pushLine("Combined DPS", m.combPct, m.combFlat, 1);
     pushLine("Max Life", m.lifePct, m.lifeFlat, 1);
+    if (Math.abs(m.lifeRegenFlat) >= 0.05) {
+      lines.push({
+        cls: m.lifeRegenFlat >= 0 ? "txt-pos" : "txt-neg",
+        text: `Life Regen: ${m.lifeRegenFlat > 0 ? "+" : ""}${m.lifeRegenFlat.toFixed(1)}/s`,
+        isBetter: m.lifeRegenFlat >= 0,
+      });
+    }
+    if (Math.abs(m.manaRegenFlat) >= 0.05) {
+      lines.push({
+        cls: m.manaRegenFlat >= 0 ? "txt-pos" : "txt-neg",
+        text: `Mana Regen: ${m.manaRegenFlat > 0 ? "+" : ""}${m.manaRegenFlat.toFixed(1)}/s`,
+        isBetter: m.manaRegenFlat >= 0,
+      });
+    }
+    if (Math.abs(m.moveSpeedFlat) >= 0.5) {
+      lines.push({
+        cls: m.moveSpeedFlat >= 0 ? "txt-pos" : "txt-neg",
+        text: `Move Speed: ${m.moveSpeedFlat > 0 ? "+" : ""}${Math.round(m.moveSpeedFlat)}%`,
+        isBetter: m.moveSpeedFlat >= 0,
+      });
+    }
     pushLine("Armour", m.armPct, m.armFlat, 2);
     pushLine("Evasion", m.evaPct, m.evaFlat, 2);
     pushLine("Energy Shield", m.esPct, m.esFlat, 1);
@@ -1973,10 +2075,28 @@
       }
     };
 
+    if (Math.abs(m.bleedPct) >= 0.05 || Math.abs(m.bleedFlat) >= 5) {
+      const tip = Math.abs(m.bleedFlat) >= 5 ? ` title="${esc(`Bleed DPS: ${m.bleedFlat > 0 ? "+" : ""}${fmtNum(m.bleedFlat)}`)}"` : "";
+      const txt = Math.abs(m.bleedPct) >= 0.05 ? `${fmtPct(m.bleedPct)} Bleed` : `${m.bleedFlat > 0 ? "+" : ""}${fmtNum(m.bleedFlat)} Bleed`;
+      out.push(`<span class="delta-badge ${m.bleedPct >= 0 && m.bleedFlat >= 0 ? "bleed" : "neg"}"${tip}>${txt}</span>`);
+    }
+    if (Math.abs(m.bleedDmgPct) >= 0.5 && Math.abs(m.bleedDmgPct - m.bleedPct) >= 0.5) {
+      pushBadge(m.bleedDmgPct, "Dmg/Bleed", m.bleedDmgFlat, 10);
+    }
+    if (Math.abs(m.bleedChanceFlat) >= 0.5) {
+      const bc = m.bleedChanceFlat;
+      out.push(`<span class="delta-badge ${bc >= 0 ? "bleed" : "neg"}">${bc > 0 ? "+" : ""}${Math.round(bc)}% Bleed Ch</span>`);
+    }
     pushBadge(m.hitPct, "Hit DPS", m.hitFlat, 5);
-    pushBadge(m.dotPct, "DoT", m.dotFlat, 5);
+    if (Math.abs(m.dotFlat - m.bleedFlat) >= 5 || (Math.abs(m.bleedPct) < 0.05 && Math.abs(m.bleedFlat) < 5)) {
+      pushBadge(m.dotPct, "DoT", m.dotFlat, 5);
+    }
     pushBadge(m.combPct, "Combined", m.combFlat, 5);
     pushBadge(m.lifePct, "Life", m.lifeFlat, 2);
+    if (Math.abs(m.lifeRegenFlat) >= 0.5) {
+      const lr = m.lifeRegenFlat;
+      out.push(`<span class="delta-badge ${lr >= 0 ? "pos" : "neg"}">${lr > 0 ? "+" : ""}${lr.toFixed(1)}/s Regen</span>`);
+    }
     pushBadge(m.evaPct, "Evasion", m.evaFlat, 10);
     pushBadge(m.armPct, "Armour", m.armFlat, 10);
     pushBadge(m.esPct, "ES", m.esFlat, 4);
@@ -1995,15 +2115,16 @@
     }
     const m = extractNodeDeltas(raw);
     let primary = 0;
-    if (tv.rankFocus === "hitDps") primary = m.hitPct;
-    else if (tv.rankFocus === "dotDps") primary = m.dotPct;
+    if (tv.rankFocus === "bleed") primary = m.bleedPct || m.bleedDmgPct;
+    else if (tv.rankFocus === "hitDps") primary = m.hitPct;
+    else if (tv.rankFocus === "dotDps") primary = m.bleedPct || m.dotPct;
     else if (tv.rankFocus === "ehp") primary = m.ehpPct;
     else if (tv.rankFocus === "life") primary = m.lifePct;
     else if (tv.rankFocus === "evasion") primary = m.evaPct;
     else if (tv.rankFocus === "armour") primary = m.armPct;
     else if (tv.rankFocus === "es") primary = m.esPct;
     else {
-      primary = Math.max(m.combPct, m.hitPct, m.dotPct, m.ehpPct, m.lifePct, m.evaPct, m.armPct, m.esPct);
+      primary = Math.max(m.combPct, m.bleedPct, m.hitPct, m.dotPct, m.ehpPct, m.lifePct, m.evaPct, m.armPct, m.esPct);
     }
     const val = primary / pts;
     return Math.abs(val) >= 0.05 ? val : null;
@@ -2312,7 +2433,12 @@
     const strId = String(nodeId);
     const node = tv.nodeMap.get(strId);
     const rpcId = node && Number.isFinite(node.numId) ? node.numId : Number(nodeId);
-    const r = await B().rpc("toggle_tree_node", { nodeId: rpcId });
+    let r;
+    try {
+      r = await B().rpc("toggle_tree_node", { nodeId: rpcId });
+    } catch (_) {
+      return;
+    }
     tv.detailCache.clear();
     tv.rankCache.clear();
     tv.rankLoadedKey = null;
@@ -2335,7 +2461,12 @@
     const node = tv.nodeMap.get(strId);
     if (!node) return;
     const rpcId = Number.isFinite(node.numId) ? node.numId : Number(nodeId);
-    const r = await B().rpc("set_tree_attribute", { nodeId: rpcId, attr });
+    let r;
+    try {
+      r = await B().rpc("set_tree_attribute", { nodeId: rpcId, attr });
+    } catch (_) {
+      return;
+    }
     if (r?.dn) node.name = String(r.dn);
     if (Array.isArray(r?.sd)) node.stats = r.sd.map(String);
     node.searchBlob = `${node.name} ${node.asc} ${node.stats.join(" ")} ${node.unlockHint || ""} ${node.recipe ? node.recipe.join(" ") : ""}`.toLowerCase();
@@ -2404,13 +2535,16 @@
       if (passUsed == null) passUsed = p;
       if (ascUsed == null) ascUsed = a;
     }
-    const passMax = tr.maxPassives ?? tr.totalPassives;
-    const ascMax = tr.maxAscendancy ?? tr.totalAscendancy;
+    const passMax = tr.maxPassives ?? tr.totalPassives ?? Math.max(1, (curLevel - 1) + 24);
+    const ascMax = tr.maxAscendancy ?? tr.totalAscendancy ?? 8;
     if (ptsEl) {
+      const over = passUsed > passMax || ascUsed > ascMax;
+      ptsEl.classList.toggle("over-budget", over);
+      ptsEl.title = `Passive points: ${passUsed} used / ${passMax} max at Level ${curLevel} (includes 24 campaign quest points) · Ascendancy: ${ascUsed} / ${ascMax}`;
       ptsEl.innerHTML = `
-        <span>Passives: <b>${passUsed}${passMax ? `/${passMax}` : ""}</b></span>
+        <span>Pts: <b>${passUsed} / ${passMax}</b> (Lv ${curLevel})</span>
         <span>·</span>
-        <span>Ascendancy: <b>${ascUsed}${ascMax ? `/${ascMax}` : ""}</b></span>
+        <span>Asc <b>${ascUsed}/${ascMax}</b></span>
       `;
     }
   }
@@ -2537,10 +2671,18 @@
 
     if (q) {
       const toks = q.split(/\s+/).filter(Boolean);
+      const matchTok = (n, tok) => {
+        if (tok === "keystone") return n.t === "K" || n.searchBlob.includes("keystone");
+        if (tok === "jewel") return n.t === "J" || n.searchBlob.includes("jewel");
+        if (tok === "es") return n.searchBlob.includes("energy shield") || n.searchBlob.includes(" es ");
+        if (tok === "dot") return /damage over time|bleed|poison|ignite|ailment|damaging ailment/.test(n.searchBlob);
+        if (tok === "crit") return n.searchBlob.includes("critical") || n.searchBlob.includes("crit");
+        return n.searchBlob.includes(tok);
+      };
       for (let i = 0; i < tv.nodes.length; i++) {
         const n = tv.nodes[i];
         if (n.t === "C") continue;
-        if (toks.every((tok) => n.searchBlob.includes(tok))) {
+        if (toks.every((tok) => matchTok(n, tok))) {
           tv.searchMatches.push(n);
           tv.searchMatchSet.add(n.id);
         }
@@ -2555,7 +2697,22 @@
     if (nextBtn) {
       nextBtn.classList.toggle("hidden", tv.searchMatches.length === 0);
     }
+    tv.rootEl?.querySelectorAll(".tv-qpill").forEach((p) => {
+      p.classList.toggle("active", q === String(p.dataset.tvQpill || "").toLowerCase());
+    });
     requestRedraw();
+  }
+
+  function setSearch(query) {
+    const val = String(query ?? "");
+    tv.searchQuery = val;
+    const inp = tv.rootEl?.querySelector("#tvTreeSearch");
+    if (inp && inp.value !== val) inp.value = val;
+    if (!tv.graphLoaded) {
+      tv.pendingSearchQuery = val;
+      return;
+    }
+    updateSearchMatches();
   }
 
   async function loadTreeGraph(force = false) {
@@ -2575,6 +2732,16 @@
         centerOnBuild(false);
       } else {
         requestRedraw();
+      }
+      if (tv.pendingSearchQuery != null) {
+        const pq = tv.pendingSearchQuery;
+        tv.pendingSearchQuery = null;
+        setSearch(pq);
+      }
+      if (tv.pendingLocateNodeId != null) {
+        const pid = tv.pendingLocateNodeId;
+        tv.pendingLocateNodeId = null;
+        locateNode(pid);
       }
     } catch (_) {
       // toast handled by StudioBridge
@@ -2616,6 +2783,12 @@
       if (seq !== tv._rankReqSeq) return;
       const list = res?.nodes || res?.ranked || res?.results || [];
       tv.rankedNodes = list;
+      tv.rankArchetype = res?.archetype || (B().getState && B().getState()?.character?.archetype) || null;
+      const archEl = tv.rootEl?.querySelector("#tvArchetypeBadge");
+      if (archEl && tv.rankArchetype) {
+        archEl.textContent = tv.rankArchetype.label || tv.rankArchetype.tag || "Auto";
+        archEl.className = `arch-pill arch-${esc(tv.rankArchetype.id || "hit")}`;
+      }
       tv.rankCache.set(key, list);
       tv.rankLoadedKey = key;
       rebuildPowerMap();
@@ -2641,13 +2814,18 @@
     const ascObj = (clsObj?.ascendancies || []).find((a) => a.name.toLowerCase() === String(ascendClassName || "").toLowerCase());
     const level = Math.max(1, Math.min(100, Number(overrides.level ?? ch.level ?? 1)));
 
-    const r = await B().rpc("set_class_ascendancy", {
-      classId: clsObj?.id,
-      className: clsObj?.name || className,
-      ascendClassId: ascObj ? ascObj.id : 0,
-      ascendClassName: ascObj ? ascObj.name : "None",
-      level,
-    });
+    let r;
+    try {
+      r = await B().rpc("set_class_ascendancy", {
+        classId: clsObj?.id,
+        className: clsObj?.name || className,
+        ascendClassId: ascObj ? ascObj.id : 0,
+        ascendClassName: ascObj ? ascObj.name : "None",
+        level,
+      });
+    } catch (_) {
+      return;
+    }
     tv.detailCache.clear();
     tv.rankCache.clear();
     tv.rankLoadedKey = null;
@@ -2699,6 +2877,15 @@
                 <span id="tvSearchCount" class="tv-match-badge"></span>
                 <button id="tvBtnNextMatch" class="poe-btn xs gold hidden" title="Jump to next matching node">Next</button>
               </div>
+              <div class="tv-quick-pills" id="tvQuickPills" title="Quick passive search filters">
+                <button type="button" class="tv-qpill" data-tv-qpill="Life">Life</button>
+                <button type="button" class="tv-qpill" data-tv-qpill="ES">ES</button>
+                <button type="button" class="tv-qpill" data-tv-qpill="Resist">Resist</button>
+                <button type="button" class="tv-qpill" data-tv-qpill="Crit">Crit</button>
+                <button type="button" class="tv-qpill" data-tv-qpill="DoT">DoT</button>
+                <button type="button" class="tv-qpill" data-tv-qpill="Jewel">Jewel</button>
+                <button type="button" class="tv-qpill" data-tv-qpill="Keystone">Keystone</button>
+              </div>
               <button id="tvBtnCenter" class="poe-btn xs" title="Center camera on allocated build">Center Build</button>
               <button id="tvBtnReset" class="poe-btn xs" title="Fit full passive tree">Reset Zoom</button>
               <button id="tvBtnZoomOut" class="poe-btn xs" title="Zoom Out">−</button>
@@ -2723,7 +2910,7 @@
         <aside class="panel tv-side-panel">
           <div class="panel-header">
             <div class="panel-title">⚡ Suggested Tree Modifiers</div>
-            <button id="tvBtnRankNodes" class="poe-btn xs gold" title="Re-score top tree upgrades">↻ Rescan</button>
+            <span id="tvArchetypeBadge" class="arch-pill" title="Auto-detected build archetype">Auto</span>
           </div>
 
           <div id="tvSelectedInspector" class="tv-inspector-box">
@@ -2733,9 +2920,10 @@
           <div class="pane-toolbar">
             <div class="filter-row">
               <select id="tvFocusSelect" class="poe-select sm" style="flex:1">
-                <option value="overall">Focus: Best Overall</option>
+                <option value="overall">Focus: Best for Build</option>
+                <option value="bleed">Focus: Bleed DPS %</option>
+                <option value="dotDps">Focus: DoT (Bleed / Poison / Ignite) %</option>
                 <option value="hitDps">Focus: Hit DPS %</option>
-                <option value="dotDps">Focus: DoT / Poison %</option>
                 <option value="ehp">Focus: EHP %</option>
                 <option value="life">Focus: Max Life %</option>
                 <option value="evasion">Focus: Evasion %</option>
@@ -2916,6 +3104,13 @@
       tv.searchQuery = e.target.value;
       updateSearchMatches();
     });
+    root.querySelector("#tvQuickPills")?.addEventListener("click", (e) => {
+      const pill = e.target.closest("[data-tv-qpill]");
+      if (!pill) return;
+      const val = pill.dataset.tvQpill || "";
+      const next = tv.searchQuery.trim().toLowerCase() === val.toLowerCase() ? "" : val;
+      setSearch(next);
+    });
     root.querySelector("#tvTreeSearch").addEventListener("keydown", (e) => {
       if (e.key === "Enter" && tv.searchMatches.length > 0) {
         const n = tv.searchMatches[tv.searchCursor % tv.searchMatches.length];
@@ -2952,7 +3147,7 @@
       tv.rankSearch = e.target.value;
       renderRankedList();
     });
-    root.querySelector("#tvBtnRankNodes").addEventListener("click", () => runRankBestNodes(true));
+    root.querySelector("#tvArchetypeBadge")?.addEventListener("click", () => runRankBestNodes(true));
 
     // Locate, Allocate & Attribute Switch delegation
     root.addEventListener("click", (e) => {
@@ -3052,5 +3247,15 @@
     }
   }
 
-  window.TreeView = { init, render, onActivated };
+  function onDeactivated() {
+    tv.activated = false;
+    if (tv.rafId) {
+      cancelAnimationFrame(tv.rafId);
+      tv.rafId = null;
+    }
+    hideNodeTooltip();
+    if (B().clearSheetPreview) B().clearSheetPreview();
+  }
+
+  window.TreeView = { init, render, onActivated, onDeactivated, locateNode, setSearch };
 })();

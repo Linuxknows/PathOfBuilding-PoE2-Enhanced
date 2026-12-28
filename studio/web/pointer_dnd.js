@@ -58,7 +58,7 @@
     const img = source.querySelector("img");
     const imgSrc = img ? img.getAttribute("src") || "" : "";
     const nameEl = source.querySelector(
-      ".inv-tile-name, .ic-name, .slot-name, .eq-slot-caption, .card-title, .st-name, .sv-gem-name, .sv-sock-name, .sock-name, .gem-name"
+      ".ic-name, .slot-name, .eq-slot-caption, .card-title, .st-name, .sv-gem-card-name, .sv-gem-name, .sv-sock-lbl, .sv-sock-name, .socket-name, .sock-name, .gem-name"
     );
     let label = nameEl ? nameEl.textContent.trim() : "";
     if (!label) {

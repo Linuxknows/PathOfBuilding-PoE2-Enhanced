@@ -12,6 +12,7 @@ Data sources (100% public, zero auth required):
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 import time
@@ -23,6 +24,409 @@ from typing import Any
 USER_AGENT = "PlanOfExile2/2.0 (https://github.com/Linuxknows/Plan-of-Exile-2)"
 POE_NINJA_BASE = "https://poe.ninja/poe2/api"
 POE_TRADE2_BASE = "https://www.pathofexile.com/api/trade2"
+MAX_API_RESPONSE_BYTES = 5 * 1024 * 1024  # 5 MiB
+MAX_CACHE_ENTRIES = 128
+TRADE_METADATA_TTL_SECONDS = 6 * 3600.0  # 6 hours
+TRADE_METADATA_FALLBACK_TTL_SECONDS = 60.0
+
+_SAFE_STAT_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
+_VALID_TRADE_STATUSES = frozenset({"available", "securable", "onlineleague", "online", "any"})
+_STAT_GROUP_ORDER = (
+    "pseudo",
+    "explicit",
+    "implicit",
+    "fractured",
+    "enchant",
+    "rune",
+    "augment",
+    "crafted",
+    "desecrated",
+    "skill",
+)
+_SORT_MAP: dict[str, dict[str, str]] = {
+    "price": {"price": "asc"},
+    "price_desc": {"price": "desc"},
+    "newest": {"indexed": "desc"},
+    "ilvl": {"ilvl": "desc"},
+    "dps": {"dps": "desc"},
+    "pdps": {"pdps": "desc"},
+    "edps": {"edps": "desc"},
+    "ar": {"ar": "desc"},
+    "ev": {"ev": "desc"},
+    "es": {"es": "desc"},
+    "block": {"block": "desc"},
+    "spirit": {"spirit": "desc"},
+    "rune_sockets": {"rune_sockets": "desc"},
+}
+
+_FALLBACK_TRADE_METADATA: dict[str, Any] = {
+    "categories": [
+        {"id": "", "text": "Any"},
+        {"id": "weapon", "text": "Any Weapon"},
+        {"id": "weapon.onemelee", "text": "Any One-Handed Melee Weapon"},
+        {"id": "weapon.twomelee", "text": "Any Two-Handed Melee Weapon"},
+        {"id": "weapon.claw", "text": "Claw"},
+        {"id": "weapon.dagger", "text": "Dagger"},
+        {"id": "weapon.onesword", "text": "One-Handed Sword"},
+        {"id": "weapon.oneaxe", "text": "One-Handed Axe"},
+        {"id": "weapon.onemace", "text": "One-Handed Mace"},
+        {"id": "weapon.spear", "text": "Spear"},
+        {"id": "weapon.flail", "text": "Flail"},
+        {"id": "weapon.twosword", "text": "Two-Handed Sword"},
+        {"id": "weapon.twoaxe", "text": "Two-Handed Axe"},
+        {"id": "weapon.twomace", "text": "Two-Handed Mace"},
+        {"id": "weapon.warstaff", "text": "Quarterstaff"},
+        {"id": "weapon.bow", "text": "Bow"},
+        {"id": "weapon.crossbow", "text": "Crossbow"},
+        {"id": "weapon.caster", "text": "Any Caster Weapon"},
+        {"id": "weapon.wand", "text": "Wand"},
+        {"id": "weapon.sceptre", "text": "Sceptre"},
+        {"id": "weapon.staff", "text": "Staff"},
+        {"id": "armour", "text": "Any Armour"},
+        {"id": "armour.helmet", "text": "Helmet"},
+        {"id": "armour.chest", "text": "Body Armour"},
+        {"id": "armour.gloves", "text": "Gloves"},
+        {"id": "armour.boots", "text": "Boots"},
+        {"id": "armour.quiver", "text": "Quiver"},
+        {"id": "armour.shield", "text": "Shield"},
+        {"id": "armour.focus", "text": "Focus"},
+        {"id": "armour.buckler", "text": "Buckler"},
+        {"id": "accessory", "text": "Any Accessory"},
+        {"id": "accessory.amulet", "text": "Amulet"},
+        {"id": "accessory.belt", "text": "Belt"},
+        {"id": "accessory.ring", "text": "Ring"},
+        {"id": "gem", "text": "Any Gem"},
+        {"id": "jewel", "text": "Any Jewel"},
+        {"id": "flask", "text": "Any Flask"},
+        {"id": "flask.life", "text": "Life Flask"},
+        {"id": "flask.mana", "text": "Mana Flask"},
+        {"id": "accessory.charm", "text": "Charm"},
+        {"id": "map.waystone", "text": "Waystone"},
+        {"id": "map.tablet", "text": "Tablet"},
+        {"id": "currency", "text": "Currency"},
+    ],
+    "rarities": [
+        {"id": "", "text": "Any"},
+        {"id": "normal", "text": "Normal"},
+        {"id": "magic", "text": "Magic"},
+        {"id": "rare", "text": "Rare"},
+        {"id": "unique", "text": "Unique"},
+        {"id": "uniquefoil", "text": "Unique (Foil)"},
+        {"id": "nonunique", "text": "Any Non-Unique"},
+    ],
+    "statuses": [
+        {"id": "available", "text": "Instant Buyout and In Person"},
+        {"id": "securable", "text": "Instant Buyout"},
+        {"id": "onlineleague", "text": "In Person (Online in League)"},
+        {"id": "online", "text": "In Person (Online)"},
+        {"id": "any", "text": "Any"},
+    ],
+    "currencies": [
+        {"id": "", "text": "Exalted Orb Equivalent"},
+        {"id": "exalted_divine", "text": "Exalted or Divine Orbs"},
+        {"id": "exalted", "text": "Exalted Orb"},
+        {"id": "divine", "text": "Divine Orb"},
+        {"id": "chaos", "text": "Chaos Orb"},
+        {"id": "alch", "text": "Orb of Alchemy"},
+        {"id": "regal", "text": "Regal Orb"},
+        {"id": "vaal", "text": "Vaal Orb"},
+        {"id": "annul", "text": "Orb of Annulment"},
+        {"id": "mirror", "text": "Mirror of Kalandra"},
+    ],
+    "indexedOptions": [
+        {"id": "", "text": "Any Time"},
+        {"id": "1hour", "text": "Up to an Hour Ago"},
+        {"id": "3hours", "text": "Up to 3 Hours Ago"},
+        {"id": "12hours", "text": "Up to 12 Hours Ago"},
+        {"id": "1day", "text": "Up to a Day Ago"},
+        {"id": "3days", "text": "Up to 3 Days Ago"},
+        {"id": "1week", "text": "Up to a Week Ago"},
+        {"id": "2weeks", "text": "Up to 2 Weeks Ago"},
+        {"id": "1month", "text": "Up to 1 Month Ago"},
+        {"id": "2months", "text": "Up to 2 Months Ago"},
+    ],
+    "stats": [
+        {"id": "pseudo.pseudo_total_life", "text": "+# total maximum Life", "type": "pseudo"},
+        {"id": "pseudo.pseudo_total_elemental_resistance", "text": "+#% total Elemental Resistance", "type": "pseudo"},
+        {"id": "pseudo.pseudo_total_fire_resistance", "text": "+#% total to Fire Resistance", "type": "pseudo"},
+        {"id": "pseudo.pseudo_total_cold_resistance", "text": "+#% total to Cold Resistance", "type": "pseudo"},
+        {"id": "pseudo.pseudo_total_lightning_resistance", "text": "+#% total to Lightning Resistance", "type": "pseudo"},
+        {"id": "pseudo.pseudo_total_chaos_resistance", "text": "+#% total to Chaos Resistance", "type": "pseudo"},
+        {"id": "pseudo.pseudo_total_strength", "text": "+# total to Strength", "type": "pseudo"},
+        {"id": "pseudo.pseudo_total_dexterity", "text": "+# total to Dexterity", "type": "pseudo"},
+        {"id": "pseudo.pseudo_total_intelligence", "text": "+# total to Intelligence", "type": "pseudo"},
+        {"id": "explicit.stat_3299347043", "text": "# to maximum Life", "type": "explicit"},
+        {"id": "explicit.stat_1050105434", "text": "# to maximum Mana", "type": "explicit"},
+    ],
+}
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    if isinstance(val, bool):
+        return default
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return default
+    return f if math.isfinite(f) else default
+
+
+def _parse_optional_number(val: Any, field_name: str, *, allow_negative: bool = False) -> float | int | None:
+    if val is None or (isinstance(val, str) and not val.strip()):
+        return None
+    if isinstance(val, bool):
+        raise ValueError(f"{field_name} must be a finite number.")
+    try:
+        f = float(val)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} must be a finite number.") from exc
+    if not math.isfinite(f):
+        raise ValueError(f"{field_name} must be a finite number.")
+    if not allow_negative and f < 0:
+        raise ValueError(f"{field_name} must be a non-negative finite number.")
+    if f.is_integer() and abs(f) < 1e15:
+        return int(f)
+    return f
+
+
+def _parse_optional_price(val: Any, field_name: str) -> float | int | None:
+    return _parse_optional_number(val, field_name, allow_negative=False)
+
+
+def _parse_optional_bool_option(val: Any, field_name: str) -> str | None:
+    if isinstance(val, dict):
+        val = val.get("option")
+    if val is None:
+        return None
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    s = str(val).strip().lower()
+    if s in ("", "any", "none", "null"):
+        return None
+    if s in ("true", "yes", "1"):
+        return "true"
+    if s in ("false", "no", "0"):
+        return "false"
+    raise ValueError(f"{field_name} must be 'true', 'false', or empty.")
+
+
+def _parse_option_str(val: Any) -> str:
+    if isinstance(val, dict):
+        val = val.get("option")
+    if val is None:
+        return ""
+    s = str(val).strip()
+    if s.lower() in ("any", "none", "null"):
+        return ""
+    return s
+
+
+def _extract_group_dict(filters: dict[str, Any], *group_names: str) -> dict[str, Any]:
+    merged: dict[str, Any] = {}
+    for gname in group_names:
+        raw = filters.get(gname)
+        if isinstance(raw, dict):
+            inner = raw.get("filters")
+            if isinstance(inner, dict):
+                merged.update(inner)
+            else:
+                merged.update(raw)
+    return merged
+
+
+def _extract_min_max_field(
+    group_dict: dict[str, Any],
+    flat_dict: dict[str, Any],
+    field_id: str,
+    aliases: tuple[str, ...] = (),
+    *,
+    allow_negative: bool = False,
+) -> dict[str, float | int] | None:
+    keys = (field_id, *aliases)
+    raw_min: Any = None
+    raw_max: Any = None
+    for src in (group_dict, flat_dict):
+        if not src:
+            continue
+        for k in keys:
+            spec = src.get(k)
+            if isinstance(spec, dict):
+                if raw_min is None and "min" in spec:
+                    raw_min = spec.get("min")
+                if raw_max is None and "max" in spec:
+                    raw_max = spec.get("max")
+            if raw_min is None:
+                for mk in (f"{k}Min", f"{k}_min", f"min_{k}", f"min{k[:1].upper()}{k[1:]}"):
+                    if mk in src and src.get(mk) not in (None, ""):
+                        raw_min = src.get(mk)
+                        break
+            if raw_max is None:
+                for xk in (f"{k}Max", f"{k}_max", f"max_{k}", f"max{k[:1].upper()}{k[1:]}"):
+                    if xk in src and src.get(xk) not in (None, ""):
+                        raw_max = src.get(xk)
+                        break
+    min_val = _parse_optional_number(raw_min, f"{field_id}.min", allow_negative=allow_negative)
+    max_val = _parse_optional_number(raw_max, f"{field_id}.max", allow_negative=allow_negative)
+    out: dict[str, float | int] = {}
+    if min_val is not None:
+        out["min"] = min_val
+    if max_val is not None:
+        out["max"] = max_val
+    return out or None
+
+
+def _parse_item_properties(props: list[dict[str, Any]]) -> tuple[dict[str, float], dict[str, float]]:
+    """Parse item properties into normalized numeric dicts (properties, defense_fallbacks)."""
+    parsed: dict[str, float] = {
+        "quality": 0.0,
+        "aps": 0.0,
+        "crit": 0.0,
+        "block": 0.0,
+        "spirit": 0.0,
+    }
+    defenses: dict[str, float] = {"ar": 0.0, "ev": 0.0, "es": 0.0}
+    for prop in props or []:
+        if not isinstance(prop, dict):
+            continue
+        pname = _clean_trade_mod(prop.get("name", "")).lower()
+        vals = prop.get("values") or []
+        if not pname or not vals or not isinstance(vals[0], (list, tuple)) or not vals[0]:
+            continue
+        m = re.search(r"[-+]?\d+(?:\.\d+)?", str(vals[0][0]))
+        if not m:
+            continue
+        num = round(_safe_float(m.group(0), 0.0), 2)
+        if "quality" in pname:
+            parsed["quality"] = num
+        elif "attacks per second" in pname:
+            parsed["aps"] = num
+        elif "critical" in pname and "chance" in pname:
+            parsed["crit"] = num
+        elif "block" in pname:
+            parsed["block"] = num
+        elif "spirit" in pname:
+            parsed["spirit"] = num
+        elif pname == "armour" or pname.startswith("armour"):
+            defenses["ar"] = num
+        elif "evasion" in pname:
+            defenses["ev"] = num
+        elif "energy shield" in pname:
+            defenses["es"] = num
+    return parsed, defenses
+
+
+def _parse_trade_listing(entry: dict[str, Any]) -> dict[str, Any]:
+    """Convert a single official Trade2 fetch result entry into a rich Studio listing dict."""
+    listing = entry.get("listing") or {}
+    item = entry.get("item") or {}
+    price = listing.get("price") or {}
+    acct = listing.get("account") or {}
+    online = acct.get("online") or {}
+    frame = int(item.get("frameType", 2) or 2)
+    rarity_map = {0: "NORMAL", 1: "MAGIC", 2: "RARE", 3: "UNIQUE", 4: "GEM", 5: "CURRENCY"}
+
+    req_lvl, req_str, req_dex, req_int = 0, 0, 0, 0
+    for rq in item.get("requirements") or []:
+        rname = _clean_trade_mod(rq.get("name", "")).lower()
+        rvals = rq.get("values") or []
+        rv = 0
+        if rvals and isinstance(rvals[0], (list, tuple)) and rvals[0]:
+            mnum = re.search(r"\d+", str(rvals[0][0]))
+            if mnum:
+                rv = int(mnum.group(0))
+        if "level" in rname:
+            req_lvl = rv
+        elif "str" in rname:
+            req_str = rv
+        elif "dex" in rname:
+            req_dex = rv
+        elif "int" in rname:
+            req_int = rv
+
+    raw_price_amount = price.get("amount")
+    safe_price_amount: float | int | None = None
+    if isinstance(raw_price_amount, bool):
+        safe_price_amount = None
+    elif isinstance(raw_price_amount, int):
+        safe_price_amount = raw_price_amount
+    elif isinstance(raw_price_amount, float):
+        safe_price_amount = raw_price_amount if math.isfinite(raw_price_amount) else None
+    elif raw_price_amount is not None:
+        pf = _safe_float(raw_price_amount, float("nan"))
+        safe_price_amount = pf if math.isfinite(pf) else None
+
+    raw_fee = listing.get("fee")
+    safe_fee: int | None = None
+    if isinstance(raw_fee, int) and not isinstance(raw_fee, bool):
+        safe_fee = raw_fee
+    elif raw_fee is not None and not isinstance(raw_fee, bool):
+        ff = _safe_float(raw_fee, float("nan"))
+        if math.isfinite(ff):
+            safe_fee = int(round(ff))
+
+    props_parsed, defense_fallbacks = _parse_item_properties(item.get("properties") or [])
+    ext_raw = item.get("extended") if isinstance(item.get("extended"), dict) else {}
+    extended = {
+        "dps": round(_safe_float(ext_raw.get("dps"), 0.0), 2),
+        "pdps": round(_safe_float(ext_raw.get("pdps"), 0.0), 2),
+        "edps": round(_safe_float(ext_raw.get("edps"), 0.0), 2),
+        "ar": round(_safe_float(ext_raw.get("ar"), defense_fallbacks["ar"]), 2),
+        "ev": round(_safe_float(ext_raw.get("ev"), defense_fallbacks["ev"]), 2),
+        "es": round(_safe_float(ext_raw.get("es"), defense_fallbacks["es"]), 2),
+    }
+
+    def _clean_mods(key: str) -> list[str]:
+        out: list[str] = []
+        for m in item.get(key) or []:
+            cm = _clean_trade_mod(m)
+            if cm:
+                out.append(cm)
+        return out
+
+    return {
+        "id": str(entry.get("id") or ""),
+        "name": str(item.get("name") or item.get("typeLine") or ""),
+        "baseType": str(item.get("baseType") or item.get("typeLine") or ""),
+        "rarity": rarity_map.get(frame, "RARE"),
+        "ilvl": int(item.get("ilvl") or 0),
+        "reqLevel": req_lvl,
+        "reqStr": req_str,
+        "reqDex": req_dex,
+        "reqInt": req_int,
+        "corrupted": bool(item.get("corrupted", False)),
+        "fractured": bool(item.get("fractured", False)),
+        "mirrored": bool(item.get("duplicated", False) or item.get("mirrored", False)),
+        "identified": bool(item.get("identified", True)),
+        "icon": str(item.get("icon") or ""),
+        "sockets": len(item.get("sockets") or []),
+        "extended": extended,
+        "properties": props_parsed,
+        "enchantMods": _clean_mods("enchantMods"),
+        "runeMods": _clean_mods("runeMods"),
+        "implicitMods": _clean_mods("implicitMods"),
+        "fracturedMods": _clean_mods("fracturedMods"),
+        "explicitMods": _clean_mods("explicitMods"),
+        "craftedMods": _clean_mods("craftedMods"),
+        "desecratedMods": _clean_mods("desecratedMods"),
+        "priceAmount": safe_price_amount,
+        "priceCurrency": str(price.get("currency") or ""),
+        "priceType": str(price.get("type") or ""),
+        "fee": safe_fee,
+        "isInstantBuyout": bool(listing.get("method") == "psapi" or safe_fee is not None),
+        "account": str(acct.get("name") or ""),
+        "lastChar": str(acct.get("lastCharacterName") or ""),
+        "onlineStatus": str(online.get("status") or ("online" if online else "offline")),
+        "indexed": str(listing.get("indexed") or ""),
+        "whisper": str(listing.get("whisper") or ""),
+        "rawText": _trade_item_to_pob_raw(item),
+    }
+
+
+def _put_bounded(cache: dict[Any, tuple[float, Any]], key: Any, value: tuple[float, Any], max_size: int = MAX_CACHE_ENTRIES) -> None:
+    cache[key] = value
+    while len(cache) > max_size:
+        oldest_key = min(cache.items(), key=lambda kv: kv[1][0])[0]
+        cache.pop(oldest_key, None)
 
 ECONOMY_CATEGORIES: list[dict[str, str]] = [
     {"id": "Currency", "label": "Currency"},
@@ -123,9 +527,11 @@ class EconomyTradeClient:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._trade_rate_lock = threading.Lock()
         self._leagues_cache: tuple[float, list[dict[str, Any]]] | None = None
         self._overview_cache: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
         self._trade_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._trade_metadata_cache: tuple[float, bool, dict[str, Any]] | None = None
         self._last_trade_req = 0.0
 
     def _http_json(self, url: str, payload: dict[str, Any] | None = None, timeout: float = 12.0) -> Any:
@@ -136,11 +542,16 @@ class EconomyTradeClient:
         data: bytes | None = None
         if payload is not None:
             headers["Content-Type"] = "application/json"
-            data = json.dumps(payload).encode("utf-8")
+            data = json.dumps(payload, allow_nan=False).encode("utf-8")
         req = urllib.request.Request(url, data=data, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
+                raw_bytes = resp.read(MAX_API_RESPONSE_BYTES + 1)
+                if len(raw_bytes) > MAX_API_RESPONSE_BYTES:
+                    raise RuntimeError(
+                        f"Response from {urllib.parse.urlsplit(url).netloc} exceeded 5 MiB size limit."
+                    )
+                raw = raw_bytes.decode("utf-8", errors="replace")
                 return json.loads(raw)
         except urllib.error.HTTPError as exc:
             err_body = ""
@@ -213,8 +624,8 @@ class EconomyTradeClient:
         raw = self._http_json(url)
         core = raw.get("core") or {}
         rates = core.get("rates") or {}
-        ex_per_div = float(rates.get("exalted") or 0.0)
-        chaos_per_div = float(rates.get("chaos") or 0.0)
+        ex_per_div = _safe_float(rates.get("exalted"), 0.0)
+        chaos_per_div = _safe_float(rates.get("chaos"), 0.0)
 
         # Build lookup map from both core.items and top-level items
         item_meta: dict[str, dict[str, Any]] = {}
@@ -233,12 +644,12 @@ class EconomyTradeClient:
                 continue
             seen_ids.add(iid)
             meta = item_meta.get(iid) or {}
-            div_val = float(ln.get("primaryValue") or 0.0)
+            div_val = _safe_float(ln.get("primaryValue"), 0.0)
             ex_val = round(div_val * ex_per_div, 2) if ex_per_div > 0 else 0.0
             chaos_val = round(div_val * chaos_per_div, 2) if chaos_per_div > 0 else 0.0
             spark = ln.get("sparkline") or {}
-            spark_data = [float(x) for x in (spark.get("data") or []) if x is not None]
-            total_change = float(spark.get("totalChange") or 0.0)
+            spark_data = [_safe_float(x, 0.0) for x in (spark.get("data") or []) if x is not None]
+            total_change = _safe_float(spark.get("totalChange"), 0.0)
             rows.append({
                 "id": iid,
                 "name": str(meta.get("name") or iid.replace("-", " ").title()),
@@ -248,9 +659,9 @@ class EconomyTradeClient:
                 "divineValue": round(div_val, 4),
                 "exaltedValue": ex_val,
                 "chaosValue": chaos_val,
-                "volume": round(float(ln.get("volumePrimaryValue") or 0.0), 1),
+                "volume": round(_safe_float(ln.get("volumePrimaryValue"), 0.0), 1),
                 "maxVolumeCurrency": str(ln.get("maxVolumeCurrency") or ""),
-                "maxVolumeRate": float(ln.get("maxVolumeRate") or 0.0),
+                "maxVolumeRate": _safe_float(ln.get("maxVolumeRate"), 0.0),
                 "totalChange": round(total_change, 2),
                 "sparkline": spark_data,
             })
@@ -299,8 +710,160 @@ class EconomyTradeClient:
         }
 
         with self._lock:
-            self._overview_cache[cache_key] = (now, result)
+            _put_bounded(self._overview_cache, cache_key, (now, result))
         return result
+
+    def get_trade_metadata(self, force: bool = False) -> dict[str, Any]:
+        """Fetch and cache official PoE 2 Trade2 filters and stats metadata for 6 hours."""
+        now = time.time()
+        stale_live: dict[str, Any] | None = None
+        with self._lock:
+            cached = self._trade_metadata_cache
+            if cached is not None:
+                ts, is_fallback, data = cached
+                ttl = TRADE_METADATA_FALLBACK_TTL_SECONDS if is_fallback else TRADE_METADATA_TTL_SECONDS
+                if not force and (now - ts) < ttl:
+                    return data
+                if not is_fallback:
+                    stale_live = data
+
+        def _extract_options(filter_groups: dict[str, dict[str, Any]], group_id: str, filter_id: str) -> list[dict[str, str]]:
+            f_obj = (filter_groups.get(group_id) or {}).get(filter_id) or {}
+            raw_opts = (f_obj.get("option") or {}).get("options") or []
+            out: list[dict[str, str]] = []
+            for opt in raw_opts:
+                if not isinstance(opt, dict):
+                    continue
+                oid = opt.get("id")
+                out.append({
+                    "id": "" if oid is None else str(oid),
+                    "text": str(opt.get("text") or ""),
+                })
+            return out
+
+        try:
+            filters_res = self._http_json(f"{POE_TRADE2_BASE}/data/filters", timeout=15.0)
+            stats_res = self._http_json(f"{POE_TRADE2_BASE}/data/stats", timeout=15.0)
+
+            filter_groups: dict[str, dict[str, Any]] = {}
+            for grp in filters_res.get("result") or []:
+                if not isinstance(grp, dict):
+                    continue
+                gid = str(grp.get("id") or "")
+                if not gid:
+                    continue
+                fmap: dict[str, Any] = {}
+                for f in grp.get("filters") or []:
+                    if isinstance(f, dict) and f.get("id"):
+                        fmap[str(f["id"])] = f
+                filter_groups[gid] = fmap
+
+            categories = _extract_options(filter_groups, "type_filters", "category")
+            rarities = _extract_options(filter_groups, "type_filters", "rarity")
+            statuses = _extract_options(filter_groups, "status_filters", "status")
+            currencies = _extract_options(filter_groups, "trade_filters", "price")
+            indexed_options = _extract_options(filter_groups, "trade_filters", "indexed")
+
+            stat_groups_by_key: dict[str, list[dict[str, Any]]] = {}
+            for grp in stats_res.get("result") or []:
+                if not isinstance(grp, dict):
+                    continue
+                gid = str(grp.get("id") or "").strip().lower()
+                glabel = str(grp.get("label") or "").strip().lower()
+                entries = grp.get("entries") or []
+                key = gid if gid in _STAT_GROUP_ORDER else (glabel if glabel in _STAT_GROUP_ORDER else "")
+                if key and isinstance(entries, list):
+                    stat_groups_by_key.setdefault(key, []).extend(entries)
+
+            stats: list[dict[str, str]] = []
+            seen_stat_ids: set[str] = set()
+            for gkey in _STAT_GROUP_ORDER:
+                for entry in stat_groups_by_key.get(gkey) or []:
+                    if not isinstance(entry, dict):
+                        continue
+                    sid = str(entry.get("id") or "").strip()
+                    stext = str(entry.get("text") or "").strip()
+                    if not sid or not stext or sid in seen_stat_ids:
+                        continue
+                    seen_stat_ids.add(sid)
+                    stype = str(entry.get("type") or gkey).strip().lower()
+                    stats.append({
+                        "id": sid,
+                        "text": stext,
+                        "type": stype,
+                    })
+
+            meta = {
+                "categories": categories or list(_FALLBACK_TRADE_METADATA["categories"]),
+                "rarities": rarities or list(_FALLBACK_TRADE_METADATA["rarities"]),
+                "statuses": statuses or list(_FALLBACK_TRADE_METADATA["statuses"]),
+                "currencies": currencies or list(_FALLBACK_TRADE_METADATA["currencies"]),
+                "indexedOptions": indexed_options or list(_FALLBACK_TRADE_METADATA["indexedOptions"]),
+                "stats": stats or list(_FALLBACK_TRADE_METADATA["stats"]),
+                "updatedAt": int(now),
+                "fallback": False,
+            }
+            with self._lock:
+                self._trade_metadata_cache = (now, False, meta)
+            return meta
+        except Exception:
+            if stale_live is not None:
+                return stale_live
+            fallback_meta = {
+                "categories": [dict(x) for x in _FALLBACK_TRADE_METADATA["categories"]],
+                "rarities": [dict(x) for x in _FALLBACK_TRADE_METADATA["rarities"]],
+                "statuses": [dict(x) for x in _FALLBACK_TRADE_METADATA["statuses"]],
+                "currencies": [dict(x) for x in _FALLBACK_TRADE_METADATA["currencies"]],
+                "indexedOptions": [dict(x) for x in _FALLBACK_TRADE_METADATA["indexedOptions"]],
+                "stats": [dict(x) for x in _FALLBACK_TRADE_METADATA["stats"]],
+                "updatedAt": int(now),
+                "fallback": True,
+            }
+            with self._lock:
+                self._trade_metadata_cache = (now, True, fallback_meta)
+            return fallback_meta
+
+    def fetch_trade_listings(
+        self,
+        league: str,
+        qid: str,
+        ids: list[str],
+        *,
+        _skip_pace: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Fetch up to 10 live Trade2 item listings by query ID and listing IDs."""
+        del league  # Reserved for caller parity; Trade2 fetch endpoint is keyed by qid + realm=poe2
+        clean_qid = str(qid or "").strip()
+        if not clean_qid:
+            raise ValueError("qid must be a non-empty string.")
+        if not isinstance(ids, list):
+            raise ValueError("ids must be a list of listing ID strings.")
+        if len(ids) > 10:
+            raise ValueError("At most 10 listing IDs may be fetched per request.")
+        clean_ids: list[str] = []
+        for raw_id in ids:
+            if not isinstance(raw_id, str) or not raw_id.strip():
+                raise ValueError("Every listing ID in ids must be a non-empty string.")
+            clean_ids.append(raw_id.strip())
+        if not clean_ids:
+            return []
+
+        if not _skip_pace:
+            with self._trade_rate_lock:
+                wait = 0.6 - (time.time() - self._last_trade_req)
+                if wait > 0:
+                    time.sleep(wait)
+                self._last_trade_req = time.time()
+
+        quoted_ids = ",".join(urllib.parse.quote(i, safe="") for i in clean_ids)
+        quoted_qid = urllib.parse.quote(clean_qid, safe="")
+        fetch_url = f"{POE_TRADE2_BASE}/fetch/{quoted_ids}?query={quoted_qid}&realm=poe2"
+        fetched = self._http_json(fetch_url, timeout=14.0)
+        return [
+            _parse_trade_listing(entry)
+            for entry in (fetched.get("result") or [])
+            if isinstance(entry, dict)
+        ]
 
     def search_trade2(
         self,
@@ -313,18 +876,262 @@ class EconomyTradeClient:
         online_only: bool = True,
         sort_by: str = "price",
         limit: int = 10,
+        status: str = "",
+        category: str = "",
+        rarity: str = "",
+        filters: dict[str, Any] | None = None,
+        stat_filters: list[dict[str, Any]] | None = None,
+        stat_group_type: str = "and",
+        stat_group_min: int | None = None,
     ) -> dict[str, Any]:
         leagues = self.get_leagues()
         if not league:
             league = leagues[0]["id"]
 
+        if filters is not None and not isinstance(filters, dict):
+            raise ValueError("filters must be a JSON object.")
+        flt = filters or {}
+
         query_text = (query_text or "").strip()
         base_type = (base_type or "").strip()
-        limit = max(1, min(10, int(limit or 10)))
+
+        if isinstance(limit, bool):
+            raise ValueError("limit must be an integer between 1 and 10.")
+        limit_num = _parse_optional_number(limit, "limit", allow_negative=False)
+        limit_int = max(1, min(10, int(limit_num if limit_num is not None else 10)))
+
+        # Resolve status ("available" | "securable" | "onlineleague" | "online" | "any")
+        status_grp = _extract_group_dict(flt, "status_filters", "statusFilters")
+        raw_status = status or status_grp.get("status") or flt.get("status")
+        if isinstance(raw_status, dict):
+            raw_status = raw_status.get("option")
+        status_str = str(raw_status or "").strip().lower()
+        if not status_str:
+            status_str = "available" if online_only else "any"
+        if status_str not in _VALID_TRADE_STATUSES:
+            raise ValueError(f"Invalid trade status: {status_str!r}")
+
+        # Group views (supports both nested PoE 2 groups and flat keys inside `filters`)
+        type_grp = _extract_group_dict(flt, "type_filters", "typeFilters")
+        equip_grp = _extract_group_dict(flt, "equipment_filters", "equipmentFilters")
+        req_grp = _extract_group_dict(flt, "req_filters", "reqFilters")
+        misc_grp = _extract_group_dict(flt, "misc_filters", "miscFilters")
+        trade_grp = _extract_group_dict(flt, "trade_filters", "tradeFilters")
+
+        q_filters: dict[str, Any] = {}
+
+        # 1. type_filters
+        type_out: dict[str, Any] = {}
+        cat_val = _parse_option_str(category) or _parse_option_str(type_grp.get("category")) or _parse_option_str(flt.get("category"))
+        if cat_val:
+            type_out["category"] = {"option": cat_val}
+        rar_val = _parse_option_str(rarity) or _parse_option_str(type_grp.get("rarity")) or _parse_option_str(flt.get("rarity"))
+        if rar_val:
+            type_out["rarity"] = {"option": rar_val}
+        for fid in ("ilvl", "quality"):
+            mm = _extract_min_max_field(type_grp, flt, fid)
+            if mm:
+                type_out[fid] = mm
+        if type_out:
+            q_filters["type_filters"] = {"filters": type_out}
+
+        # 2. equipment_filters
+        equip_out: dict[str, Any] = {}
+        equip_specs: tuple[tuple[str, tuple[str, ...]], ...] = (
+            ("damage", ()),
+            ("aps", ()),
+            ("crit", ()),
+            ("dps", ()),
+            ("pdps", ()),
+            ("edps", ()),
+            ("ar", ("armour",)),
+            ("ev", ("evasion",)),
+            ("es", ("energyShield", "energy_shield")),
+            ("block", ()),
+            ("spirit", ()),
+            ("rune_sockets", ("runeSockets",)),
+        )
+        for fid, aliases in equip_specs:
+            mm = _extract_min_max_field(equip_grp, flt, fid, aliases)
+            if mm:
+                equip_out[fid] = mm
+        if equip_out:
+            q_filters["equipment_filters"] = {"filters": equip_out}
+
+        # 3. req_filters
+        req_out: dict[str, Any] = {}
+        req_specs: tuple[tuple[str, tuple[str, ...]], ...] = (
+            ("lvl", ("reqLevel", "reqLvl", "level")),
+            ("str", ("reqStr",)),
+            ("dex", ("reqDex",)),
+            ("int", ("reqInt",)),
+        )
+        for fid, aliases in req_specs:
+            mm = _extract_min_max_field(req_grp, flt, fid, aliases)
+            if mm:
+                req_out[fid] = mm
+        if req_out:
+            q_filters["req_filters"] = {"filters": req_out}
+
+        # 4. misc_filters
+        misc_out: dict[str, Any] = {}
+        misc_bool_specs: tuple[tuple[str, tuple[str, ...]], ...] = (
+            ("corrupted", ()),
+            ("fractured_item", ("fractured", "fracturedItem")),
+            ("mirrored", ()),
+            ("identified", ()),
+        )
+        for fid, aliases in misc_bool_specs:
+            raw_b: Any = None
+            for src in (misc_grp, flt):
+                if not src:
+                    continue
+                for k in (fid, *aliases):
+                    if k in src and src.get(k) not in (None, ""):
+                        raw_b = src.get(k)
+                        break
+                if raw_b is not None:
+                    break
+            opt_b = _parse_optional_bool_option(raw_b, fid)
+            if opt_b is not None:
+                misc_out[fid] = {"option": opt_b}
+
+        misc_num_specs: tuple[tuple[str, tuple[str, ...]], ...] = (
+            ("gem_level", ("gemLevel",)),
+            ("gem_sockets", ("gemSockets",)),
+        )
+        for fid, aliases in misc_num_specs:
+            mm = _extract_min_max_field(misc_grp, flt, fid, aliases)
+            if mm:
+                misc_out[fid] = mm
+        if misc_out:
+            q_filters["misc_filters"] = {"filters": misc_out}
+
+        # 5. trade_filters
+        trade_out: dict[str, Any] = {}
+        price_raw = trade_grp.get("price") if isinstance(trade_grp.get("price"), dict) else {}
+        if not price_raw and isinstance(flt.get("price"), dict):
+            price_raw = flt.get("price") or {}
+
+        raw_min_p = min_price if min_price not in (None, "") else (
+            price_raw.get("min") if price_raw.get("min") not in (None, "") else flt.get("minPrice")
+        )
+        raw_max_p = max_price if max_price not in (None, "") else (
+            price_raw.get("max") if price_raw.get("max") not in (None, "") else flt.get("maxPrice")
+        )
+        min_price_val = _parse_optional_price(raw_min_p, "minPrice")
+        max_price_val = _parse_optional_price(raw_max_p, "maxPrice")
+        curr_val = (
+            _parse_option_str(currency)
+            or _parse_option_str(price_raw.get("option"))
+            or _parse_option_str(flt.get("currency"))
+        )
+
+        price_filter: dict[str, Any] = {}
+        if min_price_val is not None and min_price_val > 0:
+            price_filter["min"] = min_price_val
+        if max_price_val is not None and max_price_val > 0:
+            price_filter["max"] = max_price_val
+        if curr_val:
+            price_filter["option"] = curr_val
+        if price_filter:
+            trade_out["price"] = price_filter
+
+        indexed_val = _parse_option_str(trade_grp.get("indexed")) or _parse_option_str(flt.get("indexed"))
+        if indexed_val:
+            trade_out["indexed"] = {"option": indexed_val}
+
+        raw_collapse = trade_grp.get("collapse") if "collapse" in trade_grp else flt.get("collapse")
+        collapse_opt = _parse_optional_bool_option(raw_collapse, "collapse")
+        if collapse_opt is not None:
+            trade_out["collapse"] = {"option": collapse_opt}
+
+        raw_acct = trade_grp.get("account") if "account" in trade_grp else flt.get("account")
+        if isinstance(raw_acct, dict):
+            raw_acct = raw_acct.get("input")
+        acct_str = str(raw_acct or "").strip()
+        if acct_str:
+            trade_out["account"] = {"input": acct_str}
+
+        if trade_out:
+            q_filters["trade_filters"] = {"filters": trade_out}
+
+        # 6. stats group ("and" or "count")
+        raw_stats = stat_filters
+        if raw_stats is None:
+            raw_stats = flt.get("statFilters") if "statFilters" in flt else flt.get("stat_filters")
+        if raw_stats is not None and not isinstance(raw_stats, list):
+            raise ValueError("statFilters must be a list of stat filter objects.")
+
+        built_stats: list[dict[str, Any]] = []
+        for idx, sf in enumerate(raw_stats or []):
+            if not isinstance(sf, dict):
+                raise ValueError(f"statFilters[{idx}] must be an object.")
+            if bool(sf.get("disabled", False)):
+                continue
+            sid = str(sf.get("id") or "").strip()
+            if not sid:
+                continue
+            if not _SAFE_STAT_ID_RE.match(sid):
+                raise ValueError(f"Invalid stat filter id: {sid!r}")
+            s_min = _parse_optional_number(sf.get("min"), f"statFilters[{idx}].min", allow_negative=True)
+            s_max = _parse_optional_number(sf.get("max"), f"statFilters[{idx}].max", allow_negative=True)
+            val_obj: dict[str, Any] = {}
+            if s_min is not None:
+                val_obj["min"] = s_min
+            if s_max is not None:
+                val_obj["max"] = s_max
+            built_stats.append({"id": sid, "value": val_obj, "disabled": False})
+
+        grp_type = str(
+            stat_group_type or flt.get("statGroupType") or flt.get("stat_group_type") or "and"
+        ).strip().lower()
+        if grp_type not in ("and", "count"):
+            raise ValueError(f"Invalid statGroupType: {grp_type!r} (expected 'and' or 'count').")
+
+        stat_group: dict[str, Any]
+        if grp_type == "count" and built_stats:
+            raw_gmin = stat_group_min
+            if raw_gmin is None:
+                raw_gmin = flt.get("statGroupMin") if "statGroupMin" in flt else flt.get("stat_group_min")
+            gmin_num = _parse_optional_number(raw_gmin, "statGroupMin", allow_negative=False)
+            gmin_int = max(1, int(gmin_num)) if gmin_num is not None else 1
+            stat_group = {"type": "count", "value": {"min": gmin_int}, "filters": built_stats}
+        else:
+            stat_group = {"type": "and", "filters": built_stats}
+
+        # 7. Sort clause
+        sort_key = str(sort_by or "price").strip()
+        if sort_key.startswith("stat:"):
+            sort_stat_id = sort_key[5:].strip()
+            if not sort_stat_id or not _SAFE_STAT_ID_RE.match(sort_stat_id):
+                raise ValueError(f"Invalid stat sort identifier: {sort_key!r}")
+            sort_obj = {f"stat.{sort_stat_id}": "desc"}
+        else:
+            sort_obj = _SORT_MAP.get(sort_key, {"price": "asc"})
+
+        q_obj: dict[str, Any] = {
+            "status": {"option": status_str},
+            "stats": [stat_group],
+        }
+        if query_text:
+            # Official Trade2 supports `term` for fuzzy search across both Unique names & base types!
+            q_obj["term"] = query_text
+        if base_type:
+            q_obj["type"] = base_type
+        if q_filters:
+            q_obj["filters"] = q_filters
+
+        body = {
+            "query": q_obj,
+            "sort": sort_obj,
+        }
 
         cache_sig = json.dumps(
-            [league, query_text, base_type, min_price, max_price, currency, online_only, sort_by, limit],
+            {"league": league, "body": body, "limit": limit_int},
+            sort_keys=True,
             separators=(",", ":"),
+            allow_nan=False,
         )
         now = time.time()
         with self._lock:
@@ -332,121 +1139,46 @@ class EconomyTradeClient:
             if cached and (now - cached[0]) < 45.0:
                 return cached[1]
 
-        # Gentle client-side pacing (<= 1 search per 0.8s) to respect GGG Trade2 API rate limits
-        with self._lock:
+        # Gentle client-side pacing (<= 1 search per 0.8s) on its own lock so overview/cache reads never stall
+        with self._trade_rate_lock:
             wait = 0.8 - (time.time() - self._last_trade_req)
             if wait > 0:
                 time.sleep(wait)
             self._last_trade_req = time.time()
 
-        q_obj: dict[str, Any] = {
-            "status": {"option": "available" if online_only else "any"},
-            "stats": [{"type": "and", "filters": []}],
-        }
-        if query_text:
-            # Official Trade2 supports `term` for fuzzy search across both Unique names & base types!
-            q_obj["term"] = query_text
-        if base_type:
-            q_obj["type"] = base_type
-
-        trade_filters: dict[str, Any] = {}
-        price_filter: dict[str, Any] = {}
-        if min_price is not None and min_price > 0:
-            price_filter["min"] = float(min_price)
-        if max_price is not None and max_price > 0:
-            price_filter["max"] = float(max_price)
-        if currency and currency != "any":
-            price_filter["option"] = currency
-        if price_filter:
-            trade_filters["price"] = price_filter
-        if trade_filters:
-            q_obj["filters"] = {"trade_filters": {"filters": trade_filters}}
-
-        sort_map = {
-            "price": {"price": "asc"},
-            "price_desc": {"price": "desc"},
-            "newest": {"indexed": "desc"},
-        }
-        body = {
-            "query": q_obj,
-            "sort": sort_map.get(sort_by, {"price": "asc"}),
-        }
-
-        search_url = f"{POE_TRADE2_BASE}/search/poe2/{urllib.parse.quote(league)}"
+        quoted_league = urllib.parse.quote(league, safe="")
+        search_url = f"{POE_TRADE2_BASE}/search/poe2/{quoted_league}"
         search_res = self._http_json(search_url, payload=body, timeout=14.0)
         qid = str(search_res.get("id") or "")
         total = int(search_res.get("total") or 0)
-        ids = (search_res.get("result") or [])[:limit]
-        trade_web_url = f"https://www.pathofexile.com/trade2/search/poe2/{urllib.parse.quote(league)}/{qid}" if qid else ""
+        all_ids = [str(i) for i in (search_res.get("result") or []) if i]
+        result_ids = all_ids[:40]
+        initial_ids = result_ids[:limit_int]
+        quoted_qid = urllib.parse.quote(qid, safe="")
+        trade_web_url = (
+            f"https://www.pathofexile.com/trade2/search/poe2/{quoted_league}/{quoted_qid}"
+            if qid
+            else ""
+        )
 
-        listings: list[dict[str, Any]] = []
-        if ids and qid:
-            fetch_url = f"{POE_TRADE2_BASE}/fetch/{','.join(ids)}?query={urllib.parse.quote(qid)}&realm=poe2"
-            fetched = self._http_json(fetch_url, timeout=14.0)
-            for entry in fetched.get("result") or []:
-                listing = entry.get("listing") or {}
-                item = entry.get("item") or {}
-                price = listing.get("price") or {}
-                acct = listing.get("account") or {}
-                online = acct.get("online") or {}
-                frame = int(item.get("frameType", 2) or 2)
-                rarity_map = {0: "NORMAL", 1: "MAGIC", 2: "RARE", 3: "UNIQUE", 4: "GEM", 5: "CURRENCY"}
-                req_lvl, req_str, req_dex, req_int = 0, 0, 0, 0
-                for rq in item.get("requirements") or []:
-                    rname = _clean_trade_mod(rq.get("name", "")).lower()
-                    rvals = rq.get("values") or []
-                    rv = 0
-                    if rvals and isinstance(rvals[0], (list, tuple)) and rvals[0]:
-                        mnum = re.search(r"\d+", str(rvals[0][0]))
-                        if mnum:
-                            rv = int(mnum.group(0))
-                    if "level" in rname:
-                        req_lvl = rv
-                    elif "str" in rname:
-                        req_str = rv
-                    elif "dex" in rname:
-                        req_dex = rv
-                    elif "int" in rname:
-                        req_int = rv
-
-                listings.append({
-                    "id": str(entry.get("id") or ""),
-                    "name": str(item.get("name") or item.get("typeLine") or ""),
-                    "baseType": str(item.get("baseType") or item.get("typeLine") or ""),
-                    "rarity": rarity_map.get(frame, "RARE"),
-                    "ilvl": int(item.get("ilvl") or 0),
-                    "reqLevel": req_lvl,
-                    "reqStr": req_str,
-                    "reqDex": req_dex,
-                    "reqInt": req_int,
-                    "corrupted": bool(item.get("corrupted", False)),
-                    "icon": str(item.get("icon") or ""),
-                    "sockets": len(item.get("sockets") or []),
-                    "implicitMods": [_clean_trade_mod(m) for m in (item.get("implicitMods") or []) if _clean_trade_mod(m)],
-                    "runeMods": [_clean_trade_mod(m) for m in (item.get("runeMods") or []) if _clean_trade_mod(m)],
-                    "enchantMods": [_clean_trade_mod(m) for m in (item.get("enchantMods") or []) if _clean_trade_mod(m)],
-                    "explicitMods": [_clean_trade_mod(m) for m in (item.get("explicitMods") or []) if _clean_trade_mod(m)],
-                    "priceAmount": price.get("amount"),
-                    "priceCurrency": str(price.get("currency") or ""),
-                    "priceType": str(price.get("type") or ""),
-                    "account": str(acct.get("name") or ""),
-                    "lastChar": str(acct.get("lastCharacterName") or ""),
-                    "onlineStatus": str(online.get("status") or ("online" if online else "offline")),
-                    "indexed": str(listing.get("indexed") or ""),
-                    "whisper": str(listing.get("whisper") or ""),
-                    "rawText": _trade_item_to_pob_raw(item),
-                })
+        listings = (
+            self.fetch_trade_listings(league=league, qid=qid, ids=initial_ids, _skip_pace=True)
+            if initial_ids and qid
+            else []
+        )
 
         out = {
             "league": league,
+            "qid": qid,
             "queryId": qid,
             "total": total,
+            "resultIds": result_ids,
             "tradeUrl": trade_web_url,
             "listings": listings,
             "fetchedAt": int(time.time()),
         }
         with self._lock:
-            self._trade_cache[cache_sig] = (time.time(), out)
+            _put_bounded(self._trade_cache, cache_sig, (time.time(), out))
         return out
 
     def quick_price_lookup(self, name: str, base_type: str = "", league: str = "") -> dict[str, Any] | None:

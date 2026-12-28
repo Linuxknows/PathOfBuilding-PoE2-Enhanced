@@ -109,6 +109,7 @@ end
 function ConPrintf(...) end
 
 dofile("HeadlessWrapper.lua")
+if main then main.disableDevAutoSave = true end
 
 -- Re-silence prints/ConPrintf in case Launch.lua / Common.lua redefined them
 print = logErr
@@ -194,7 +195,10 @@ local function isArrayTable(t)
 	return count > 0 and count == maxIdx
 end
 
-local function encodeVal(v, seen)
+local MAX_JSON_DEPTH = 64
+
+local function encodeVal(v, seen, depth)
+	depth = depth or 0
 	local tv = type(v)
 	if v == nil then
 		return "null"
@@ -211,22 +215,26 @@ local function encodeVal(v, seen)
 	elseif tv == "string" then
 		return escapeString(v)
 	elseif tv == "table" then
+		if depth >= MAX_JSON_DEPTH then
+			error("JSON encode max depth exceeded")
+		end
 		if seen[v] then
 			return "null"
 		end
 		seen[v] = true
+		local nextDepth = depth + 1
 		local res
 		if isArrayTable(v) then
 			local out = {}
 			for i = 1, #v do
-				out[i] = encodeVal(v[i], seen)
+				out[i] = encodeVal(v[i], seen, nextDepth)
 			end
 			res = "[" .. table.concat(out, ",") .. "]"
 		else
 			local out = {}
 			for k, val in pairs(v) do
 				if val ~= nil and (type(k) == "string" or type(k) == "number") then
-					out[#out + 1] = escapeString(tostring(k)) .. ":" .. encodeVal(val, seen)
+					out[#out + 1] = escapeString(tostring(k)) .. ":" .. encodeVal(val, seen, nextDepth)
 				end
 			end
 			res = "{" .. table.concat(out, ",") .. "}"
@@ -239,7 +247,7 @@ local function encodeVal(v, seen)
 end
 
 function json.encode(v)
-	return encodeVal(v, {})
+	return encodeVal(v, {}, 0)
 end
 
 local function utf8FromCodepoint(cp)
@@ -344,7 +352,10 @@ function json.decode(str)
 		return num
 	end
 
-	local function parseArray()
+	local function parseArray(depth)
+		if depth >= MAX_JSON_DEPTH then
+			error("JSON decode max depth exceeded")
+		end
 		pos = pos + 1
 		local arr = {}
 		skipWS()
@@ -352,9 +363,10 @@ function json.decode(str)
 			pos = pos + 1
 			return arr
 		end
+		local nextDepth = depth + 1
 		while true do
 			skipWS()
-			arr[#arr + 1] = parseValue()
+			arr[#arr + 1] = parseValue(nextDepth)
 			skipWS()
 			local c = str:sub(pos, pos)
 			if c == "]" then
@@ -368,7 +380,10 @@ function json.decode(str)
 		end
 	end
 
-	local function parseObject()
+	local function parseObject(depth)
+		if depth >= MAX_JSON_DEPTH then
+			error("JSON decode max depth exceeded")
+		end
 		pos = pos + 1
 		local obj = {}
 		skipWS()
@@ -376,6 +391,7 @@ function json.decode(str)
 			pos = pos + 1
 			return obj
 		end
+		local nextDepth = depth + 1
 		while true do
 			skipWS()
 			if str:sub(pos, pos) ~= '"' then
@@ -388,7 +404,7 @@ function json.decode(str)
 			end
 			pos = pos + 1
 			skipWS()
-			obj[key] = parseValue()
+			obj[key] = parseValue(nextDepth)
 			skipWS()
 			local c = str:sub(pos, pos)
 			if c == "}" then
@@ -402,12 +418,16 @@ function json.decode(str)
 		end
 	end
 
-	parseValue = function()
+	parseValue = function(depth)
+		depth = depth or 0
+		if depth > MAX_JSON_DEPTH then
+			error("JSON decode max depth exceeded")
+		end
 		skipWS()
 		local c = str:sub(pos, pos)
 		if c == '"' then return parseString()
-		elseif c == '{' then return parseObject()
-		elseif c == '[' then return parseArray()
+		elseif c == '{' then return parseObject(depth)
+		elseif c == '[' then return parseArray(depth)
 		elseif c == 't' and str:sub(pos, pos + 3) == "true" then pos = pos + 4; return true
 		elseif c == 'f' and str:sub(pos, pos + 4) == "false" then pos = pos + 5; return false
 		elseif c == 'n' and str:sub(pos, pos + 3) == "null" then pos = pos + 4; return nil
@@ -418,7 +438,7 @@ function json.decode(str)
 	end
 
 	local ok, res = pcall(function()
-		local val = parseValue()
+		local val = parseValue(0)
 		skipWS()
 		return val
 	end)
@@ -429,7 +449,20 @@ function json.decode(str)
 end
 
 local function sendJSON(obj)
-	realStdout:write(json.encode(obj) .. "\n")
+	local ok, encoded = pcall(json.encode, obj)
+	if not ok then
+		logErr("sendJSON encode error:", encoded)
+		local idJson = "null"
+		if type(obj) == "table" then
+			if type(obj.id) == "number" and obj.id == obj.id and obj.id ~= math.huge and obj.id ~= -math.huge then
+				idJson = string.format("%.0f", obj.id)
+			elseif type(obj.id) == "string" then
+				idJson = escapeString(obj.id)
+			end
+		end
+		encoded = '{"id":' .. idJson .. ',"ok":false,"error":' .. escapeString("JSON encode error: " .. tostring(encoded)) .. '}'
+	end
+	realStdout:write(encoded .. "\n")
 	realStdout:flush()
 end
 
@@ -446,6 +479,7 @@ local m_max = math.max
 local m_min = math.min
 local m_abs = math.abs
 local m_floor = math.floor
+local m_ceil = math.ceil
 local s_format = string.format
 
 local function safeNum(v, fallback)
@@ -464,7 +498,13 @@ local function getEffectiveDps(out)
 	if not out then return 0, false end
 	local minO = out.Minion
 	local minDps = minO and m_max(safeNum(minO.CombinedDPS), safeNum(minO.TotalDPS), safeNum(minO.TotalDotDPS), safeNum(minO.AverageDamage)) or 0
-	local playerDps = m_max(safeNum(out.CombinedDPS), safeNum(out.TotalDPS), safeNum(out.TotalDotDPS))
+	local hitDps = safeNum(out.TotalDPS)
+	local rawDot = safeNum(out.TotalDotDPS)
+	local bleedDps = safeNum(out.TotalBleedDPS or out.BleedDPS)
+	local poisonDps = safeNum(out.TotalPoisonDPS or out.PoisonDPS)
+	local igniteDps = safeNum(out.TotalIgniteDPS or out.IgniteDPS)
+	local dotSum = rawDot > 0 and rawDot or (bleedDps + poisonDps + igniteDps)
+	local playerDps = m_max(safeNum(out.CombinedDPS), hitDps + dotSum)
 	if playerDps <= 0 and minDps > 0 then
 		return minDps, true
 	end
@@ -482,11 +522,28 @@ local function isBetaItem(item)
 	return false
 end
 
+local OBTAINABLE_TIER0_ACTIVES = {
+	["Summon Spectre"] = true,
+	["Tamed Companion"] = true,
+}
+
 local function isBetaGem(gemData)
 	if not gemData then return false end
-	if gemData.isBeta == true then return true end
+	if gemData.isBeta == true or gemData.legacy == true then return true end
 	local ge = gemData.grantedEffect
-	return ge ~= nil and (ge.isBeta == true or ge.legacy == true)
+	if ge ~= nil and (ge.isBeta == true or ge.legacy == true) then return true end
+	if (gemData.Tier or 0) <= 0 then
+		local isSup = (gemData.tags and gemData.tags.support == true) or (ge ~= nil and ge.support == true)
+		if isSup then
+			local isLineage = (gemData.tags and gemData.tags.lineage == true) or (ge ~= nil and ge.isLineage == true)
+			if not isLineage then return true end
+		else
+			if not (ge and (ge.fromItem or ge.fromTree)) and not OBTAINABLE_TIER0_ACTIVES[gemData.name] then
+				return true
+			end
+		end
+	end
+	return false
 end
 
 local function isAnointable(item)
@@ -596,6 +653,7 @@ local RING_TEMPLATES = {
 	{ name = "Crafted Chaos Res + Dual Ele + Life Ring", base = "Amethyst Ring", mods = { "+75 to maximum Life", "+23% to Chaos Resistance", "+35% to Cold Resistance", "+35% to Lightning Resistance", "Adds 8 to 15 Physical Damage to Attacks" } },
 	{ name = "Crafted Breach High-Flat Phys + Ele + Res Ring", base = "Breach Ring", mods = { "+65 to maximum Life", "Adds 12 to 22 Physical Damage to Attacks", "Adds 1 to 32 Lightning Damage to Attacks", "+32% to Cold Resistance", "+32% to Lightning Resistance" } },
 	{ name = "Crafted Phys + Attack Speed + Leech + Res Ring", base = "Iron Ring", mods = { "+68 to maximum Life", "Adds 10 to 18 Physical Damage to Attacks", "8% increased Attack Speed", "Leeches 4% of Physical Attack Damage as Life", "+34% to Cold Resistance", "+34% to Lightning Resistance" } },
+	{ name = "Crafted Bleed + High Flat Phys + Life + Res Iron Ring", base = "Iron Ring", mods = { "+100 to maximum Life", "Adds 16 to 28 Physical Damage to Attacks", "Leeches 4% of Physical Damage as Life", "+38% to Fire Resistance", "+36% to Cold Resistance", "+24% to Chaos Resistance" } },
 	{ name = "Crafted Cold/Light Res + Evasion + Life Ring", base = "Sapphire Ring", mods = { "+78 to maximum Life", "+120 to Evasion Rating", "+36% to Cold Resistance", "+36% to Lightning Resistance", "+18% to Chaos Resistance" } },
 	{ name = "Crafted Crit + Accuracy + Res + Life Ring", base = "Topaz Ring", mods = { "+65 to maximum Life", "+240 to Accuracy Rating", "+34% to Lightning Resistance", "+34% to Cold Resistance", "Adds 9 to 17 Physical Damage to Attacks" } },
 }
@@ -614,6 +672,9 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted Leech + Crit Talon Claw", base = "Talon Claw", mods = { "155% increased Physical Damage", "Adds 20 to 38 Physical Damage", "+3.4% to Critical Hit Chance", "16% increased Attack Speed", "Leeches 5% of Physical Attack Damage as Life" } },
 		{ name = "Crafted Phys + Ele Abyssal Flail", base = "Abyssal Flail", mods = { "155% increased Physical Damage", "Adds 22 to 42 Physical Damage", "+4 to Level of all Melee Skills", "15% increased Attack Speed", "+26 to Intelligence" } },
 		{ name = "Crafted Endgame Phys + Proj Siege Crossbow", base = "Siege Crossbow", mods = { "165% increased Physical Damage", "Adds 34 to 64 Physical Damage", "+4 to Level of all Projectile Skills", "16% increased Attack Speed", "25% increased Reload Speed" } },
+		{ name = "Crafted Lv67 Phys + Bleed Stout Crossbow", base = "Stout Crossbow", mods = { "160% increased Physical Damage", "Adds 34 to 62 Physical Damage", "+4 to Level of all Projectile Skills", "18% increased Attack Speed", "+3.8% to Critical Hit Chance", "25% increased Magnitude of Bleeding you inflict" } },
+		{ name = "Crafted Endgame Crit + Bleed Elegant Crossbow", base = "Elegant Crossbow", mods = { "175% increased Physical Damage", "Adds 44 to 78 Physical Damage", "+6 to Level of all Projectile Skills", "22% increased Attack Speed", "+4.5% to Critical Hit Chance", "25% increased Magnitude of Bleeding you inflict" } },
+		{ name = "Crafted Endgame Phys + Bleed Siege Crossbow", base = "Siege Crossbow", mods = { "175% increased Physical Damage", "Adds 42 to 74 Physical Damage", "+5 to Level of all Projectile Skills", "18% increased Attack Speed", "25% increased Magnitude of Bleeding you inflict", "15% chance to Aggravate Bleeding on targets you Hit with Attacks" } },
 		{ name = "Crafted Tri-Ele Extravagant Crossbow", base = "Extravagant Crossbow", mods = { "Adds 40 to 78 Fire Damage", "Adds 36 to 68 Cold Damage", "Adds 10 to 130 Lightning Damage", "16% increased Attack Speed", "+3.2% to Critical Hit Chance" } },
 		{ name = "Crafted Endgame Phys + Crit Aegis Quarterstaff", base = "Aegis Quarterstaff", mods = { "165% increased Physical Damage", "Adds 30 to 58 Physical Damage", "+3.5% to Critical Hit Chance", "+30% to Critical Damage Bonus", "16% increased Attack Speed" } },
 		{ name = "Crafted Phys + Crit + Speed Grand Spear", base = "Grand Spear", mods = { "160% increased Physical Damage", "Adds 26 to 48 Physical Damage", "+3.4% to Critical Hit Chance", "16% increased Attack Speed", "+3 to Level of all Projectile Skills" } },
@@ -626,6 +687,7 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted Chaos / Poison Cultist Bow", base = "Cultist Bow", mods = { "140% increased Physical Damage", "Adds 24 to 44 Chaos Damage", "15% increased Attack Speed", "+3 to Level of all Projectile Skills", "25% chance to Poison on Hit" } },
 		{ name = "Crafted Heavy Phys + Crit Bow", base = "Heavy Bow", mods = { "165% increased Physical Damage", "Adds 26 to 48 Physical Damage", "+3.8% to Critical Hit Chance", "+32% to Critical Damage Bonus", "14% increased Attack Speed" } },
 		{ name = "Crafted High-Phys Warmonger Bow", base = "Warmonger Bow", mods = { "160% increased Physical Damage", "Adds 28 to 50 Physical Damage", "16% increased Attack Speed", "Leeches 5% of Physical Attack Damage as Mana", "+3 to Level of all Projectile Skills" } },
+		{ name = "Crafted Phys + Bleed Warmonger Bow", base = "Warmonger Bow", mods = { "170% increased Physical Damage", "Adds 38 to 68 Physical Damage", "+4 to Level of all Projectile Skills", "18% increased Attack Speed", "+4.0% to Critical Hit Chance", "25% increased Magnitude of Bleeding you inflict" } },
 		{ name = "Crafted Tri-Ele + Speed Zealot Bow", base = "Zealot Bow", mods = { "Adds 35 to 68 Fire Damage", "Adds 32 to 60 Cold Damage", "Adds 8 to 110 Lightning Damage", "18% increased Attack Speed", "+3.2% to Critical Hit Chance" } },
 	},
 	["Weapon 2"] = {
@@ -640,7 +702,8 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted Endgame +2 Proj + Poison + Speed Quiver", base = "Toxic Quiver", mods = { "Adds 13 to 24 Physical Damage to Attacks", "45% increased Damage with Bow Skills", "14% increased Attack Speed", "+2 to Level of all Projectile Skills", "28% increased Magnitude of Poison you inflict", "+28% to Critical Damage Bonus" } },
 		{ name = "Crafted Crit + Bow Dmg + IAS Visceral Quiver", base = "Visceral Quiver", mods = { "Adds 11 to 20 Physical Damage to Attacks", "42% increased Damage with Bow Skills", "13% increased Attack Speed", "35% increased Critical Hit Chance for Attacks", "+32% to Critical Damage Bonus" } },
 		{ name = "Crafted Proj Speed + Flat Phys Volant Quiver", base = "Volant Quiver", mods = { "Adds 12 to 22 Physical Damage to Attacks", "38% increased Damage with Bow Skills", "25% increased Projectile Speed", "12% increased Attack Speed", "+2 to Level of all Projectile Skills" } },
-		{ name = "Crafted Flat Phys + Chaos + Life Broadhead Quiver", base = "Broadhead Quiver", mods = { "Adds 12 to 22 Physical Damage to Attacks", "36% increased Damage with Bow Skills", "+28 to Dexterity", "12% increased Attack Speed", "+2 to Level of all Projectile Skills" } },
+		{ name = "Crafted Flat Phys + Chaos + Life Broadhead Quiver", base = "Broadhead Quiver", mods = { "Adds 12 to 22 Physical Damage to Attacks", "Adds 10 to 18 Chaos Damage to Attacks", "+75 to maximum Life", "36% increased Damage with Bow Skills", "12% increased Attack Speed", "+2 to Level of all Projectile Skills" } },
+		{ name = "Crafted Bleed + Flat Phys + Proj Broadhead Quiver", base = "Broadhead Quiver", mods = { "Adds 14 to 26 Physical Damage to Attacks", "42% increased Damage with Bow Skills", "28% increased Magnitude of Bleeding you inflict", "14% increased Attack Speed", "+2 to Level of all Projectile Skills" } },
 	},
 	["Helmet"] = {
 		{ name = "Crafted High-Armour + Life + Tri-Res Imperial Greathelm", base = "Imperial Greathelm", mods = { "+130 to maximum Life", "125% increased Armour", "+120 to Armour", "+36% to Fire Resistance", "+36% to Cold Resistance", "+34% to Lightning Resistance" } },
@@ -674,9 +737,10 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted Armour/ES + Cast Speed + Life Adherent Cuffs", base = "Adherent Cuffs", mods = { "+85 to maximum Life", "115% increased Armour and Energy Shield", "12% increased Cast Speed", "+35% to Cold Resistance", "+35% to Lightning Resistance" } },
 		{ name = "Crafted IAS + Flat Phys + Tri-Res + Life Bracers", base = "Fine Bracers", mods = { "+80 to maximum Life", "14% increased Attack Speed", "Adds 9 to 16 Physical Damage to Attacks", "+34% to Cold Resistance", "+34% to Lightning Resistance", "+28% to Fire Resistance" } },
 		{ name = "Crafted Poison/Flat + IAS + Chaos Res Wraps", base = "Gauze Wraps", mods = { "+75 to maximum Life", "13% increased Attack Speed", "Adds 10 to 18 Physical Damage to Attacks", "+22% to Chaos Resistance", "+34% to Cold Resistance", "+34% to Lightning Resistance" } },
+		{ name = "Crafted Bleed + High Flat Phys + IAS + Life Wraps", base = "Gauze Wraps", mods = { "+95 to maximum Life", "14% increased Attack Speed", "Adds 14 to 24 Physical Damage to Attacks", "22% increased Magnitude of Bleeding you inflict", "+36% to Fire Resistance", "+36% to Lightning Resistance" } },
 		{ name = "Crafted Crit Bonus + IAS + Life + Res Gloves", base = "Intricate Gloves", mods = { "+75 to maximum Life", "12% increased Attack Speed", "+28% to Critical Damage Bonus", "+35% to Cold Resistance", "+35% to Lightning Resistance", "Adds 8 to 15 Physical Damage to Attacks" } },
 		{ name = "Crafted High-Evasion + Leech + Dual-Res Bracers", base = "Suede Bracers", mods = { "+85 to maximum Life", "105% increased Evasion Rating", "Leeches 4% of Physical Attack Damage as Life", "+36% to Cold Resistance", "+36% to Lightning Resistance" } },
-		{ name = "Crafted +2 Melee/Proj + Flat Phys + Life Mitts", base = "Bolstered Mitts", mods = { "+80 to maximum Life", "12% increased Attack Speed", "Adds 11 to 19 Physical Damage to Attacks", "+32% to Cold Resistance", "+32% to Lightning Resistance" } },
+		{ name = "Crafted +2 Melee/Proj + Flat Phys + Life Mitts", base = "Bolstered Mitts", mods = { "+2 to Level of all Melee Skills", "+80 to maximum Life", "12% increased Attack Speed", "Adds 11 to 19 Physical Damage to Attacks", "+32% to Cold Resistance", "+32% to Lightning Resistance" } },
 	},
 	["Boots"] = {
 		{ name = "Crafted 30% MS + High-Armour + Life + Tri-Res Greaves", base = "Tasalian Greaves", mods = { "30% increased Movement Speed", "+115 to maximum Life", "130% increased Armour", "+36% to Fire Resistance", "+36% to Cold Resistance", "+34% to Lightning Resistance" } },
@@ -696,6 +760,7 @@ local CRAFTED_RARE_TEMPLATES = {
 		{ name = "Crafted +45 Spirit + Life + Tri-Res Solar Amulet", base = "Solar Amulet", mods = { "+45 to Spirit", "+85 to maximum Life", "+16% to all Elemental Resistances", "+34% to Cold Resistance", "+34% to Lightning Resistance" } },
 		{ name = "Crafted +2 Proj Skills + Life + All Res Amulet", base = "Stellar Amulet", mods = { "+2 to Level of all Projectile Skills", "+85 to maximum Life", "+16% to all Elemental Resistances", "+32% to Cold Resistance", "+32% to Lightning Resistance" } },
 		{ name = "Crafted +3 Proj Skills + Spirit + Life Amulet", base = "Solar Amulet", mods = { "+3 to Level of all Projectile Skills", "+35 to Spirit", "+80 to maximum Life", "+15% to all Elemental Resistances", "+28% to Lightning Resistance" } },
+		{ name = "Crafted Bleed +3 Proj + Crit + Spirit Solar Amulet", base = "Solar Amulet", mods = { "Allocates Bloodletting (enchant)", "+3 to Level of all Projectile Skills", "+48 to Spirit", "+110 to maximum Life", "+35% to Critical Damage Bonus", "+20% to all Elemental Resistances" } },
 		{ name = "Crafted Crit + Flat Phys + Life + All Res Amulet", base = "Gold Amulet", mods = { "+80 to maximum Life", "Adds 10 to 18 Physical Damage to Attacks", "32% increased Critical Hit Chance", "+32% to Critical Damage Bonus", "+16% to all Elemental Resistances" } },
 		{ name = "Crafted High-Evasion + Dex + Chaos Res Amulet", base = "Jade Amulet", mods = { "+85 to maximum Life", "+32 to Dexterity", "28% increased Evasion Rating", "+23% to Chaos Resistance", "+16% to all Elemental Resistances" } },
 	},
@@ -1031,6 +1096,8 @@ local function serializeItem(item, slotMap)
 			crafted = ml.crafted == true,
 			custom = ml.custom == true,
 			fractured = ml.fractured == true,
+			isFractured = ml.fractured == true,
+			unsupported = ml.unsupported == true,
 			bonded = ml.bonded == true,
 			disabled = ml.disabled == true,
 		}
@@ -1096,6 +1163,8 @@ local function serializeItem(item, slotMap)
 								tierLabel = mod.affix or affix.modId,
 								modId = affix.modId,
 								fractured = affix.fractured == true,
+								isFractured = affix.fractured == true,
+								unsupported = false,
 								desecrated = affix.desecrated == true,
 							}
 							if editable then
@@ -1176,8 +1245,15 @@ end
 -- =========================================================================
 
 local currentBuildName = "Unnamed"
+local studioGlobalRev = 0
 local catalogScoreCache = { rev = -1, entries = {} }
+local runesScoreCache = { rev = -1, entries = {} }
 local skillStatsCache = { rev = -1, ws = -1, groups = {} }
+local studioItemCalcCache = { rev = -1, ws = -1, calcFunc = nil, baseOut = nil }
+local studioTreeCalcCache = { rev = -1, ws = -1, calcFunc = nil, baseOut = nil }
+local stashScoreCache = { rev = -1, ws = -1, entries = {} }
+local statWeightsCache = { rev = -1, ws = -1, data = nil }
+local studioAoeConfig = { packSize = 8, overlap = 1 }
 local studioConditionOverrides = {} -- key = "player:Var" or "enemy:Var" -> boolean
 local studioUndoLog = {} -- sequence of tab keys ("itemsTab" | "skillsTab" | "spec" | "configTab")
 local studioRedoLog = {}
@@ -1343,7 +1419,49 @@ local function getActiveWeaponSet()
 	return (build and build.itemsTab and build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
 end
 
+local function getStudioItemMiscCalculator()
+	local rev = studioGlobalRev
+	local ws = getActiveWeaponSet()
+	if studioItemCalcCache.rev == rev and studioItemCalcCache.ws == ws and studioItemCalcCache.calcFunc and studioItemCalcCache.baseOut then
+		return studioItemCalcCache.calcFunc, studioItemCalcCache.baseOut
+	end
+	local calcsTab = build and build.calcsTab
+	if not calcsTab or not calcsTab.calcs then return nil, nil end
+	local calcFunc, baseOut = calcsTab.calcs.getMiscCalculator(build)
+	if calcsTab.mainEnv and calcsTab.mainEnv.weaponSet == ws and calcsTab.mainOutput then
+		baseOut = calcsTab.mainOutput
+	end
+	if calcFunc and baseOut then
+		studioItemCalcCache = { rev = rev, ws = ws, calcFunc = calcFunc, baseOut = baseOut }
+		calcsTab.miscCalculator = { calcFunc, baseOut }
+	end
+	return calcFunc, baseOut
+end
+
+local function getStudioTreeMiscCalculator()
+	local rev = studioGlobalRev
+	local ws = getActiveWeaponSet()
+	if studioTreeCalcCache.rev == rev and studioTreeCalcCache.ws == ws and studioTreeCalcCache.calcFunc and studioTreeCalcCache.baseOut then
+		return studioTreeCalcCache.calcFunc, studioTreeCalcCache.baseOut
+	end
+	local calcsTab = build and build.calcsTab
+	if not calcsTab or not calcsTab.calcs then return nil, nil end
+	local calcFunc, baseOut = calcsTab.calcs.getMiscCalculator(build)
+	if calcsTab.mainEnv and calcsTab.mainEnv.weaponSet == ws and calcsTab.mainOutput then
+		baseOut = calcsTab.mainOutput
+	end
+	if calcFunc and baseOut then
+		studioTreeCalcCache = { rev = rev, ws = ws, calcFunc = calcFunc, baseOut = baseOut }
+	end
+	return calcFunc, baseOut
+end
+
 local function rebuildBuild()
+	studioItemCalcCache = { rev = -1, ws = -1, calcFunc = nil, baseOut = nil }
+	studioTreeCalcCache = { rev = -1, ws = -1, calcFunc = nil, baseOut = nil }
+	if build and build.calcsTab then
+		build.calcsTab.miscCalculator = nil
+	end
 	if build and build.configTab and build.configTab.BuildModList then
 		build.configTab:BuildModList()
 		applyStudioConditionsToConfig()
@@ -1363,7 +1481,8 @@ local function rebuildBuild()
 				end
 				calcsTab.mainEnv = env
 				calcsTab.mainOutput = env.player.output
-				build.outputRevision = (build.outputRevision or 0) + 1
+				studioGlobalRev = studioGlobalRev + 1
+				build.outputRevision = studioGlobalRev
 				build.buildFlag = false
 				return
 			end
@@ -1371,17 +1490,123 @@ local function rebuildBuild()
 	end
 	build.buildFlag = true
 	runCallback("OnFrame")
+	studioGlobalRev = studioGlobalRev + 1
+	if build then
+		build.outputRevision = studioGlobalRev
+	end
 end
 
-local function extractMetrics(out)
+local function computeAoeMetrics(out, hitDps, dotDps, avgDamage, bleedDamage, skillObj)
+	local packSize = m_max(1, m_min(30, m_floor(tonumber(studioAoeConfig.packSize) or 8)))
+	local overlap = m_max(1, m_min(10, m_floor(tonumber(studioAoeConfig.overlap) or 1)))
+	if not out then
+		return {
+			packSize = packSize, overlap = overlap,
+			radius = 0, radiusSecondary = 0, aoeMod = 1, areaSqM = 0,
+			isArea = false, projectiles = 1, pierce = 0, chain = 0, fork = 0, split = 0,
+			maxReach = 1, effectiveTargets = 1,
+			aoeHitDps = 0, aoeDotDps = 0, aoeTotalDps = 0, aoeDamagePerUse = 0,
+		}
+	end
+	local mainEnv = build and build.calcsTab and build.calcsTab.mainEnv
+	local mainSkill = skillObj or (mainEnv and mainEnv.player and mainEnv.player.mainSkill)
+	local st = mainSkill and mainSkill.skillTypes
+	local radius = safeNum(out.AreaOfEffectRadiusMetres)
+	local radiusSec = safeNum(out.AreaOfEffectRadiusSecondaryMetres)
+	local aoeMod = safeNum(out.AreaOfEffectMod, 1)
+	if aoeMod <= 0 then aoeMod = 1 end
+	local isArea = (radius > 0) or (radiusSec > 0) or (st ~= nil and SkillType and st[SkillType.Area] == true)
+	local effRadius = radius > 0 and radius or radiusSec
+	local areaSqM = effRadius > 0 and (math.pi * effRadius * effRadius) or 0
+
+	local projectiles = m_max(1, m_floor(safeNum(out.ProjectileCount, 1)))
+	local pierce = m_max(0, m_floor(safeNum(out.PierceCount, 0)))
+	local chain = m_max(0, m_floor(safeNum(out.ChainCountMax, 0)))
+	local fork = m_max(0, m_floor(safeNum(out.ForkCountMax, 0)))
+	local split = m_max(0, m_floor(safeNum(out.SplitCount, 0)))
+
+	-- Estimate max enemies reachable in a pack based on actual AoE area & projectile multi-target mechanics
+	local areaReach = 1
+	if effRadius > 0 then
+		areaReach = m_max(1, m_min(30, m_floor(1 + areaSqM * 0.45 + 0.5)))
+	elseif isArea then
+		areaReach = m_max(1, m_min(30, m_floor(5 * m_max(0.5, aoeMod) + 0.5)))
+	end
+
+	local projReach = projectiles
+	if fork > 0 then
+		projReach = projReach * (1 + fork * 2)
+	end
+	if pierce > 0 then
+		projReach = projReach + projectiles * m_min(pierce, 6)
+	end
+	if chain > 0 then
+		projReach = projReach + projectiles * chain
+	end
+	if split > 0 then
+		projReach = projReach + projectiles * split
+	end
+	projReach = m_max(1, m_min(30, m_floor(projReach)))
+
+	local maxReach
+	if effRadius > 0 and projReach > 1 then
+		maxReach = m_min(30, m_floor(areaReach * (1 + (projReach - 1) * 0.5) + 0.5))
+	else
+		maxReach = m_max(areaReach, projReach)
+	end
+
+	local effectiveTargets = m_max(1, m_min(packSize, maxReach))
+	local aoeHitDps = hitDps * effectiveTargets * overlap
+	local aoeDotDps = dotDps * effectiveTargets
+	local aoeTotalDps = aoeHitDps + aoeDotDps
+
+	local bleedChance = m_max(0, m_min(100, safeNum(out.BleedChancePerHit or out.BleedChance, 0)))
+	local bleedPerUse = ((bleedDamage or 0) > 0) and ((bleedDamage or 0) * (bleedChance / 100)) or 0
+	local poisonDpsVal = safeNum(out.PoisonSingleDPS) > 0 and safeNum(out.PoisonSingleDPS) or safeNum(out.PoisonDPS)
+	local poisonDur = safeNum(out.PoisonDuration)
+	local poisonChance = m_max(0, m_min(100, safeNum(out.PoisonChancePerHit or out.PoisonChance, 0)))
+	local poisonPerUse = (poisonDpsVal > 0 and poisonDur > 0) and (poisonDpsVal * poisonDur * (poisonChance / 100)) or 0
+	local igniteDpsVal = safeNum(out.IgniteDPS)
+	local igniteDur = safeNum(out.IgniteDuration)
+	local igniteChance = m_max(0, m_min(100, safeNum(out.IgniteChancePerHit or out.IgniteChance, 0)))
+	local ignitePerUse = (igniteDpsVal > 0 and igniteDur > 0) and (igniteDpsVal * igniteDur * (igniteChance / 100)) or 0
+
+	local aoeDamagePerUse = (avgDamage * effectiveTargets * overlap) + (bleedPerUse + poisonPerUse + ignitePerUse) * effectiveTargets
+	return {
+		packSize = packSize,
+		overlap = overlap,
+		radius = radius,
+		radiusSecondary = radiusSec,
+		aoeMod = aoeMod,
+		areaSqM = areaSqM,
+		isArea = isArea,
+		projectiles = projectiles,
+		pierce = pierce,
+		chain = chain,
+		fork = fork,
+		split = split,
+		maxReach = maxReach,
+		effectiveTargets = effectiveTargets,
+		aoeHitDps = aoeHitDps,
+		aoeDotDps = aoeDotDps,
+		aoeTotalDps = aoeTotalDps,
+		aoeDamagePerUse = aoeDamagePerUse,
+	}
+end
+
+local function extractMetrics(out, skillObj)
 	if not out then
 		return {
 			combinedDps = 0, isMinion = false, hitDps = 0, dotDps = 0,
 			avgDamage = 0, speed = 0, critChance = 0, hitChance = 0,
 			manaCost = 0, manaPerSec = 0,
+			aoeTotalDps = 0, aoeHitDps = 0, aoeDotDps = 0, aoeDamagePerUse = 0,
+			aoeRadius = 0, aoeMod = 1, aoeAreaSqM = 0, aoeMaxReach = 1, aoeEffectiveTargets = 1,
 			poisonDps = 0, poisonMaxStackDps = 0, poisonDuration = 0, poisonStacksMax = 0,
-			bleedDps = 0, igniteDps = 0,
+			bleedDps = 0, bleedDamage = 0, bleedDuration = 0, bleedChance = 0, bleedStacksMax = 0, bleedAggravateChance = 0,
+			igniteDps = 0, igniteDuration = 0, igniteChance = 0,
 			ehp = 0, life = 0, es = 0, armour = 0, evasion = 0,
+			lifeRegen = 0, manaRegen = 0, esRegen = 0, lifeLeech = 0, moveSpeed = 0,
 			evadeChance = 0, blockChance = 0, physDr = 0, spirit = 0,
 			physMaxHit = 0, fireMaxHit = 0, coldMaxHit = 0, lightningMaxHit = 0, chaosMaxHit = 0,
 			fireRes = 0, coldRes = 0, lightRes = 0, chaosRes = 0,
@@ -1392,16 +1617,34 @@ local function extractMetrics(out)
 	local hitDps = minO and safeNum(minO.TotalDPS) or safeNum(out.TotalDPS)
 	local poisonDps = safeNum(minO and minO.PoisonDPS or out.PoisonDPS)
 	local poisonMaxStackDps = safeNum(minO and minO.PoisonMaxStackDPS or out.PoisonMaxStackDPS)
-	local bleedDps = safeNum(minO and minO.BleedDPS or out.BleedDPS)
+	local bleedDps = safeNum(minO and (minO.TotalBleedDPS or minO.BleedDPS) or (out.TotalBleedDPS or out.BleedDPS))
+	local bleedDamage = safeNum(minO and minO.BleedDamage or out.BleedDamage)
+	local bleedDuration = safeNum(minO and minO.BleedDuration or out.BleedDuration)
+	local bleedChance = safeNum(minO and (minO.BleedChancePerHit or minO.BleedChance) or (out.BleedChancePerHit or out.BleedChance))
+	local bleedStacksMax = safeNum(minO and minO.BleedStacksMax or out.BleedStacksMax)
+	local bleedAggravateChance = safeNum(minO and minO.BleedAggravateChance or out.BleedAggravateChance)
 	local igniteDps = safeNum(minO and minO.IgniteDPS or out.IgniteDPS)
+	local igniteDuration = safeNum(minO and minO.IgniteDuration or out.IgniteDuration)
+	local igniteChance = safeNum(minO and (minO.IgniteChancePerHit or minO.IgniteChance) or (out.IgniteChancePerHit or out.IgniteChance))
 	local rawDot = safeNum(minO and minO.TotalDotDPS or out.TotalDotDPS)
 	local dotDps = m_max(rawDot, poisonDps + bleedDps + igniteDps)
+	local avgDmg = safeNum(minO and minO.AverageDamage or out.AverageDamage)
+	local aoe = computeAoeMetrics(minO or out, hitDps, dotDps, avgDmg, bleedDamage, skillObj)
 	return {
 		combinedDps = effDps,
 		isMinion = isMinion,
 		hitDps = hitDps,
 		dotDps = dotDps,
-		avgDamage = safeNum(minO and minO.AverageDamage or out.AverageDamage),
+		avgDamage = avgDmg,
+		aoeTotalDps = aoe.aoeTotalDps,
+		aoeHitDps = aoe.aoeHitDps,
+		aoeDotDps = aoe.aoeDotDps,
+		aoeDamagePerUse = aoe.aoeDamagePerUse,
+		aoeRadius = aoe.radius,
+		aoeMod = aoe.aoeMod,
+		aoeAreaSqM = aoe.areaSqM,
+		aoeMaxReach = aoe.maxReach,
+		aoeEffectiveTargets = aoe.effectiveTargets,
 		speed = safeNum(minO and minO.Speed or out.Speed),
 		critChance = safeNum(minO and minO.CritChance or out.CritChance),
 		hitChance = safeNum(minO and minO.HitChance or out.HitChance),
@@ -1412,12 +1655,24 @@ local function extractMetrics(out)
 		poisonDuration = safeNum(minO and minO.PoisonDuration or out.PoisonDuration),
 		poisonStacksMax = safeNum(minO and minO.PoisonStacksMax or out.PoisonStacksMax),
 		bleedDps = bleedDps,
+		bleedDamage = bleedDamage,
+		bleedDuration = bleedDuration,
+		bleedChance = bleedChance,
+		bleedStacksMax = bleedStacksMax,
+		bleedAggravateChance = bleedAggravateChance,
 		igniteDps = igniteDps,
+		igniteDuration = igniteDuration,
+		igniteChance = igniteChance,
 		ehp = safeNum(out.TotalEHP),
 		life = safeNum(out.Life),
 		es = safeNum(out.EnergyShield),
 		armour = safeNum(out.Armour),
 		evasion = safeNum(out.Evasion),
+		lifeRegen = safeNum(out.LifeRegenRecovery ~= nil and out.LifeRegenRecovery or out.LifeRegen),
+		manaRegen = safeNum(out.ManaRegenRecovery),
+		esRegen = safeNum(out.EnergyShieldRegenRecovery),
+		lifeLeech = safeNum(out.LifeLeechGainRate),
+		moveSpeed = safeNum(out.EffectiveMovementSpeedMod, 1) * 100 - 100,
 		evadeChance = safeNum(out.EvadeChance),
 		blockChance = safeNum(out.EffectiveBlockChance or out.BlockChance),
 		physDr = safeNum(out.PhysicalDamageReduction),
@@ -1464,6 +1719,10 @@ local function computeDeltaFromOutputs(beforeSnap, afterOut)
 		hitDpsPct = pctDelta(b.hitDps, after.hitDps),
 		dotDps = after.dotDps - b.dotDps,
 		dotDpsPct = pctDelta(b.dotDps, after.dotDps),
+		aoeDps = after.aoeTotalDps - b.aoeTotalDps,
+		aoeDpsPct = pctDelta(b.aoeTotalDps, after.aoeTotalDps),
+		aoeRadius = after.aoeRadius - b.aoeRadius,
+		aoeTargets = after.aoeEffectiveTargets - b.aoeEffectiveTargets,
 		avgDamage = after.avgDamage - b.avgDamage,
 		avgDamagePct = pctDelta(b.avgDamage, after.avgDamage),
 		speed = after.speed - b.speed,
@@ -1482,7 +1741,15 @@ local function computeDeltaFromOutputs(beforeSnap, afterOut)
 		poisonDurationPct = pctDelta(b.poisonDuration, after.poisonDuration),
 		poisonStacksMax = after.poisonStacksMax - b.poisonStacksMax,
 		bleedDps = after.bleedDps - b.bleedDps,
+		bleedDpsPct = pctDelta(b.bleedDps, after.bleedDps),
+		bleedDamage = after.bleedDamage - b.bleedDamage,
+		bleedDamagePct = pctDelta(b.bleedDamage, after.bleedDamage),
+		bleedDuration = after.bleedDuration - b.bleedDuration,
+		bleedDurationPct = pctDelta(b.bleedDuration, after.bleedDuration),
+		bleedChance = after.bleedChance - b.bleedChance,
+		bleedAggravateChance = after.bleedAggravateChance - b.bleedAggravateChance,
 		igniteDps = after.igniteDps - b.igniteDps,
+		igniteDpsPct = pctDelta(b.igniteDps, after.igniteDps),
 		ehp = after.ehp - b.ehp,
 		ehpPct = pctDelta(b.ehp, after.ehp),
 		physMaxHit = after.physMaxHit - b.physMaxHit,
@@ -1498,6 +1765,13 @@ local function computeDeltaFromOutputs(beforeSnap, afterOut)
 		armourPct = pctDelta(b.armour, after.armour),
 		evasion = after.evasion - b.evasion,
 		evasionPct = pctDelta(b.evasion, after.evasion),
+		lifeRegen = after.lifeRegen - b.lifeRegen,
+		lifeRegenPct = pctDelta(b.lifeRegen, after.lifeRegen),
+		manaRegen = after.manaRegen - b.manaRegen,
+		manaRegenPct = pctDelta(b.manaRegen, after.manaRegen),
+		esRegen = after.esRegen - b.esRegen,
+		lifeLeech = after.lifeLeech - b.lifeLeech,
+		moveSpeed = after.moveSpeed - b.moveSpeed,
 		evadeChance = after.evadeChance - b.evadeChance,
 		block = after.blockChance - b.blockChance,
 		fireRes = dFire,
@@ -1511,9 +1785,111 @@ local function computeDeltaFromOutputs(beforeSnap, afterOut)
 	}
 end
 
+local function detectBuildArchetype(out, mainSkill)
+	local m = extractMetrics(out)
+	local ws = getActiveWeaponSet()
+	local w1Slot = build and build.itemsTab and build.itemsTab.slots and build.itemsTab.slots[weaponSetSlotName("Weapon 1", ws)]
+	local w1Item = w1Slot and w1Slot.selItemId and w1Slot.selItemId > 0 and build.itemsTab.items[w1Slot.selItemId] or nil
+	local wType = w1Item and w1Item.base and w1Item.base.type or ""
+	local wShort = wType ~= "" and wType or ""
+	if wShort == "One Handed Mace" or wShort == "Two Handed Mace" then wShort = "Mace"
+	elseif wShort == "One Handed Axe" or wShort == "Two Handed Axe" then wShort = "Axe"
+	elseif wShort == "One Handed Sword" or wShort == "Two Handed Sword" then wShort = "Sword"
+	elseif wShort == "Quarterstaff" then wShort = "Quarterstaff"
+	end
+
+	local sFlags = (mainSkill and ((mainSkill.activeEffect and mainSkill.activeEffect.statSet and mainSkill.activeEffect.statSet.skillFlags) or mainSkill.skillFlags)) or {}
+	local id, tag = "hit", "Hit"
+	local tot = m_max(1, m.combinedDps)
+	if m.isMinion then
+		id, tag = "minion", "Minion"
+	elseif m.bleedDps > 0 and (m.bleedDps >= m.poisonDps and m.bleedDps >= m.igniteDps) and (m.bleedDps >= m.hitDps * 0.35 or m.bleedDps / tot >= 0.28) then
+		id, tag = "bleed", "Bleed"
+	elseif m.poisonDps > 0 and (m.poisonDps >= m.bleedDps and m.poisonDps >= m.igniteDps) and (m.poisonDps >= m.hitDps * 0.35 or m.poisonDps / tot >= 0.28) then
+		id, tag = "poison", "Poison"
+	elseif m.igniteDps > 0 and (m.igniteDps >= m.bleedDps and m.igniteDps >= m.poisonDps) and (m.igniteDps >= m.hitDps * 0.35 or m.igniteDps / tot >= 0.28) then
+		id, tag = "ignite", "Ignite"
+	elseif sFlags.spell then
+		id, tag = "spell", "Spell"
+	elseif m.critChance >= 35 then
+		id, tag = "crit", "Crit"
+	end
+
+	local label = (wShort ~= "" and id ~= "minion") and (tag .. " " .. wShort) or tag
+	return {
+		id = id,
+		tag = tag,
+		weaponType = wType,
+		label = label,
+	}
+end
+
+local function scoreDeltaForArchetype(d, arch, baseMetrics, focus)
+	if not d then return 0 end
+	local aid = arch and arch.id or "hit"
+	local f = focus and focus:lower() or "overall"
+	local baseBleedCh = baseMetrics and baseMetrics.bleedChance or 100
+	local bleedChanceBonus = (baseBleedCh < 100 and (d.bleedChance or 0) > 0) and (m_min(100 - baseBleedCh, d.bleedChance) * 0.28) or 0
+	local bleedOff = (d.bleedDpsPct or 0) + (d.bleedDamagePct or 0) * 0.22 + bleedChanceBonus + m_max(0, (d.bleedAggravateChance or 0) * 0.15)
+
+	if f == "bleed" then
+		return bleedOff ~= 0 and bleedOff or ((d.bleedDps or 0) * 0.001)
+	elseif f == "hit" or f == "hitdps" then
+		return (d.hitDpsPct or 0) ~= 0 and d.hitDpsPct or ((d.hitDps or 0) * 0.001)
+	elseif f == "dot" or f == "dotdps" then
+		if aid == "bleed" then
+			return bleedOff ~= 0 and bleedOff or ((d.dotDps or 0) * 0.001)
+		elseif aid == "poison" then
+			local pOff = (d.dotDpsPct or 0) + m_max(0, (d.poisonMaxPct or 0) - (d.dotDpsPct or 0)) * 0.45
+			return pOff ~= 0 and pOff or ((d.dotDps or 0) * 0.001)
+		end
+		return (d.dotDpsPct or 0) ~= 0 and d.dotDpsPct or ((d.dotDps or 0) * 0.001)
+	elseif f == "life" then
+		return (d.lifePct or 0) ~= 0 and d.lifePct or (d.life or 0)
+	elseif f == "armour" then
+		return (d.armourPct or 0) ~= 0 and d.armourPct or (d.armour or 0)
+	elseif f == "evasion" then
+		return (d.evasionPct or 0) ~= 0 and d.evasionPct or (d.evasion or 0)
+	elseif f == "es" then
+		return (d.esPct or 0) ~= 0 and d.esPct or (d.es or 0)
+	elseif f == "ehp" then
+		return d.ehpPct or 0
+	elseif f == "balanced" then
+		local off = (d.dpsPct or 0)
+		if aid == "bleed" then off = off + m_max(0, bleedOff - off) * 0.45
+		elseif aid == "poison" then off = off + m_max(0, (d.poisonMaxPct or 0) - off) * 0.35
+		end
+		return off + (d.ehpPct or 0) * 1.0 + (d.lifePct or 0) * 0.3
+	end
+
+	-- Default / overall / combined: archetype-aware offence + defence balance
+	local off = d.dpsPct or 0
+	if aid == "bleed" then
+		off = off + m_max(0, bleedOff - off) * 0.55 + bleedChanceBonus * 0.5
+	elseif aid == "poison" then
+		off = off + m_max(0, (d.poisonMaxPct or 0) - off) * 0.4
+	elseif aid == "ignite" then
+		off = off + m_max(0, (d.igniteDpsPct or 0) - off) * 0.4
+	end
+	return off + (d.ehpPct or 0) * 0.9
+end
+
 local function buildAlerts(out)
 	local alerts = {}
 	if not out then return asArray(alerts) end
+	local function pushAlert(severity, title, message, action)
+		local entry = {
+			severity = severity,
+			title = title,
+			message = message,
+			detail = message,
+		}
+		if action then
+			entry.action = action
+		end
+		t_insert(alerts, entry)
+	end
+
 	local mainEnv = build.calcsTab and build.calcsTab.mainEnv
 	local mainSkill = mainEnv and mainEnv.player and mainEnv.player.mainSkill
 	local skillName = (mainSkill and mainSkill.activeEffect and mainSkill.activeEffect.grantedEffect and mainSkill.activeEffect.grantedEffect.name) or "Main Skill"
@@ -1525,49 +1901,143 @@ local function buildAlerts(out)
 			and (mainSkill.skillModList:Flag(scfg, "InevitableCriticalHits")
 			or mainSkill.skillModList:Flag(scfg, "CritChanceLucky")
 			or mainSkill.skillModList:Flag(scfg, "BifurcateCrit")) then
-			t_insert(alerts, {
-				severity = "error",
-				title = "Gear Conflict",
-				message = "'Crit Chance cannot be Rerolled' blocks Inevitable/Lucky/Bifurcate Crit — swap Gloves or Amulet.",
-			})
+			pushAlert(
+				"error",
+				"Gear Conflict",
+				"'Crit Chance cannot be Rerolled' blocks Inevitable/Lucky/Bifurcate Crit — swap Gloves or Amulet.",
+				{ type = "items", label = "Inspect Gear", query = "Gloves" }
+			)
 		end
 	end
 	if safeNum(out.SpiritUnreserved) < 0 then
-		t_insert(alerts, {
-			severity = "error",
-			title = "Spirit Deficit",
-			message = s_format("Short by %d Spirit (%d/%d) — add +Spirit on gear or disable a Spirit gem.", m_abs(m_floor(out.SpiritUnreserved)), m_floor(out.SpiritUnreserved), m_floor(safeNum(out.Spirit))),
-		})
+		pushAlert(
+			"error",
+			"Spirit Deficit",
+			s_format("Short by %d Spirit (%d/%d) — add +Spirit on gear or disable a Spirit gem.", m_abs(m_floor(out.SpiritUnreserved)), m_floor(out.SpiritUnreserved), m_floor(safeNum(out.Spirit))),
+			{ type = "skills", label = "Open Skills" }
+		)
 	end
 	if (skillName == "Gas Arrow" and statSetLabel == "Arrow")
 		or (skillName == "Poisonburst Arrow" and statSetLabel == "Arrow")
 		or (skillName == "Toxic Growth" and statSetLabel == "Pustules") then
 		local better = skillName == "Gas Arrow" and "Gas Cloud" or (skillName == "Poisonburst Arrow" and "Poison Burst" or "Explosion")
-		t_insert(alerts, {
-			severity = "warning",
-			title = "Skill Part Tip",
-			message = s_format("%s is viewing '%s' — switch Skill Part to '%s' for true Poison DPS.", skillName, statSetLabel, better),
-		})
+		pushAlert(
+			"warning",
+			"Skill Part Tip",
+			s_format("%s is viewing '%s' — switch Skill Part to '%s' for true Poison DPS.", skillName, statSetLabel, better),
+			{ type = "skills", label = "Switch Skill Part", query = better }
+		)
 	end
-	local minEleRes = m_min(safeNum(out.FireResist), safeNum(out.ColdResist), safeNum(out.LightningResist))
+	local fireRes = safeNum(out.FireResist)
+	local coldRes = safeNum(out.ColdResist)
+	local lightRes = safeNum(out.LightningResist)
+	local minEleRes = m_min(fireRes, coldRes, lightRes)
 	if minEleRes < 75 then
 		local gaps = {}
-		if safeNum(out.FireResist) < 75 then t_insert(gaps, s_format("Fire %d%%", m_floor(safeNum(out.FireResist)))) end
-		if safeNum(out.ColdResist) < 75 then t_insert(gaps, s_format("Cold %d%%", m_floor(safeNum(out.ColdResist)))) end
-		if safeNum(out.LightningResist) < 75 then t_insert(gaps, s_format("Lightning %d%%", m_floor(safeNum(out.LightningResist)))) end
-		t_insert(alerts, {
-			severity = "warning",
-			title = "Uncapped Resistances",
-			message = "Uncapped ele res: " .. table.concat(gaps, ", "),
-		})
+		local worstEle, worstVal = "Fire", fireRes
+		if coldRes < worstVal then worstEle, worstVal = "Cold", coldRes end
+		if lightRes < worstVal then worstEle, worstVal = "Lightning", lightRes end
+		if fireRes < 75 then t_insert(gaps, s_format("Fire %d%%", m_floor(fireRes))) end
+		if coldRes < 75 then t_insert(gaps, s_format("Cold %d%%", m_floor(coldRes))) end
+		if lightRes < 75 then t_insert(gaps, s_format("Lightning %d%%", m_floor(lightRes))) end
+		pushAlert(
+			"warning",
+			"Uncapped Resistances",
+			"Uncapped ele res: " .. table.concat(gaps, ", "),
+			{ type = "runes_res", label = "Fix " .. worstEle .. " Res", query = worstEle }
+		)
+	end
+	if not out.ChaosInoculation and safeNum(out.ChaosResist) < 30 then
+		pushAlert(
+			"info",
+			"Low Chaos Resistance",
+			s_format("Chaos Resistance is %d%% — consider adding Chaos Res runes or gear suffixes.", m_floor(safeNum(out.ChaosResist))),
+			{ type = "runes_res", label = "Fix Chaos Res", query = "Chaos" }
+		)
+	end
+	-- Attribute requirement deficit check
+	do
+		local attrDefs = {}
+		local worstAttr, worstShort = nil, 0
+		local str, reqStr = safeNum(out.Str), safeNum(out.ReqStr)
+		local dex, reqDex = safeNum(out.Dex), safeNum(out.ReqDex)
+		local intv, reqInt = safeNum(out.Int), safeNum(out.ReqInt)
+		if reqStr > str then
+			local short = m_ceil(reqStr - str)
+			t_insert(attrDefs, s_format("Strength -%d (%d/%d)", short, m_floor(str), m_ceil(reqStr)))
+			if short > worstShort then worstAttr, worstShort = "Strength", short end
+		end
+		if reqDex > dex then
+			local short = m_ceil(reqDex - dex)
+			t_insert(attrDefs, s_format("Dexterity -%d (%d/%d)", short, m_floor(dex), m_ceil(reqDex)))
+			if short > worstShort then worstAttr, worstShort = "Dexterity", short end
+		end
+		if reqInt > intv then
+			local short = m_ceil(reqInt - intv)
+			t_insert(attrDefs, s_format("Intelligence -%d (%d/%d)", short, m_floor(intv), m_ceil(reqInt)))
+			if short > worstShort then worstAttr, worstShort = "Intelligence", short end
+		end
+		if #attrDefs > 0 then
+			pushAlert(
+				"error",
+				"Attribute Deficit",
+				"Missing attributes: " .. table.concat(attrDefs, ", "),
+				{ type = "tree_search", label = "Find " .. worstAttr .. " on Tree", query = worstAttr }
+			)
+		end
 	end
 	if safeNum(out.PoisonDPS) > 0 and safeNum(out.PoisonStackPotentialPercent, 100) < 85 and safeNum(out.PoisonMaxStackDPS) > safeNum(out.PoisonDPS) * 1.15 then
-		t_insert(alerts, {
-			severity = "info",
-			title = "Poison Stack Potential",
-			message = s_format("At %.0f%% stack cap (%.0f%% chance) — capping %d stacks unlocks %.0f Poison DPS.",
+		pushAlert(
+			"info",
+			"Poison Stack Potential",
+			s_format("At %.0f%% stack cap (%.0f%% chance) — capping %d stacks unlocks %.0f Poison DPS.",
 				safeNum(out.PoisonStackPotentialPercent), safeNum(out.PoisonChancePerHit), safeNum(out.PoisonStacksMax, 1), safeNum(out.PoisonMaxStackDPS)),
-		})
+			{ type = "tree_search", label = "Find Poison Nodes", query = "Poison" }
+		)
+	end
+	local bleedDpsVal = safeNum(out.TotalBleedDPS or out.BleedDPS)
+	local bleedChanceVal = safeNum(out.BleedChancePerHit or out.BleedChance)
+	if bleedDpsVal > 0 and bleedChanceVal > 0 and bleedChanceVal < 100 then
+		pushAlert(
+			"info",
+			"Bleed Chance Gap",
+			s_format("At %.0f%% Bleed chance on hit — capping 100%% makes Bleed application consistent on every hit.", bleedChanceVal),
+			{ type = "tree_search", label = "Find Bleed Chance", query = "Bleeding" }
+		)
+	end
+	local cfgInp = build.configTab and build.configTab.input
+	if bleedDpsVal > 0 and cfgInp and not (cfgInp.conditionBleedAggravated or cfgInp.conditionEnemyMoving) then
+		pushAlert(
+			"info",
+			"Aggravated Bleed (2×)",
+			"Enemy is set to Stationary / Non-Aggravated — toggle Aggravated (2×) in the combat bar to see Aggravated/Moving Bleed DPS.",
+			{ type = "toggle_aggravated", label = "Toggle Aggravated (2×)" }
+		)
+	end
+	-- Flag any equipped Beta / Removed-in-1.0 gems so builds stay 100% playable in PoE 2 1.0
+	if build.skillsTab and build.skillsTab.socketGroupList then
+		local betaGems, seenBeta = {}, {}
+		for _, sg in ipairs(build.skillsTab.socketGroupList) do
+			if sg.enabled ~= false then
+				for _, g in ipairs(sg.gemList or {}) do
+					if g.enabled ~= false and g.gemData and isBetaGem(g.gemData) then
+						local nm = g.gemData.name or g.nameSpec or "?"
+						if not seenBeta[nm] then
+							seenBeta[nm] = true
+							t_insert(betaGems, nm)
+						end
+					end
+				end
+			end
+		end
+		if #betaGems > 0 then
+			pushAlert(
+				"warning",
+				"Beta / Removed 1.0 Gems",
+				"Unobtainable in PoE 2 1.0: " .. table.concat(betaGems, ", ") .. " — swap for 1.0 gems in Skills.",
+				{ type = "skills", label = "Swap Gems in Skills" }
+			)
+		end
 	end
 	return asArray(alerts)
 end
@@ -1688,7 +2158,7 @@ local function describeGemMetadata(gemData, grantedEffect, level, quality)
 end
 
 local function extractGroupSkillStats(out, activeSkill, fallbackSpiritCost)
-	local m = extractMetrics(out)
+	local m = extractMetrics(out, activeSkill)
 	local minO = m.isMinion and out and out.Minion or nil
 	local spiritCost = safeNum(out and out.SpiritCost)
 	if spiritCost <= 0 and activeSkill then
@@ -1715,7 +2185,13 @@ local function extractGroupSkillStats(out, activeSkill, fallbackSpiritCost)
 		poisonStacksMax = m.poisonStacksMax,
 		poisonChance = safeNum(minO and minO.PoisonChancePerHit or (out and out.PoisonChancePerHit)),
 		bleedDps = m.bleedDps,
+		bleedDamage = m.bleedDamage,
+		bleedDuration = m.bleedDuration,
+		bleedChance = m.bleedChance,
+		bleedAggravateChance = m.bleedAggravateChance,
 		igniteDps = m.igniteDps,
+		igniteDuration = m.igniteDuration,
+		igniteChance = m.igniteChance,
 		impaleDps = safeNum(minO and minO.ImpaleDPS or (out and out.ImpaleDPS)),
 		cullingDps = safeNum(minO and minO.CullingDPS or (out and out.CullingDPS)),
 		avgHit = avgHit,
@@ -1749,6 +2225,9 @@ local function serializeSkills()
 
 	if skillsTab and skillsTab.socketGroupList then
 		local calcsTab = build.calcsTab
+		local skillCalcFunc = nil
+		local skillFastOpts = { nodeAlloc = true, requirementsItems = true, requirementsGems = true, skipEHP = true }
+		local skillCrossWsOpts = { requirementsItems = true, requirementsGems = true, skipEHP = true }
 		for gIdx, grp in ipairs(skillsTab.socketGroupList) do
 			local activeSkillsOut = {}
 			if grp.displaySkillList then
@@ -1893,11 +2372,15 @@ local function serializeSkills()
 					grpStats = extractGroupSkillStats(calcsTab.mainOutput, mainSkill, fallbackSpirit)
 				elseif grp.enabled ~= false and calcsTab and calcsTab.calcs then
 					local grpWs = (skillsTab.GetSocketGroupWeaponSet and skillsTab:GetSocketGroupWeaponSet(grp)) or activeWs
-					local okEnv, env = pcall(calcsTab.calcs.initEnv, build, "MAIN", { mainSocketGroup = gIdx, weaponSet = grpWs, skipWeaponSetContexts = true })
-					if okEnv and env then
-						local okP = pcall(calcsTab.calcs.perform, env, true)
-						if okP and env.player and env.player.output then
-							grpStats = extractGroupSkillStats(env.player.output, env.player.mainSkill, fallbackSpirit)
+					if not skillCalcFunc then
+						skillCalcFunc = select(1, calcsTab.calcs.getMiscCalculator(build))
+					end
+					if skillCalcFunc then
+						local useOpts = (grpWs == activeWs) and skillFastOpts or skillCrossWsOpts
+						local okOut, out = pcall(skillCalcFunc, { mainSocketGroup = gIdx, weaponSet = grpWs }, false, useOpts)
+						if okOut and out then
+							local actSkill = grp.displaySkillList and grp.displaySkillList[grp.mainActiveSkill or 1]
+							grpStats = extractGroupSkillStats(out, actSkill, fallbackSpirit)
 						end
 					end
 				end
@@ -1906,7 +2389,8 @@ local function serializeSkills()
 						hitDps = 0, dotDps = 0, combinedDps = 0,
 						poisonDps = 0, poisonSingleDps = 0, poisonMaxStackDps = 0,
 						poisonDuration = 0, poisonStacksMax = 0, poisonChance = 0,
-						bleedDps = 0, igniteDps = 0, impaleDps = 0, cullingDps = 0,
+						bleedDps = 0, bleedDamage = 0, bleedDuration = 0, bleedChance = 0, bleedAggravateChance = 0,
+						igniteDps = 0, igniteDuration = 0, igniteChance = 0, impaleDps = 0, cullingDps = 0,
 						avgHit = 0, avgDamage = 0, speed = 0, hitSpeed = 0,
 						critChance = 0, critMulti = 0, hitChance = 0,
 						manaCost = 0, manaPerSec = 0, lifeCost = 0,
@@ -1953,7 +2437,13 @@ local function serializeSkills()
 				poisonStacksMax = grpStats.poisonStacksMax,
 				poisonChance = grpStats.poisonChance,
 				bleedDps = grpStats.bleedDps,
+				bleedDamage = grpStats.bleedDamage,
+				bleedDuration = grpStats.bleedDuration,
+				bleedChance = grpStats.bleedChance,
+				bleedAggravateChance = grpStats.bleedAggravateChance,
 				igniteDps = grpStats.igniteDps,
+				igniteDuration = grpStats.igniteDuration,
+				igniteChance = grpStats.igniteChance,
 				impaleDps = grpStats.impaleDps,
 				cullingDps = grpStats.cullingDps,
 				avgHit = grpStats.avgHit,
@@ -2327,6 +2817,84 @@ local function buildCompareLines(baseOut, newOut, actor)
 		evalList(build.minionDisplayStats, baseOut.Minion, newOut.Minion, mainEnv.minion, "Minion ")
 	end
 	evalList(build.displayStats, baseOut, newOut, actor or (mainEnv and mainEnv.player), nil)
+	-- Ensure Bleed Total Damage per Bleed & Bleed Chance/Duration appear on Bleed builds even on attack skills (notAverage)
+	if (safeNum(baseOut.BleedDPS) > 0 or safeNum(newOut.BleedDPS) > 0) and #lines < MAX_LINES then
+		local function emitExtraBleed(statKey, label, fmt, isPctComp)
+			if seenStat[statKey] or #lines >= MAX_LINES then return end
+			local v1 = safeNum(newOut[statKey], 0)
+			local v2 = safeNum(baseOut[statKey], 0)
+			local diff = v1 - v2
+			if m_abs(diff) <= 0.005 then return end
+			local okF, valStr = pcall(s_format, "%+" .. fmt, diff)
+			if not okF then valStr = s_format("%+.1f", diff) end
+			local numOnly = valStr:gsub("[^0-9.]", "")
+			if not (tonumber(numOnly) and tonumber(numOnly) > 0) then return end
+			if formatNumSep then valStr = formatNumSep(valStr) end
+			local pct, pctStr = nil, ""
+			if isPctComp and v2 ~= 0 then
+				pct = (diff / m_abs(v2)) * 100
+				if m_abs(pct) >= 0.05 then pctStr = s_format(" (%+.1f%%)", pct) end
+			end
+			seenStat[statKey] = diff
+			t_insert(lines, {
+				stat = statKey,
+				label = label,
+				text = valStr .. " " .. label .. pctStr,
+				pct = pct,
+				isBetter = diff > 0,
+				isWorse = diff < 0,
+			})
+		end
+		emitExtraBleed("BleedDPS", "Bleed DPS", ".1f", true)
+		emitExtraBleed("BleedDamage", "Total Damage per Bleed", ".1f", true)
+		emitExtraBleed("BleedChancePerHit", "Bleed Chance", ".1f%%", false)
+		emitExtraBleed("BleedDuration", "Bleed Duration", ".2fs", true)
+		emitExtraBleed("BleedAggravateChance", "Bleed Aggravate Chance", ".1f%%", false)
+	end
+	-- Always guarantee Life / Mana / ES Regen deltas appear cleanly in compareLines
+	local function emitExtraRegen(statKey, fallbackKey, label)
+		if seenStat[statKey] or #lines >= MAX_LINES then return end
+		local v1 = safeNum(newOut[statKey] ~= nil and newOut[statKey] or (fallbackKey and newOut[fallbackKey]), 0)
+		local v2 = safeNum(baseOut[statKey] ~= nil and baseOut[statKey] or (fallbackKey and baseOut[fallbackKey]), 0)
+		local diff = v1 - v2
+		if m_abs(diff) < 0.05 then return end
+		local valStr = s_format("%+.1f/s", diff)
+		local pct, pctStr = nil, ""
+		if v2 ~= 0 then
+			pct = (diff / m_abs(v2)) * 100
+			if m_abs(pct) >= 0.05 then pctStr = s_format(" (%+.1f%%)", pct) end
+		end
+		seenStat[statKey] = diff
+		t_insert(lines, {
+			stat = statKey,
+			label = label,
+			text = valStr .. " " .. label .. pctStr,
+			pct = pct,
+			isBetter = diff > 0,
+			isWorse = diff < 0,
+		})
+	end
+	emitExtraRegen("LifeRegenRecovery", "LifeRegen", "Life Regen")
+	emitExtraRegen("ManaRegenRecovery", nil, "Mana Regen")
+	emitExtraRegen("EnergyShieldRegenRecovery", nil, "Energy Shield Regen")
+	-- Emit AoE Radius delta cleanly when Area of Effect changes
+	if not seenStat["AreaOfEffectRadiusMetres"] and #lines < MAX_LINES then
+		local r1 = safeNum(newOut.AreaOfEffectRadiusMetres, 0)
+		local r2 = safeNum(baseOut.AreaOfEffectRadiusMetres, 0)
+		local dr = r1 - r2
+		if m_abs(dr) >= 0.05 then
+			local pct = r2 > 0 and ((dr / r2) * 100) or nil
+			local pctStr = (pct and m_abs(pct) >= 0.05) and s_format(" (%+.1f%%)", pct) or ""
+			t_insert(lines, {
+				stat = "AreaOfEffectRadiusMetres",
+				label = "AoE Radius",
+				text = s_format("%+.1fm AoE Radius%s", dr, pctStr),
+				pct = pct,
+				isBetter = dr > 0,
+				isWorse = dr < 0,
+			})
+		end
+	end
 	return asArray(lines)
 end
 
@@ -2417,7 +2985,7 @@ local function buildFullState()
 	local canUndo, canRedo = getUndoRedoFlags()
 	return {
 		buildName = currentBuildName,
-		outputRevision = build.outputRevision or 0,
+		outputRevision = studioGlobalRev,
 		canUndo = canUndo,
 		canRedo = canRedo,
 		character = {
@@ -2429,6 +2997,7 @@ local function buildFullState()
 			mainSocketGroup = build.mainSocketGroup or 1,
 			mainSkillName = skillName,
 			mainSkillPartName = partName,
+			archetype = detectBuildArchetype(out, mainSkill),
 		},
 		stats = {
 			combinedDps = effDps,
@@ -2457,6 +3026,7 @@ local function buildFullState()
 			manaCost = safeNum(out.ManaCost),
 			manaPerSec = safeNum(out.ManaPerSecondCost),
 			aoeRadius = safeNum(out.AreaOfEffectRadiusMetres),
+			aoe = computeAoeMetrics(isMinion and out.Minion or out, m.hitDps, m.dotDps, m.avgDamage, m.bleedDamage, mainSkill),
 			duration = safeNum(out.Duration),
 			cooldown = safeNum(out.Cooldown),
 			projectiles = safeNum(out.ProjectileCount),
@@ -2467,17 +3037,23 @@ local function buildFullState()
 			poisonDuration = safeNum(out.PoisonDuration),
 			poisonStackPotential = safeNum(out.PoisonStackPotentialPercent),
 			poisonChance = safeNum(out.PoisonChancePerHit),
-			bleedDps = safeNum(out.BleedDPS),
-			bleedChance = safeNum(out.BleedChancePerHit),
+			bleedDps = safeNum(out.TotalBleedDPS or out.BleedDPS),
+			bleedDamage = safeNum(out.BleedDamage),
+			bleedDuration = safeNum(out.BleedDuration),
+			bleedChance = safeNum(out.BleedChancePerHit or out.BleedChance),
+			bleedStacksMax = safeNum(out.BleedStacksMax),
+			bleedAggravateChance = safeNum(out.BleedAggravateChance),
+			bleedAggravated = (build.configTab and build.configTab.input and (build.configTab.input.conditionBleedAggravated == true or build.configTab.input.conditionEnemyMoving == true)) == true,
 			igniteDps = safeNum(out.IgniteDPS),
-			igniteChance = safeNum(out.IgniteChancePerHit),
+			igniteDuration = safeNum(out.IgniteDuration),
+			igniteChance = safeNum(out.IgniteChancePerHit or out.IgniteChance),
 			impaleDps = safeNum(out.ImpaleDPS),
 			impaleStoredDamage = safeNum(out.ImpaleStoredDamage),
 			cullingDps = safeNum(out.CullingDPS),
 			ehp = safeNum(out.TotalEHP),
 			life = safeNum(out.Life),
 			lifeIncPct = safeNum(out["Spec:LifeInc"]),
-			lifeRegen = safeNum(out.LifeRegenRecovery),
+			lifeRegen = safeNum(out.LifeRegenRecovery ~= nil and out.LifeRegenRecovery or out.LifeRegen),
 			lifeLeechRate = safeNum(out.LifeLeechGainRate),
 			mana = safeNum(out.Mana),
 			manaRegen = safeNum(out.ManaRegenRecovery),
@@ -2540,20 +3116,62 @@ end
 -- 6. BUILD FILE MANAGEMENT
 -- =========================================================================
 
+local WIN_RESERVED_NAMES = {
+	CON = true, PRN = true, AUX = true, NUL = true,
+	COM1 = true, COM2 = true, COM3 = true, COM4 = true, COM5 = true, COM6 = true, COM7 = true, COM8 = true, COM9 = true,
+	LPT1 = true, LPT2 = true, LPT3 = true, LPT4 = true, LPT5 = true, LPT6 = true, LPT7 = true, LPT8 = true, LPT9 = true,
+}
+
 local function sanitizeBuildName(name)
-	if not name or name == "" then return nil end
-	local clean = name:gsub("%.xml$", "")
-	clean = clean:gsub("[/\\]", ""):gsub("%.%.", "")
-	clean = clean:match("^%s*(.-)%s*$")
+	if type(name) ~= "string" then return nil end
+	if name:find("[%z%c/\\]") or name:find("%.%.", 1, true) then
+		return nil
+	end
+	local clean = name:match("^%s*(.-)%s*$") or ""
+	clean = clean:gsub("%.[Xx][Mm][Ll]$", "")
+	clean = clean:gsub('[:*?"<>|]', "")
+	clean = clean:match("^%s*(.-)%s*$") or ""
+	clean = clean:gsub("^%.+", ""):gsub("%.+$", "")
+	clean = clean:match("^%s*(.-)%s*$") or ""
 	if clean == "" then return nil end
+	if #clean > 100 then
+		clean = clean:sub(1, 100):gsub("[%s%.]+$", "")
+		if clean == "" then return nil end
+	end
+	local upperBase = (clean:match("^([^%.]+)") or clean):upper()
+	if WIN_RESERVED_NAMES[upperBase] then
+		return nil
+	end
 	return clean
+end
+
+local function writeFileAtomic(path, content)
+	local tmpPath = path .. ".tmp"
+	local f, err = io.open(tmpPath, "wb")
+	if not f then
+		error("Could not write '" .. tmpPath .. "': " .. tostring(err))
+	end
+	local okWrite, writeErr = f:write(content)
+	local okClose, closeErr = f:close()
+	if not okWrite or not okClose then
+		pcall(os.remove, tmpPath)
+		error("Failed writing '" .. tmpPath .. "': " .. tostring(writeErr or closeErr))
+	end
+	local okRen, renErr = os.rename(tmpPath, path)
+	if not okRen then
+		pcall(os.remove, tmpPath)
+		error("Could not commit '" .. path .. "': " .. tostring(renErr))
+	end
 end
 
 local function listBuildFiles()
 	local builds = {}
-	local p = io.popen('ls -1 "Builds" 2>/dev/null')
+	local isWin = package.config:sub(1, 1) == "\\"
+	local cmd = isWin and 'dir /b "Builds" 2>nul' or 'ls -1 "Builds" 2>/dev/null'
+	local p = io.popen(cmd)
 	if p then
 		for line in p:lines() do
+			line = line:gsub("\r$", "")
 			if line:match("%.xml$") then
 				t_insert(builds, (line:gsub("%.xml$", "")))
 			end
@@ -2587,7 +3205,13 @@ local function loadBuildByName(name)
 	build.buildName = clean
 	currentBuildName = clean
 	catalogScoreCache = { rev = -1, entries = {} }
+	runesScoreCache = { rev = -1, entries = {} }
 	skillStatsCache = { rev = -1, ws = -1, groups = {} }
+	studioItemCalcCache = { rev = -1, ws = -1, calcFunc = nil, baseOut = nil }
+	studioTreeCalcCache = { rev = -1, ws = -1, calcFunc = nil, baseOut = nil }
+	stashScoreCache = { rev = -1, ws = -1, entries = {} }
+	statWeightsCache = { rev = -1, ws = -1, data = nil }
+	studioConditionOverrides = {}
 	studioUndoLog = {}
 	studioRedoLog = {}
 	rebuildBuild()
@@ -2729,24 +3353,24 @@ function methods.load_build(params)
 end
 
 function methods.save_build(params)
-	local clean = params.name and sanitizeBuildName(params.name) or currentBuildName
-	if not clean or clean == "" then
-		clean = "Unnamed"
+	local clean
+	if params.name ~= nil and tostring(params.name) ~= "" then
+		clean = sanitizeBuildName(params.name)
+		if not clean then
+			error("Invalid build name")
+		end
+	else
+		clean = sanitizeBuildName(currentBuildName) or "Unnamed"
 	end
 	local path = "Builds/" .. clean .. ".xml"
-	build.dbFileName = path
-	build.buildName = clean
-	currentBuildName = clean
 	local xmlText = build:SaveDB(path)
 	if not xmlText then
 		error("Failed to serialize build XML")
 	end
-	local f, err = io.open(path, "w+")
-	if not f then
-		error("Could not write '" .. path .. "': " .. tostring(err))
-	end
-	f:write(xmlText)
-	f:close()
+	writeFileAtomic(path, xmlText)
+	build.dbFileName = path
+	build.buildName = clean
+	currentBuildName = clean
 	build:ResetModFlags()
 	return { saved = true, name = clean, path = path }
 end
@@ -2765,20 +3389,23 @@ function methods.get_valid_runes(params)
 	local validRunes = itemsTab:GetValidRunesForItem(item)
 	local slotMap = buildSlotMap()
 	local scoreSlot = params.scoreForSlot
-	if (not scoreSlot or scoreSlot == "") and params.scoreLive then
+	if (not scoreSlot or scoreSlot == "") and params.scoreLive ~= false then
 		scoreSlot = slotMap[itemId]
 	end
-	local calcFunc, baseOut, baseMetrics
+	local calcFunc, baseOut, baseMetrics, arch
 	local scoreClone, targetSocketIdx
+	local rev = build.outputRevision or 0
+	local wsCur = getActiveWeaponSet()
+	if runesScoreCache.rev ~= rev or runesScoreCache.ws ~= wsCur then
+		runesScoreCache = { rev = rev, ws = wsCur, entries = {} }
+	end
 
 	if scoreSlot and scoreSlot ~= "" and itemsTab.slots[scoreSlot] then
 		local ws = getActiveWeaponSet()
-		calcFunc, baseOut = build.calcsTab.calcs.getMiscCalculator(build)
-		if build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet == ws and build.calcsTab.mainOutput then
-			baseOut = build.calcsTab.mainOutput
-		end
+		calcFunc, baseOut = getStudioItemMiscCalculator()
 		if calcFunc and baseOut then
 			baseMetrics = extractMetrics(baseOut)
+			arch = detectBuildArchetype(baseOut, build.calcsTab.mainEnv and build.calcsTab.mainEnv.player and build.calcsTab.mainEnv.player.mainSkill)
 			scoreClone = new("Item"):Item(item:BuildRaw())
 			scoreClone.id = item.id
 			if (scoreClone.itemSocketCount or 0) < 1 then
@@ -2837,26 +3464,52 @@ function methods.get_valid_runes(params)
 			lines = asArray(lines),
 		}
 		if calcFunc and scoreClone then
-			scoreClone.runes[targetSocketIdx] = r.name
-			scoreClone:UpdateRunes()
-			scoreClone:BuildAndParseRaw()
-			local ok, resOut = pcall(calcFunc, { repSlotName = scoreSlot, repItem = scoreClone, weaponSet = getActiveWeaponSet() }, false, { nodeAlloc = true, requirementsGems = true })
-			if ok and resOut then
-				local d = computeDeltaFromOutputs(baseMetrics, resOut)
-				d.compareLines = buildCompareLines(baseOut, resOut, build.calcsTab.mainEnv and build.calcsTab.mainEnv.player)
-				entry.dpsDelta = d.dps
-				entry.dpsPct = d.dpsPct
-				entry.hitDpsPct = d.hitDpsPct
-				entry.dotDpsPct = d.dotDpsPct
-				entry.ehpDelta = d.ehp
-				entry.ehpPct = d.ehpPct
-				entry.lifeDelta = d.life
-				entry.armourDelta = d.armour
-				entry.evasionDelta = d.evasion
-				entry.esDelta = d.es
-				entry.resDelta = d.resGain
-				entry.score = d.dpsPct + d.ehpPct * 1.1
-				entry.delta = d
+			local rKey = tostring(itemId) .. "|" .. tostring(scoreSlot) .. "|" .. tostring(targetSocketIdx) .. "|" .. tostring(r.name)
+			local cached = runesScoreCache.entries[rKey]
+			if not cached then
+				scoreClone.runes[targetSocketIdx] = r.name
+				scoreClone:UpdateRunes()
+				scoreClone:BuildAndParseRaw()
+				local ok, resOut = pcall(calcFunc, { repSlotName = scoreSlot, repItem = scoreClone, weaponSet = getActiveWeaponSet() }, false, { nodeAlloc = true, requirementsGems = true })
+				if ok and resOut then
+					local d = computeDeltaFromOutputs(baseMetrics, resOut)
+					d.compareLines = buildCompareLines(baseOut, resOut, build.calcsTab.mainEnv and build.calcsTab.mainEnv.player)
+					cached = {
+						dpsDelta = d.dps,
+						dpsPct = d.dpsPct,
+						hitDpsPct = d.hitDpsPct,
+						dotDpsPct = d.dotDpsPct,
+						bleedDpsPct = d.bleedDpsPct,
+						bleedDamagePct = d.bleedDamagePct,
+						ehpDelta = d.ehp,
+						ehpPct = d.ehpPct,
+						lifeDelta = d.life,
+						armourDelta = d.armour,
+						evasionDelta = d.evasion,
+						esDelta = d.es,
+						resDelta = d.resGain,
+						score = scoreDeltaForArchetype(d, arch, baseMetrics, "overall"),
+						delta = d,
+					}
+					runesScoreCache.entries[rKey] = cached
+				end
+			end
+			if cached then
+				entry.dpsDelta = cached.dpsDelta
+				entry.dpsPct = cached.dpsPct
+				entry.hitDpsPct = cached.hitDpsPct
+				entry.dotDpsPct = cached.dotDpsPct
+				entry.bleedDpsPct = cached.bleedDpsPct
+				entry.bleedDamagePct = cached.bleedDamagePct
+				entry.ehpDelta = cached.ehpDelta
+				entry.ehpPct = cached.ehpPct
+				entry.lifeDelta = cached.lifeDelta
+				entry.armourDelta = cached.armourDelta
+				entry.evasionDelta = cached.evasionDelta
+				entry.esDelta = cached.esDelta
+				entry.resDelta = cached.resDelta
+				entry.score = cached.score
+				entry.delta = cached.delta
 			end
 		end
 		t_insert(outRunes, entry)
@@ -2864,10 +3517,10 @@ function methods.get_valid_runes(params)
 
 	if calcFunc then
 		t_sort(outRunes, function(a, b)
-			if a.name == "None" then return true end
-			if b.name == "None" then return false end
-			local sa = (a.dpsPct or 0) + (a.ehpPct or 0)
-			local sb = (b.dpsPct or 0) + (b.ehpPct or 0)
+			if a.name == "None" then return false end
+			if b.name == "None" then return true end
+			local sa = a.score or -1e9
+			local sb = b.score or -1e9
 			if sa ~= sb then return sa > sb end
 			return (a.name or "") < (b.name or "")
 		end)
@@ -2909,6 +3562,7 @@ end
 function methods.slot_rune(params)
 	local beforeSnap = snapshotOutput()
 	local item = cloneExistingItem(params.itemId)
+	item.runes = item.runes or {}
 	local socketIdx = m_floor(tonumber(params.socketIdx) or 1)
 	if socketIdx < 1 or socketIdx > 6 then
 		error("Invalid socketIdx: " .. tostring(params.socketIdx))
@@ -2951,6 +3605,7 @@ end
 function methods.swap_runes(params)
 	local beforeSnap = snapshotOutput()
 	local item = cloneExistingItem(params.itemId)
+	item.runes = item.runes or {}
 	local a = m_floor(tonumber(params.socketA) or 0)
 	local b = m_floor(tonumber(params.socketB) or 0)
 	local maxSock = item.itemSocketCount or 0
@@ -3155,13 +3810,28 @@ function methods.set_combat_config(params)
 		error("Config tab unavailable")
 	end
 	local beforeSnap = snapshotOutput()
+	local hasCombatChange = (params.enemyDistance ~= nil) or (params.enemyIsBoss ~= nil) or (params.bleedAggravated ~= nil)
 	if params.enemyDistance ~= nil then
 		cfgTab.input.enemyDistance = tonumber(params.enemyDistance) or 20
 	end
 	if params.enemyIsBoss ~= nil then
 		cfgTab.input.enemyIsBoss = tostring(params.enemyIsBoss)
 	end
-	rebuildBuild()
+	if params.bleedAggravated ~= nil then
+		local on = params.bleedAggravated == true
+		cfgTab.input.conditionBleedAggravated = on
+		cfgTab.input.conditionEnemyMoving = on
+	end
+	if params.aoePackSize ~= nil then
+		studioAoeConfig.packSize = m_max(1, m_min(30, m_floor(tonumber(params.aoePackSize) or 8)))
+	end
+	if params.aoeOverlap ~= nil then
+		studioAoeConfig.overlap = m_max(1, m_min(10, m_floor(tonumber(params.aoeOverlap) or 1)))
+	end
+	if hasCombatChange then
+		recordUndo("configTab")
+		rebuildBuild()
+	end
 	return {
 		state = buildFullState(),
 		delta = computeDeltaFromOutputs(beforeSnap, build.calcsTab.mainOutput),
@@ -3196,6 +3866,7 @@ function methods.toggle_item_condition(params)
 		cfgTab.input[nativeVar] = desiredRaw and true or nil
 	end
 
+	recordUndo("configTab")
 	rebuildBuild()
 	return {
 		state = buildFullState(),
@@ -3212,13 +3883,13 @@ function methods.query_catalog(params)
 	if typeFilter == "" then typeFilter = nil end
 	local search = params.search or ""
 	local showBeta = params.showBeta == true
-	local scoreLive = params.scoreLive == true
+	local scoreLive = (params.scoreLive ~= false)
 	local limit = tonumber(params.limit) or 120
 
-	local includeCrafted = (srcFilter == "ALL" or srcFilter == "ALL_GEAR" or srcFilter == "BROWSE_ALL" or srcFilter == "RARES" or srcFilter == "RARE" or srcFilter == "CRAFTED")
-	local includeUniques = (srcFilter == "ALL" or srcFilter == "ALL_GEAR" or srcFilter == "BROWSE_ALL" or srcFilter == "UNIQUES" or srcFilter == "UNIQUE")
-	local includeRareDB  = (srcFilter == "ALL" or srcFilter == "ALL_GEAR" or srcFilter == "BROWSE_ALL" or srcFilter == "RARES" or srcFilter == "RARE")
-	local includeBases   = (srcFilter == "BROWSE_ALL" or srcFilter == "BASES" or srcFilter == "BASE" or srcFilter == "ALL_PLUS_BASES")
+	local includeCrafted = (srcFilter == "ALL" or srcFilter == "ALL_GEAR" or srcFilter == "BROWSE_ALL" or srcFilter == "ALL_BASES" or srcFilter == "ALL_PLUS_BASES" or srcFilter == "RARES" or srcFilter == "RARE" or srcFilter == "CRAFTED")
+	local includeUniques = (srcFilter == "ALL" or srcFilter == "ALL_GEAR" or srcFilter == "BROWSE_ALL" or srcFilter == "ALL_BASES" or srcFilter == "ALL_PLUS_BASES" or srcFilter == "UNIQUES" or srcFilter == "UNIQUE")
+	local includeRareDB  = (srcFilter == "ALL" or srcFilter == "ALL_GEAR" or srcFilter == "BROWSE_ALL" or srcFilter == "ALL_BASES" or srcFilter == "ALL_PLUS_BASES" or srcFilter == "RARES" or srcFilter == "RARE")
+	local includeBases   = (srcFilter == "BROWSE_ALL" or srcFilter == "BASES" or srcFilter == "BASE" or srcFilter == "ALL_BASES" or srcFilter == "ALL_PLUS_BASES")
 	local includeStash   = (srcFilter == "STASH" or srcFilter == "BUILD")
 
 	local candidates = {}
@@ -3342,55 +4013,97 @@ function methods.query_catalog(params)
 	for _, e in ipairs(typeEntries) do t_insert(typesOut, e) end
 	for _, e in ipairs(setEntries) do t_insert(typesOut, e) end
 
-	-- Optional live scoring with per-revision cache
+	-- Always live-score with per-revision cache & archetype-aware ranking
+	local mainEnv = build.calcsTab and build.calcsTab.mainEnv
+	local arch = detectBuildArchetype(build.calcsTab and build.calcsTab.mainOutput, mainEnv and mainEnv.player and mainEnv.player.mainSkill)
 	if scoreLive then
 		local rev = build.outputRevision or 0
-		if catalogScoreCache.rev ~= rev then
-			catalogScoreCache = { rev = rev, entries = {} }
+		local wsCur = getActiveWeaponSet()
+		if catalogScoreCache.rev ~= rev or catalogScoreCache.ws ~= wsCur then
+			catalogScoreCache = { rev = rev, ws = wsCur, entries = {} }
 		end
-		local calcFunc, baseOut = build.calcsTab.calcs.getMiscCalculator(build)
+		local calcFunc, baseOut = getStudioItemMiscCalculator()
 		if calcFunc and baseOut then
 			local baseMetrics = extractMetrics(baseOut)
+			arch = detectBuildArchetype(baseOut, mainEnv and mainEnv.player and mainEnv.player.mainSkill)
 			local fastOpts = { nodeAlloc = true, requirementsGems = true }
+			-- Prioritize Crafted/Unique/Rare items first, and cap plain white Base live-scoring to keep All+Bases fast
+			local baseScored = 0
+			local MAX_BASE_SCORE = 80
+			local carryAugs = params.carryAugments == true
+			local curEqSlot = itemsTab.slots[slotName]
+			local curEqItem = curEqSlot and curEqSlot.selItemId and curEqSlot.selItemId > 0 and itemsTab.items[curEqSlot.selItemId] or nil
+			local curEqType = curEqItem and curEqItem.base and curEqItem.base.type or nil
+			local filterUnrelatedWeapons = (baseSlot == "Weapon 1" or baseSlot == "Weapon 2")
+				and (not typeFilter or typeFilter == "ALL")
+				and (search == nil or search == "")
+				and curEqType ~= nil
+				and #filtered > 45
+			local slotHasAugs = carryAugs and curEqItem ~= nil and ((curEqItem.runes and #curEqItem.runes > 0) or (curEqItem.enchantModLines and #curEqItem.enchantModLines > 0))
+			local augTag = slotHasAugs and "A1" or "A0"
 			for _, cand in ipairs(filtered) do
-				local cacheKey = slotName .. "|" .. cand.catalogSource .. "|" .. tostring(cand.catalogKey)
-				local cached = catalogScoreCache.entries[cacheKey]
-				if not cached then
-					local ok, out = pcall(calcFunc, { repSlotName = slotName, repItem = cand.item, weaponSet = getActiveWeaponSet() }, false, fastOpts)
-					if ok and out then
-						local d = computeDeltaFromOutputs(baseMetrics, out)
-						cached = {
-							dpsDelta = d.dps,
-							dpsPct = d.dpsPct,
-							hitDpsPct = d.hitDpsPct,
-							dotDpsPct = d.dotDpsPct,
-							ehpDelta = d.ehp,
-							ehpPct = d.ehpPct,
-							lifeDelta = d.life,
-							armourDelta = d.armour,
-							evasionDelta = d.evasion,
-							esDelta = d.es,
-							resDelta = d.resGain,
-							score = d.dpsPct + d.ehpPct * 1.1,
-							delta = d,
-						}
-						catalogScoreCache.entries[cacheKey] = cached
+				local skipPlainBase = (cand.catalogSource == "BASE" and #filtered > 120 and baseScored >= MAX_BASE_SCORE)
+				local candType = cand.item and cand.item.base and cand.item.base.type or nil
+				local skipUnrelated = filterUnrelatedWeapons and candType ~= curEqType
+				if not skipPlainBase and not skipUnrelated then
+					if cand.catalogSource == "BASE" then baseScored = baseScored + 1 end
+					local cacheKey = slotName .. "|" .. augTag .. "|" .. cand.catalogSource .. "|" .. tostring(cand.catalogKey)
+					local cached = catalogScoreCache.entries[cacheKey]
+					if not cached then
+						local scoreItem = cand.item
+						local canCarryHere = slotHasAugs and scoreItem and (
+							(baseSlot == "Amulet" and isAnointable(scoreItem))
+							or (baseSlot ~= "Amulet" and canHaveAugmentSockets(scoreItem))
+						)
+						if canCarryHere then
+							local okC, cloned = pcall(function()
+								local c = new("Item"):Item(scoreItem:BuildRaw())
+								itemsTab:CopyAnointsAndAugments(c, true, false, slotName)
+								c:BuildModList()
+								return c
+							end)
+							if okC and cloned and cloned.base then scoreItem = cloned end
+						end
+						local ok, out = pcall(calcFunc, { repSlotName = slotName, repItem = scoreItem, weaponSet = getActiveWeaponSet() }, false, fastOpts)
+						if ok and out then
+							local d = computeDeltaFromOutputs(baseMetrics, out)
+							cached = {
+								dpsDelta = d.dps,
+								dpsPct = d.dpsPct,
+								hitDpsPct = d.hitDpsPct,
+								dotDpsPct = d.dotDpsPct,
+								bleedDpsPct = d.bleedDpsPct,
+								bleedDamagePct = d.bleedDamagePct,
+								ehpDelta = d.ehp,
+								ehpPct = d.ehpPct,
+								lifeDelta = d.life,
+								armourDelta = d.armour,
+								evasionDelta = d.evasion,
+								esDelta = d.es,
+								resDelta = d.resGain,
+								score = scoreDeltaForArchetype(d, arch, baseMetrics, "overall"),
+								delta = d,
+							}
+							catalogScoreCache.entries[cacheKey] = cached
+						end
 					end
-				end
-				if cached then
-					cand.dpsDelta = cached.dpsDelta
-					cand.dpsPct = cached.dpsPct
-					cand.hitDpsPct = cached.hitDpsPct
-					cand.dotDpsPct = cached.dotDpsPct
-					cand.ehpDelta = cached.ehpDelta
-					cand.ehpPct = cached.ehpPct
-					cand.lifeDelta = cached.lifeDelta
-					cand.armourDelta = cached.armourDelta
-					cand.evasionDelta = cached.evasionDelta
-					cand.esDelta = cached.esDelta
-					cand.resDelta = cached.resDelta
-					cand.score = cached.score
-					cand.delta = cached.delta
+					if cached then
+						cand.dpsDelta = cached.dpsDelta
+						cand.dpsPct = cached.dpsPct
+						cand.hitDpsPct = cached.hitDpsPct
+						cand.dotDpsPct = cached.dotDpsPct
+						cand.bleedDpsPct = cached.bleedDpsPct
+						cand.bleedDamagePct = cached.bleedDamagePct
+						cand.ehpDelta = cached.ehpDelta
+						cand.ehpPct = cached.ehpPct
+						cand.lifeDelta = cached.lifeDelta
+						cand.armourDelta = cached.armourDelta
+						cand.evasionDelta = cached.evasionDelta
+						cand.esDelta = cached.esDelta
+						cand.resDelta = cached.resDelta
+						cand.score = cached.score
+						cand.delta = cached.delta
+					end
 				end
 			end
 		end
@@ -3423,6 +4136,8 @@ function methods.query_catalog(params)
 			s.dpsPct = cand.dpsPct
 			s.hitDpsPct = cand.hitDpsPct
 			s.dotDpsPct = cand.dotDpsPct
+			s.bleedDpsPct = cand.bleedDpsPct
+			s.bleedDamagePct = cand.bleedDamagePct
 			s.ehpPct = cand.ehpPct
 			s.dpsDelta = cand.dpsDelta
 			s.ehpDelta = cand.ehpDelta
@@ -3439,6 +4154,7 @@ function methods.query_catalog(params)
 
 	return {
 		slotName = slotName,
+		archetype = arch,
 		total = total,
 		types = asArray(typesOut),
 		items = asArray(itemsOut),
@@ -3638,7 +4354,7 @@ function methods.preview_delta(params)
 		end
 	end
 
-	local calcFunc, baseOut = build.calcsTab:GetMiscCalculator(build)
+	local calcFunc, baseOut = getStudioItemMiscCalculator()
 	if not calcFunc or not baseOut then
 		error("Calculator unavailable")
 	end
@@ -3678,6 +4394,7 @@ function methods.skill_action(params)
 		if params.activeSkillIdx then
 			grp.mainActiveSkill = tonumber(params.activeSkillIdx) or 1
 		end
+		recordUndo("skillsTab")
 		rebuildBuild()
 		return { state = buildFullState(), delta = computeDeltaFromOutputs(beforeSnap, build.calcsTab.mainOutput) }
 
@@ -3700,6 +4417,7 @@ function methods.skill_action(params)
 			end
 		end
 		skillsTab:ProcessSocketGroup(grp)
+		recordUndo("skillsTab")
 		rebuildBuild()
 		return { state = buildFullState(), delta = computeDeltaFromOutputs(beforeSnap, build.calcsTab.mainOutput) }
 
@@ -3722,6 +4440,7 @@ function methods.skill_action(params)
 		if params.partIdx then
 			src.skillPart = tonumber(params.partIdx)
 		end
+		recordUndo("skillsTab")
 		rebuildBuild()
 		return { state = buildFullState(), delta = computeDeltaFromOutputs(beforeSnap, build.calcsTab.mainOutput) }
 
@@ -3847,6 +4566,7 @@ function methods.skill_action(params)
 		if params.count ~= nil then g.count = m_max(1, m_min(99, m_floor(tonumber(params.count) or 1))) end
 		if params.enabled ~= nil then g.enabled = params.enabled == true end
 		skillsTab:ProcessSocketGroup(grp)
+		recordUndo("skillsTab")
 		rebuildBuild()
 		return { state = buildFullState(), delta = computeDeltaFromOutputs(beforeSnap, build.calcsTab.mainOutput) }
 
@@ -3890,6 +4610,7 @@ function methods.skill_action(params)
 			grp.set2 = true
 		end
 		skillsTab:ProcessSocketGroup(grp)
+		recordUndo("skillsTab")
 		rebuildBuild()
 		return { state = buildFullState(), delta = computeDeltaFromOutputs(beforeSnap, build.calcsTab.mainOutput) }
 
@@ -3933,6 +4654,7 @@ function methods.skill_action(params)
 		t_insert(skillsTab.socketGroupList, newGroup)
 		local newIdx = #skillsTab.socketGroupList
 		skillsTab:ProcessSocketGroup(newGroup)
+		recordUndo("skillsTab")
 		rebuildBuild()
 		return {
 			state = buildFullState(),
@@ -3952,6 +4674,7 @@ function methods.skill_action(params)
 		elseif build.mainSocketGroup > idx then
 			build.mainSocketGroup = build.mainSocketGroup - 1
 		end
+		recordUndo("skillsTab")
 		rebuildBuild()
 		return { state = buildFullState(), delta = computeDeltaFromOutputs(beforeSnap, build.calcsTab.mainOutput) }
 
@@ -4005,114 +4728,143 @@ function methods.skill_action(params)
 		local limit = tonumber(params.limit) or 80
 
 		local prevMain = build.mainSocketGroup
-		local switched = false
-		if targetIdx ~= prevMain then
-			build.mainSocketGroup = targetIdx
-			rebuildBuild()
-			switched = true
-		end
-
-		local mainSkill = build.calcsTab.mainEnv and build.calcsTab.mainEnv.player and build.calcsTab.mainEnv.player.mainSkill
-		local calcFunc, baseOut = build.calcsTab.calcs.getMiscCalculator(build)
+		local targetWs = (skillsTab.GetSocketGroupWeaponSet and skillsTab:GetSocketGroupWeaponSet(grp)) or getActiveWeaponSet()
 		local supportsOut = {}
 
-		if mainSkill and calcFunc and baseOut then
-			local baseMetrics = extractMetrics(baseOut)
-			local equipped = {}
-			for _, g in ipairs(grp.gemList or {}) do
-				if g.gemId then equipped[g.gemId] = true end
-				if g.nameSpec then equipped[g.nameSpec] = true end
-			end
-			local charLevel = build.characterLevel or 1
-			-- If targeting an existing filled support socket, temporarily replace it during scoring!
-			local replaceGemIdx = tonumber(params.gemIdx)
-			if not replaceGemIdx and params.socketIdx then
-				local sn = tonumber(params.socketIdx)
-				if sn and sn >= 1 then
-					local sc = 0
-					for gi, g in ipairs(grp.gemList or {}) do
-						local ge = g.gemData and g.gemData.grantedEffect
-						if (ge and ge.support) or (g.gemData and g.gemData.tags and g.gemData.tags.support) then
-							sc = sc + 1
-							if sc == sn then replaceGemIdx = gi; break end
-						end
-					end
+		local okList, listErr = pcall(function()
+			local mainSkill, targetPlayer, calcFunc, baseOut
+			if targetIdx == prevMain then
+				local mainEnv = build.calcsTab.mainEnv
+				targetPlayer = mainEnv and mainEnv.player
+				mainSkill = targetPlayer and targetPlayer.mainSkill
+				calcFunc, baseOut = build.calcsTab.calcs.getMiscCalculator(build)
+				if mainEnv and mainEnv.weaponSet == targetWs and build.calcsTab.mainOutput then
+					baseOut = build.calcsTab.mainOutput
+				end
+			else
+				build.mainSocketGroup = targetIdx
+				local targetEnv = build.calcsTab.calcs.initEnv(build, "CALCULATOR", { mainSocketGroup = targetIdx, weaponSet = targetWs, skipWeaponSetContexts = true })
+				if targetEnv then
+					build.calcsTab.calcs.perform(targetEnv)
+					targetPlayer = targetEnv.player
+					mainSkill = targetPlayer and targetPlayer.mainSkill
+				end
+				calcFunc, baseOut = build.calcsTab.calcs.getMiscCalculator(build)
+				if targetPlayer and targetPlayer.output then
+					baseOut = targetPlayer.output
 				end
 			end
-			local prevGemInSlot = replaceGemIdx and grp.gemList[replaceGemIdx] or nil
-			local slotIdx = replaceGemIdx or (#grp.gemList + 1)
-			local fastOpts = { nodeAlloc = true, requirementsItems = true, requirementsGems = true }
 
-			for gemId, gemData in pairs(build.data.gems or {}) do
-				local ge = gemData.grantedEffect
-				local beta = isBetaGem(gemData)
-				if ge and ge.support and not ge.fromItem and not ge.fromTree
-					and (showBeta or not beta)
-					and not equipped[gemId] and not equipped[gemData.name] then
-					local reqLvl = (ge.levels and ge.levels[1] and ge.levels[1].levelRequirement) or 1
-					if reqLvl <= charLevel + 20 and calcLib.canGrantedEffectSupportActiveSkill(ge, mainSkill) then
-						local tags = {}
-						for tag, on in pairs(gemData.tags or {}) do
-							if on then t_insert(tags, tag) end
-						end
-						t_sort(tags)
-						local blob = (gemData.name .. " " .. (ge.description or "") .. " " .. table.concat(tags, " ")):lower()
-						if matchesSearch(blob, search) then
-							local lvl = skillsTab:ProcessGemLevel(gemData)
-							local qual = skillsTab.defaultGemQuality or 0
-							grp.gemList[slotIdx] = {
-								gemId = gemId,
-								skillId = gemData.grantedEffectId,
-								nameSpec = gemData.name,
-								gemData = gemData,
-								level = lvl,
-								quality = qual,
-								count = 1,
-								enabled = true,
-								enableGlobal1 = true,
-								enableGlobal2 = true,
-							}
-							local ok, out = pcall(calcFunc, nil, false, fastOpts)
-							grp.gemList[slotIdx] = prevGemInSlot
-							if ok and out then
-								local d = computeDeltaFromOutputs(baseMetrics, out)
-								d.compareLines = buildCompareLines(baseOut, out, build.calcsTab.mainEnv and build.calcsTab.mainEnv.player)
-								t_insert(supportsOut, {
-									gemId = gemId,
-									name = gemData.name,
-									color = gemAttrColor(gemData, ge),
-									level = lvl,
-									quality = qual,
-									isBeta = beta,
-									dpsPct = d.dpsPct,
-									dpsDelta = d.dps,
-									hitDpsPct = d.hitDpsPct,
-									dotDpsPct = d.dotDpsPct,
-									poisonMaxPct = d.poisonMaxPct,
-									ehpPct = d.ehpPct,
-									lifePct = d.lifePct,
-									armourPct = d.armourPct,
-									evasionPct = d.evasionPct,
-									esPct = d.esPct,
-									delta = d,
-									description = ge.description or "",
-									tags = asArray(tags),
-								})
+			-- Enrich equipped gems with family-exclusivity check (cannot socket two supports of same gemFamily in one skill)
+			if mainSkill and calcFunc and baseOut then
+				local baseMetrics = extractMetrics(baseOut, mainSkill)
+				local arch = detectBuildArchetype(baseOut, mainSkill)
+				local equipped = {}
+				local equippedFamilies = {}
+				local replaceGemIdx = tonumber(params.gemIdx)
+				if not replaceGemIdx and params.socketIdx then
+					local sn = tonumber(params.socketIdx)
+					if sn and sn >= 1 then
+						local sc = 0
+						for gi, g in ipairs(grp.gemList or {}) do
+							local ge = g.gemData and g.gemData.grantedEffect
+							if (ge and ge.support) or (g.gemData and g.gemData.tags and g.gemData.tags.support) then
+								sc = sc + 1
+								if sc == sn then replaceGemIdx = gi; break end
 							end
 						end
 					end
 				end
-			end
-		end
+				for gi, g in ipairs(grp.gemList or {}) do
+					if g.gemId then equipped[g.gemId] = true end
+					if g.nameSpec then equipped[g.nameSpec] = true end
+					if gi ~= replaceGemIdx and g.gemData and g.gemData.gemFamily and g.gemData.gemFamily ~= "" then
+						equippedFamilies[g.gemData.gemFamily] = true
+					end
+				end
+				local charLevel = build.characterLevel or 1
+				local prevGemInSlot = replaceGemIdx and grp.gemList[replaceGemIdx] or nil
+				local slotIdx = replaceGemIdx or (#grp.gemList + 1)
+				local fastOpts = { nodeAlloc = true, requirementsItems = true, requirementsGems = true }
+				local evalOverride = (targetIdx ~= prevMain) and { mainSocketGroup = targetIdx, weaponSet = targetWs } or nil
 
-		if switched then
-			build.mainSocketGroup = prevMain
-			rebuildBuild()
-		end
+				local okLoop, loopErr = pcall(function()
+					for gemId, gemData in pairs(build.data.gems or {}) do
+						local ge = gemData.grantedEffect
+						local beta = isBetaGem(gemData)
+						local famConflict = gemData.gemFamily and gemData.gemFamily ~= "" and equippedFamilies[gemData.gemFamily]
+						if ge and ge.support and not ge.fromItem and not ge.fromTree
+							and (showBeta or not beta)
+							and not famConflict
+							and not equipped[gemId] and not equipped[gemData.name] then
+							local reqLvl = (ge.levels and ge.levels[1] and ge.levels[1].levelRequirement) or 1
+							if reqLvl <= charLevel + 20 and calcLib.canGrantedEffectSupportActiveSkill(ge, mainSkill) then
+								local tags = {}
+								for tag, on in pairs(gemData.tags or {}) do
+									if on then t_insert(tags, tag) end
+								end
+								t_sort(tags)
+								local blob = (gemData.name .. " " .. (ge.description or "") .. " " .. table.concat(tags, " ")):lower()
+								if matchesSearch(blob, search) then
+									local lvl = skillsTab:ProcessGemLevel(gemData)
+									local qual = skillsTab.defaultGemQuality or 0
+									grp.gemList[slotIdx] = {
+										gemId = gemId,
+										skillId = gemData.grantedEffectId,
+										nameSpec = gemData.name,
+										gemData = gemData,
+										level = lvl,
+										quality = qual,
+										count = 1,
+										enabled = true,
+										enableGlobal1 = true,
+										enableGlobal2 = true,
+									}
+									local ok, out = pcall(calcFunc, evalOverride, false, fastOpts)
+									grp.gemList[slotIdx] = prevGemInSlot
+									if ok and out then
+										local d = computeDeltaFromOutputs(baseMetrics, out)
+										d.compareLines = buildCompareLines(baseOut, out, targetPlayer)
+										t_insert(supportsOut, {
+											gemId = gemId,
+											name = gemData.name,
+											color = gemAttrColor(gemData, ge),
+											level = lvl,
+											quality = qual,
+											isBeta = beta,
+											dpsPct = d.dpsPct,
+											dpsDelta = d.dps,
+											hitDpsPct = d.hitDpsPct,
+											dotDpsPct = d.dotDpsPct,
+											bleedDpsPct = d.bleedDpsPct,
+											bleedDamagePct = d.bleedDamagePct,
+											poisonMaxPct = d.poisonMaxPct,
+											ehpPct = d.ehpPct,
+											lifePct = d.lifePct,
+											armourPct = d.armourPct,
+											evasionPct = d.evasionPct,
+											esPct = d.esPct,
+											score = scoreDeltaForArchetype(d, arch, baseMetrics, "overall"),
+											delta = d,
+											description = ge.description or "",
+											tags = asArray(tags),
+										})
+									end
+								end
+							end
+						end
+					end
+				end)
+				grp.gemList[slotIdx] = prevGemInSlot
+				if not okLoop then error(loopErr) end
+			end
+		end)
+		build.mainSocketGroup = prevMain
+		if not okList then error(listErr) end
 
 		t_sort(supportsOut, function(a, b)
-			local sa = a.dpsPct + m_max(0, (a.poisonMaxPct or 0) - a.dpsPct) * 0.4 + m_max(0, a.ehpPct or 0) * 0.5
-			local sb = b.dpsPct + m_max(0, (b.poisonMaxPct or 0) - b.dpsPct) * 0.4 + m_max(0, b.ehpPct or 0) * 0.5
+			local sa = a.score or 0
+			local sb = b.score or 0
 			if sa ~= sb then return sa > sb end
 			return a.name < b.name
 		end)
@@ -4163,6 +4915,9 @@ function methods.skill_action(params)
 		local mainType = mainWeapon and mainWeapon.base and mainWeapon.base.type or nil
 		local mainSub = mainWeapon and mainWeapon.base and mainWeapon.base.subType or nil
 		local offType = offWeapon and offWeapon.base and offWeapon.base.type or nil
+		local offSub = offWeapon and offWeapon.base and offWeapon.base.subType or nil
+		local offBaseName = offWeapon and (offWeapon.baseName or (offWeapon.base and offWeapon.base.name)) or ""
+		local offBaseLow = offBaseName:lower()
 
 		local function isQuarterstaff(t, sub)
 			return (t == "Staff" and sub == "Warstaff") or t == "Quarterstaff"
@@ -4190,10 +4945,22 @@ function methods.skill_action(params)
 				elseif c == "dagger & parrying shield" and mainType == "Dagger" and offType == "Shield" then return true
 				elseif c == "one hand mace" and (mainType == "One Handed Mace" or offType == "One Handed Mace") then return true
 				elseif c == "two hand mace" and mainType == "Two Handed Mace" then return true
+				elseif c == "one hand axe" and (mainType == "One Handed Axe" or offType == "One Handed Axe") then return true
+				elseif c == "two hand axe" and mainType == "Two Handed Axe" then return true
 				elseif c == "one hand sword" and (mainType == "One Handed Sword" or offType == "One Handed Sword") then return true
 				elseif c == "two hand sword" and mainType == "Two Handed Sword" then return true
 				elseif c == "dual swords" and mainType == "One Handed Sword" and offType == "One Handed Sword" then return true
-				elseif (c == "any shield" or c == "armoured shield") and offType == "Shield" then return true
+				elseif c == "claw" and (mainType == "Claw" or offType == "Claw") then return true
+				elseif c == "flail" and (mainType == "Flail" or offType == "Flail") then return true
+				elseif c == "wand" and (mainType == "Wand" or offType == "Wand") then return true
+				elseif c == "staff" and (mainType == "Staff" and mainSub ~= "Warstaff") then return true
+				elseif c == "sceptre" and (mainType == "Sceptre" or offType == "Sceptre") then return true
+				elseif c == "focus" and offType == "Focus" then return true
+				elseif c == "quiver" and offType == "Quiver" then return true
+				elseif c == "buckler" and ((offType == "Shield" and offSub == "Evasion") or offBaseLow:find("buckler", 1, true) ~= nil) then return true
+				elseif c == "tower shield" and (offType == "Shield" and (offSub == "Armour" or offBaseLow:find("tower shield", 1, true) ~= nil)) then return true
+				elseif c == "crest shield" and (offType == "Shield" and (offSub == "Armour/Energy Shield" or offBaseLow:find("crest shield", 1, true) ~= nil)) then return true
+				elseif (c == "shield" or c == "any shield" or c == "armoured shield") and offType == "Shield" then return true
 				elseif c == "unarmed" and mainWeapon == nil then return true
 				elseif c == "any martial weapon" and isMartial(mainType, mainSub) then return true
 				elseif c == "any non-talisman martial weapon" and isMartial(mainType, mainSub) and mainType ~= "Talisman" then return true
@@ -4231,6 +4998,7 @@ function methods.skill_action(params)
 			baseOut = build.calcsTab.mainOutput
 		end
 		local baseMetrics = extractMetrics(baseOut)
+		local arch = detectBuildArchetype(baseOut, build.calcsTab.mainEnv and build.calcsTab.mainEnv.player and build.calcsTab.mainEnv.player.mainSkill)
 		local charLevel = build.characterLevel or 1
 		local suggestions = {}
 
@@ -4313,11 +5081,9 @@ function methods.skill_action(params)
 									local d = computeDeltaFromOutputs(baseMetrics, out)
 									d.compareLines = buildCompareLines(baseOut, out, build.calcsTab.mainEnv and build.calcsTab.mainEnv.player)
 									local mOut = extractMetrics(out)
-									local score
+									local score = scoreDeltaForArchetype(d, arch, baseMetrics, "overall")
 									if isSpirit then
-										score = d.dpsPct + m_max(0, d.poisonMaxPct - d.dpsPct) * 0.35 + d.ehpPct * 0.9 + d.evasionPct * 0.15 + d.armourPct * 0.15 + d.esPct * 0.15
-									else
-										score = d.dpsPct + m_max(0, d.poisonMaxPct - d.dpsPct) * 0.4 + d.ehpPct * 0.5
+										score = score + d.evasionPct * 0.15 + d.armourPct * 0.15 + d.esPct * 0.15
 									end
 									-- Keep useful spirit buffs (any positive gain or utility buff) and active skills with real DPS or buff impact
 									if isSpirit or mOut.combinedDps > 0 or d.dpsPct > 0 or d.ehpPct > 0 then
@@ -4338,10 +5104,12 @@ function methods.skill_action(params)
 											tags = asArray(tags),
 											hitDps = mOut.hitDps,
 											dotDps = mOut.dotDps,
+											bleedDps = mOut.bleedDps,
 											combinedDps = mOut.combinedDps,
 											dpsPct = d.dpsPct,
 											hitDpsPct = d.hitDpsPct,
 											dotDpsPct = d.dotDpsPct,
+											bleedDpsPct = d.bleedDpsPct,
 											poisonMaxPct = d.poisonMaxPct,
 											ehpPct = d.ehpPct,
 											lifePct = d.lifePct,
@@ -4813,10 +5581,7 @@ function methods.get_tree_node_detail(params)
 	local delta = nil
 	if previewDelta and #pathNodes > 0 then
 		local ws = getActiveWeaponSet()
-		local calcFunc, baseOut = build.calcsTab.calcs.getMiscCalculator(build)
-		if build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet == ws and build.calcsTab.mainOutput then
-			baseOut = build.calcsTab.mainOutput
-		end
+		local calcFunc, baseOut = getStudioTreeMiscCalculator()
 		if calcFunc and baseOut then
 			local baseSnap = extractMetrics(baseOut)
 			local nodeSet = {}
@@ -4932,14 +5697,13 @@ function methods.rank_tree_nodes(params)
 	end
 
 	local ws = getActiveWeaponSet()
-	local calcFunc, baseOut = build.calcsTab.calcs.getMiscCalculator(build)
-	if build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet == ws and build.calcsTab.mainOutput then
-		baseOut = build.calcsTab.mainOutput
-	end
+	local calcFunc, baseOut = getStudioTreeMiscCalculator()
+	local mainSkill = build.calcsTab and build.calcsTab.mainEnv and build.calcsTab.mainEnv.player and build.calcsTab.mainEnv.player.mainSkill
+	local arch = detectBuildArchetype(baseOut or (build.calcsTab and build.calcsTab.mainOutput), mainSkill)
 
 	local ranked = {}
 	if calcFunc and baseOut then
-		local baseSnap = extractMetrics(baseOut)
+		local baseSnap = extractMetrics(baseOut, mainSkill)
 		-- Keep nodeAlloc = false so override.addNodes is freshly evaluated every call!
 		local fastOpts = { requirementsItems = true, requirementsGems = true, skills = true }
 
@@ -4955,26 +5719,7 @@ function methods.rank_tree_nodes(params)
 			if ok and resOut then
 				local d = computeDeltaFromOutputs(baseSnap, resOut)
 				local cost = m_max(1, cand.pathCost)
-				local rawScore
-				if focus == "hit" or focus == "hitdps" then
-					rawScore = d.hitDpsPct ~= 0 and d.hitDpsPct or (d.hitDps * 0.001)
-				elseif focus == "dot" or focus == "dotdps" then
-					rawScore = d.dotDpsPct ~= 0 and d.dotDpsPct or (d.dotDps * 0.001)
-				elseif focus == "life" then
-					rawScore = d.lifePct ~= 0 and d.lifePct or d.life
-				elseif focus == "armour" then
-					rawScore = d.armourPct ~= 0 and d.armourPct or d.armour
-				elseif focus == "evasion" then
-					rawScore = d.evasionPct ~= 0 and d.evasionPct or d.evasion
-				elseif focus == "es" then
-					rawScore = d.esPct ~= 0 and d.esPct or d.es
-				elseif focus == "ehp" then
-					rawScore = d.ehpPct
-				elseif focus == "balanced" then
-					rawScore = d.dpsPct + d.ehpPct * 1.0 + d.lifePct * 0.3
-				else -- "combined"
-					rawScore = d.dpsPct + m_max(0, d.poisonMaxPct - d.dpsPct) * 0.3 + d.ehpPct * 0.8
-				end
+				local rawScore = scoreDeltaForArchetype(d, arch, baseSnap, focus)
 				local score = perPoint and (rawScore / cost) or rawScore
 
 				t_insert(ranked, {
@@ -4991,6 +5736,11 @@ function methods.rank_tree_nodes(params)
 					dpsPct = d.dpsPct,
 					hitDpsPct = d.hitDpsPct,
 					dotDpsPct = d.dotDpsPct,
+					bleedDpsPct = d.bleedDpsPct,
+					bleedDps = d.bleedDps,
+					bleedDamagePct = d.bleedDamagePct,
+					bleedChance = d.bleedChance,
+					bleedDuration = d.bleedDuration,
 					poisonMaxPct = d.poisonMaxPct,
 					ehpPct = d.ehpPct,
 					lifePct = d.lifePct,
@@ -5000,6 +5750,7 @@ function methods.rank_tree_nodes(params)
 					dpsPctPerPt = d.dpsPct / cost,
 					hitDpsPctPerPt = d.hitDpsPct / cost,
 					dotDpsPctPerPt = d.dotDpsPct / cost,
+					bleedDpsPctPerPt = (d.bleedDpsPct or 0) / cost,
 					ehpPctPerPt = d.ehpPct / cost,
 					lifePctPerPt = d.lifePct / cost,
 					armourPctPerPt = d.armourPct / cost,
@@ -5026,6 +5777,7 @@ function methods.rank_tree_nodes(params)
 
 	return {
 		focus = focus,
+		archetype = arch,
 		maxDist = maxDist or 0,
 		perPoint = perPoint,
 		total = total,
@@ -5064,9 +5816,7 @@ function methods.set_class_ascendancy(params)
 		end
 		spec:SelectAscendClass(aid)
 	end
-	if spec.AddUndoState then
-		spec:AddUndoState()
-	end
+	recordUndo("spec")
 	rebuildBuild()
 	return {
 		state = buildFullState(),
@@ -5079,20 +5829,19 @@ end
 -- =========================================================================
 
 local function saveCurrentBuildToDisk(cleanName)
-	local path = "Builds/" .. cleanName .. ".xml"
-	build.dbFileName = path
-	build.buildName = cleanName
-	currentBuildName = cleanName
+	local clean = sanitizeBuildName(cleanName)
+	if not clean then
+		error("Invalid build name")
+	end
+	local path = "Builds/" .. clean .. ".xml"
 	local xmlText = build:SaveDB(path)
 	if not xmlText then
 		error("Failed to serialize build XML")
 	end
-	local f, err = io.open(path, "w+")
-	if not f then
-		error("Could not write '" .. path .. "': " .. tostring(err))
-	end
-	f:write(xmlText)
-	f:close()
+	writeFileAtomic(path, xmlText)
+	build.dbFileName = path
+	build.buildName = clean
+	currentBuildName = clean
 	build:ResetModFlags()
 	return path
 end
@@ -5113,8 +5862,22 @@ function methods.import_build_xml(params)
 	build.dbFileName = "Builds/" .. cleanName .. ".xml"
 	currentBuildName = cleanName
 	catalogScoreCache = { rev = -1, entries = {} }
+	runesScoreCache = { rev = -1, entries = {} }
 	skillStatsCache = { rev = -1, ws = -1, groups = {} }
+	studioItemCalcCache = { rev = -1, ws = -1, calcFunc = nil, baseOut = nil }
+	studioTreeCalcCache = { rev = -1, ws = -1, calcFunc = nil, baseOut = nil }
+	stashScoreCache = { rev = -1, ws = -1, entries = {} }
+	statWeightsCache = { rev = -1, ws = -1, data = nil }
+	studioConditionOverrides = {}
+	studioUndoLog = {}
+	studioRedoLog = {}
 	rebuildBuild()
+	for _, k in ipairs({ "itemsTab", "spec", "skillsTab", "configTab" }) do
+		local tab = getUndoTargetTab(k)
+		if tab and tab.ResetUndo then
+			pcall(tab.ResetUndo, tab)
+		end
+	end
 	local savedPath = nil
 	if params.save then
 		savedPath = saveCurrentBuildToDisk(cleanName)
@@ -5195,8 +5958,22 @@ function methods.import_poe2_character(params)
 	build.dbFileName = "Builds/" .. cleanName .. ".xml"
 	currentBuildName = cleanName
 	catalogScoreCache = { rev = -1, entries = {} }
+	runesScoreCache = { rev = -1, entries = {} }
 	skillStatsCache = { rev = -1, ws = -1, groups = {} }
+	studioItemCalcCache = { rev = -1, ws = -1, calcFunc = nil, baseOut = nil }
+	studioTreeCalcCache = { rev = -1, ws = -1, calcFunc = nil, baseOut = nil }
+	stashScoreCache = { rev = -1, ws = -1, entries = {} }
+	statWeightsCache = { rev = -1, ws = -1, data = nil }
+	studioConditionOverrides = {}
+	studioUndoLog = {}
+	studioRedoLog = {}
 	rebuildBuild()
+	for _, k in ipairs({ "itemsTab", "spec", "skillsTab", "configTab" }) do
+		local tab = getUndoTargetTab(k)
+		if tab and tab.ResetUndo then
+			pcall(tab.ResetUndo, tab)
+		end
+	end
 
 	local savedPath = nil
 	if params.save then
@@ -5234,6 +6011,8 @@ local CONFIG_BOOL_KEYS = {
 	conditionEnemyFrozen = true,
 	conditionEnemyPoisoned = true,
 	conditionEnemyBleeding = true,
+	conditionBleedAggravated = true,
+	conditionEnemyMoving = true,
 	conditionEnemyBlinded = true,
 	conditionEnemyIntimidated = true,
 	conditionEnemyMaimed = true,
@@ -5362,6 +6141,8 @@ function methods.get_config_options()
 		conditionEnemyFrozen = inp.conditionEnemyFrozen == true,
 		conditionEnemyPoisoned = inp.conditionEnemyPoisoned == true,
 		conditionEnemyBleeding = inp.conditionEnemyBleeding == true,
+		conditionBleedAggravated = inp.conditionBleedAggravated == true,
+		conditionEnemyMoving = inp.conditionEnemyMoving == true,
 		conditionEnemyBlinded = inp.conditionEnemyBlinded == true,
 		conditionEnemyIntimidated = inp.conditionEnemyIntimidated == true,
 		conditionEnemyMaimed = inp.conditionEnemyMaimed == true,
@@ -6085,6 +6866,7 @@ function methods.get_calcs_breakdown()
 		hitChance = safeNum(effOut.HitChance),
 		repeats = repeats,
 		aoeRadius = safeNum(effOut.AreaOfEffectRadiusMetres),
+		aoe = computeAoeMetrics(effOut, m.hitDps, m.dotDps, m.avgDamage, m.bleedDamage, mainSkill),
 		duration = safeNum(effOut.Duration),
 		cooldown = safeNum(effOut.Cooldown),
 		projectiles = safeNum(effOut.ProjectileCount),
@@ -6099,9 +6881,12 @@ function methods.get_calcs_breakdown()
 				chance = safeNum(effOut.PoisonChancePerHit),
 			},
 			bleed = {
-				dps = safeNum(effOut.BleedDPS),
+				dps = safeNum(effOut.TotalBleedDPS or effOut.BleedDPS),
+				damage = safeNum(effOut.BleedDamage),
 				duration = safeNum(effOut.BleedDuration),
-				chance = safeNum(effOut.BleedChancePerHit),
+				chance = safeNum(effOut.BleedChancePerHit or effOut.BleedChance),
+				maxStacks = safeNum(effOut.BleedStacksMax),
+				aggravateChance = safeNum(effOut.BleedAggravateChance),
 			},
 			ignite = {
 				dps = safeNum(effOut.IgniteDPS),
@@ -6155,7 +6940,7 @@ function methods.get_calcs_breakdown()
 			chaos = safeNum(out.ChaosMaximumHitTaken),
 		},
 		regen = {
-			life = safeNum(out.LifeRegenRecovery),
+			life = safeNum(out.LifeRegenRecovery ~= nil and out.LifeRegenRecovery or out.LifeRegen),
 			mana = safeNum(out.ManaRegenRecovery),
 			es = safeNum(out.EnergyShieldRegenRecovery),
 			netLife = safeNum(out.NetLifeRegen),
@@ -6227,6 +7012,225 @@ function methods.set_notes(params)
 	return {
 		text = edit.buf or txt,
 	}
+end
+
+function methods.score_stash_items(params)
+	local itemsTab = build and build.itemsTab
+	local rev = studioGlobalRev
+	local ws = getActiveWeaponSet()
+	if not itemsTab or not itemsTab.items then
+		return { rev = rev, weaponSet = ws, items = asObject({}) }
+	end
+	if stashScoreCache.rev == rev and stashScoreCache.ws == ws and stashScoreCache.entries then
+		return { rev = rev, weaponSet = ws, items = asObject(stashScoreCache.entries) }
+	end
+
+	local calcFunc, baseOut = getStudioItemMiscCalculator()
+	local entries = {}
+	if calcFunc and baseOut then
+		local mainEnv = build.calcsTab and build.calcsTab.mainEnv
+		local mainSkill = mainEnv and mainEnv.player and mainEnv.player.mainSkill
+		local baseMetrics = extractMetrics(baseOut, mainSkill)
+		local arch = detectBuildArchetype(baseOut, mainSkill)
+		local slotMap = buildSlotMap()
+		local fastOpts = { nodeAlloc = true, requirementsGems = true }
+
+		-- Precompute active equipment slots for current weapon set
+		local activeSlots = {}
+		for _, def in ipairs(BASE_SLOT_DEFS) do
+			local actualSlotName = def.weapon and weaponSetSlotName(def.base, ws) or def.base
+			if itemsTab.slots and itemsTab.slots[actualSlotName] then
+				t_insert(activeSlots, actualSlotName)
+			end
+		end
+		-- Allocated passive tree jewel sockets for scoring stash jewels
+		local activeJewelSlots = {}
+		local spec = build.spec
+		if spec and spec.allocNodes and itemsTab.sockets then
+			for nid in pairs(spec.allocNodes) do
+				local sockSlot = itemsTab.sockets[nid]
+				if sockSlot and sockSlot.slotName then
+					t_insert(activeJewelSlots, sockSlot.slotName)
+				end
+			end
+			t_sort(activeJewelSlots)
+		end
+
+		for id, item in pairs(itemsTab.items) do
+			if item and item.base then
+				local key = tostring(id)
+				local equippedSlot = slotMap[id]
+				if equippedSlot then
+					entries[key] = {
+						slotName = equippedSlot,
+						isEquipped = true,
+						score = 0,
+						dps = 0,
+						dpsPct = 0,
+						hitDpsPct = 0,
+						dotDpsPct = 0,
+						bleedDpsPct = 0,
+						ehp = 0,
+						ehpPct = 0,
+						life = 0,
+						resGain = 0,
+					}
+				else
+					local candidateSlots = {}
+					for _, sName in ipairs(activeSlots) do
+						if isItemCompatibleWithSlot(itemsTab, item, sName) then
+							t_insert(candidateSlots, sName)
+						end
+					end
+					if #candidateSlots == 0 and item.type == "Jewel" then
+						for _, sName in ipairs(activeJewelSlots) do
+							if isItemCompatibleWithSlot(itemsTab, item, sName) then
+								t_insert(candidateSlots, sName)
+							end
+						end
+					end
+
+					local bestEntry = nil
+					for _, sName in ipairs(candidateSlots) do
+						local ok, out = pcall(calcFunc, { repSlotName = sName, repItem = item, weaponSet = ws }, false, fastOpts)
+						if ok and out then
+							local d = computeDeltaFromOutputs(baseMetrics, out)
+							local sc = scoreDeltaForArchetype(d, arch, baseMetrics, "overall")
+							if not bestEntry or sc > bestEntry.score then
+								bestEntry = {
+									slotName = sName,
+									isEquipped = false,
+									score = sc,
+									dps = d.dps,
+									dpsPct = d.dpsPct,
+									hitDpsPct = d.hitDpsPct,
+									dotDpsPct = d.dotDpsPct,
+									bleedDpsPct = d.bleedDpsPct,
+									ehp = d.ehp,
+									ehpPct = d.ehpPct,
+									life = d.life,
+									resGain = d.resGain,
+								}
+							end
+						end
+					end
+					if bestEntry then
+						entries[key] = bestEntry
+					end
+				end
+			end
+		end
+	end
+
+	stashScoreCache = { rev = rev, ws = ws, entries = entries }
+	return { rev = rev, weaponSet = ws, items = asObject(entries) }
+end
+
+function methods.get_stat_weights(params)
+	local rev = studioGlobalRev
+	local ws = getActiveWeaponSet()
+	if statWeightsCache.rev == rev and statWeightsCache.ws == ws and statWeightsCache.data then
+		return { rev = rev, weights = asArray(statWeightsCache.data) }
+	end
+
+	local calcFunc, baseOut = getStudioTreeMiscCalculator()
+	local weightsOut = {}
+	if calcFunc and baseOut then
+		local mainEnv = build.calcsTab and build.calcsTab.mainEnv
+		local mainSkill = mainEnv and mainEnv.player and mainEnv.player.mainSkill
+		local baseMetrics = extractMetrics(baseOut, mainSkill)
+		local isMinion = baseMetrics.isMinion
+		local sFlags = (mainSkill and ((mainSkill.activeEffect and mainSkill.activeEffect.statSet and mainSkill.activeEffect.statSet.skillFlags) or mainSkill.skillFlags)) or {}
+		local isSpell = (not isMinion) and sFlags.spell == true
+		local isAttack = (not isMinion) and (not isSpell) and sFlags.attack == true
+
+		local dmgLabel, dmgMod
+		local spdLabel, spdMod
+		local critMultiMod = "+20% to Critical Damage Bonus"
+		local critChanceMod = "30% increased Critical Hit Chance"
+		if isMinion then
+			dmgLabel, dmgMod = "+10% Minion Damage", "Minions deal 10% increased Damage"
+			spdLabel, spdMod = "+10% Minion Attack/Cast Speed", "Minions have 10% increased Attack and Cast Speed"
+			critMultiMod = "Minions have +20% to Critical Damage Bonus"
+			critChanceMod = "Minions have 30% increased Critical Hit Chance"
+		elseif isSpell then
+			dmgLabel, dmgMod = "+10% Spell Damage", "10% increased Spell Damage"
+			spdLabel, spdMod = "+10% Cast Speed", "10% increased Cast Speed"
+		elseif isAttack then
+			dmgLabel, dmgMod = "+10% Attack Damage", "10% increased Attack Damage"
+			spdLabel, spdMod = "+10% Attack Speed", "10% increased Attack Speed"
+		else
+			dmgLabel, dmgMod = "+10% inc Damage", "10% increased Damage"
+			spdLabel, spdMod = "+10% Attack Speed", "10% increased Attack Speed"
+		end
+
+		local probes = {
+			{ id = "inc_damage", group = "offence", label = dmgLabel, mod = dmgMod },
+			{ id = "speed", group = "offence", label = spdLabel, mod = spdMod },
+			{ id = "crit_multi", group = "offence", label = "+20% Crit Damage Bonus", mod = critMultiMod },
+			{ id = "crit_chance", group = "offence", label = "+30% inc Crit Chance", mod = critChanceMod },
+		}
+		if baseMetrics.dotDps > 0 then
+			t_insert(probes, {
+				id = "ailment_mag",
+				group = "offence",
+				label = "+15% Damaging Ailment Magnitude",
+				mod = "15% increased Magnitude of Damaging Ailments you inflict",
+			})
+		end
+		t_insert(probes, {
+			id = "gem_level",
+			group = "offence",
+			label = "+1 to Level of all Skill Gems",
+			mod = "+1 to Level of all Skill Gems",
+		})
+
+		-- Defence probes
+		t_insert(probes, { id = "life", group = "defence", label = "+100 Maximum Life", mod = "+100 to maximum Life" })
+		t_insert(probes, { id = "es", group = "defence", label = "+100 Maximum Energy Shield", mod = "+100 to maximum Energy Shield" })
+		t_insert(probes, { id = "armour", group = "defence", label = "+500 Armour", mod = "+500 to Armour" })
+		t_insert(probes, { id = "evasion", group = "defence", label = "+500 Evasion Rating", mod = "+500 to Evasion Rating" })
+		if baseMetrics.fireRes < 75 or baseMetrics.coldRes < 75 or baseMetrics.lightRes < 75 then
+			t_insert(probes, { id = "ele_res", group = "defence", label = "+10% to all Elemental Resistances", mod = "+10% to all Elemental Resistances" })
+		end
+		if not baseOut.ChaosInoculation and baseMetrics.chaosRes < 75 then
+			t_insert(probes, { id = "chaos_res", group = "defence", label = "+15% Chaos Resistance", mod = "+15% to Chaos Resistance" })
+		end
+
+		for idx, p in ipairs(probes) do
+			local parsedMods = modLib.parseMod(p.mod)
+			if parsedMods and #parsedMods > 0 then
+				local ml = new("ModList"):ModList()
+				for _, m in ipairs(parsedMods) do
+					ml:AddMod(m)
+				end
+				local probeNode = {
+					id = -900000 - idx,
+					dn = p.label,
+					type = "StatProbe",
+					allocMode = 0,
+					modList = ml,
+				}
+				local ok, resOut = pcall(calcFunc, { addNodes = { [probeNode] = true }, weaponSet = ws }, false)
+				if ok and resOut then
+					local d = computeDeltaFromOutputs(baseMetrics, resOut)
+					t_insert(weightsOut, {
+						id = p.id,
+						group = p.group,
+						label = p.label,
+						dpsPct = d.dpsPct,
+						dpsDelta = d.dps,
+						ehpPct = d.ehpPct,
+						ehpDelta = d.ehp,
+						lifeDelta = d.life,
+					})
+				end
+			end
+		end
+	end
+
+	statWeightsCache = { rev = rev, ws = ws, data = weightsOut }
+	return { rev = rev, weights = asArray(weightsOut) }
 end
 
 -- =========================================================================

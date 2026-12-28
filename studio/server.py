@@ -14,14 +14,16 @@ from collections import deque
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import mimetypes
 import os
 from pathlib import Path
+import queue
+import re
 import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from typing import Any
@@ -57,12 +59,115 @@ HOST = "127.0.0.1"
 DEFAULT_PORT = 47821
 MAX_RPC_BODY_BYTES = 10 * 1024 * 1024  # 10 MiB
 STARTUP_TIMEOUT_SECONDS = 60.0
+RPC_TIMEOUT_SECONDS = 30.0
 MAX_SKIPPED_STDOUT_LINES = 500
 
 SRC_DIR = REPO_ROOT / "src"
 ASSETS_DIR = SRC_DIR / "Assets"
 WEB_DIR = STUDIO_DIR / "web"
 ENGINE_SCRIPT = STUDIO_DIR / "pob_engine.lua"
+DEBUG_SNAPSHOT_DIR = Path.home() / ".local" / "share" / "plan-of-exile-2" / "debug"
+
+_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"Bearer\s+\S+", re.IGNORECASE), "Bearer [REDACTED]"),
+    (re.compile(r"POESESSID=[^\s;,\"']+", re.IGNORECASE), "POESESSID=[REDACTED]"),
+    (re.compile(r'("access_token"\s*:\s*)"[^"]*"', re.IGNORECASE), r'\1"[REDACTED]"'),
+    (re.compile(r'("refresh_token"\s*:\s*)"[^"]*"', re.IGNORECASE), r'\1"[REDACTED]"'),
+    (re.compile(r'(last(?:Refresh)?Token\s*=\s*)"[^"]*"', re.IGNORECASE), r'\1"[REDACTED]"'),
+)
+
+
+def _sanitize_json_numbers(obj: Any) -> Any:
+    """Recursively replace non-finite floats (NaN, +/-Infinity) with 0.0."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else 0.0
+    if isinstance(obj, dict):
+        return {k: _sanitize_json_numbers(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_json_numbers(v) for v in obj]
+    if isinstance(obj, tuple):
+        return [_sanitize_json_numbers(v) for v in obj]
+    return obj
+
+
+def _reject_non_finite(token: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant not allowed: {token}")
+
+
+def _scrub_secrets_str(text: str) -> str:
+    out = text
+    for pattern, repl in _SECRET_PATTERNS:
+        out = pattern.sub(repl, out)
+    return out
+
+
+def _scrub_secrets(obj: Any) -> Any:
+    if isinstance(obj, str):
+        return _scrub_secrets_str(obj)
+    if isinstance(obj, dict):
+        return {k: _scrub_secrets(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_scrub_secrets(v) for v in obj]
+    if isinstance(obj, tuple):
+        return [_scrub_secrets(v) for v in obj]
+    return obj
+
+
+def _validate_external_url(raw_url: Any) -> str:
+    """Validate an external browser URL for /api/open_external."""
+    if not isinstance(raw_url, str):
+        raise ValueError("URL must be a string.")
+    target_url = raw_url
+    if not target_url or len(target_url) > 2048:
+        raise ValueError("URL is empty or exceeds maximum length (2048).")
+    if any(ord(c) < 32 or ord(c) == 127 or c.isspace() for c in target_url):
+        raise ValueError("URL contains forbidden control or whitespace characters.")
+    parsed = urllib.parse.urlsplit(target_url)
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise ValueError("Invalid URL scheme (only http/https allowed).")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("Invalid URL port.") from exc
+    host = (parsed.hostname or "").lower()
+    if not host or host in ("127.0.0.1", "localhost", "::1", "0.0.0.0"):
+        raise ValueError("URL host is missing or points to localhost.")
+    return target_url
+
+
+def _write_private_snapshot(snap: dict[str, Any]) -> Path:
+    """Atomically save a scrubbed debug snapshot in a 0700 user-private directory (0600 file)."""
+    DEBUG_SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(DEBUG_SNAPSHOT_DIR, 0o700)
+    except OSError:
+        pass
+    clean_snap = _scrub_secrets(_sanitize_json_numbers(snap))
+    encoded = json.dumps(clean_snap, indent=2, allow_nan=False).encode("utf-8")
+    snap_path = DEBUG_SNAPSHOT_DIR / "plan-of-exile-debug.json"
+    tmp_path = DEBUG_SNAPSHOT_DIR / f".snapshot-{os.getpid()}-{threading.get_ident()}.tmp"
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        try:
+            os.fchmod(fd, 0o600)
+        except (AttributeError, OSError):
+            pass
+        with os.fdopen(fd, "wb") as f:
+            f.write(encoded)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, snap_path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return snap_path
 
 
 def find_luajit_binary() -> str:
@@ -127,15 +232,19 @@ class PoBEngine:
         engine_script: Path = ENGINE_SCRIPT,
         luajit_bin: str | None = None,
         startup_timeout: float = STARTUP_TIMEOUT_SECONDS,
+        rpc_timeout: float = RPC_TIMEOUT_SECONDS,
     ) -> None:
         self.src_dir = src_dir.resolve()
         self.engine_script = engine_script.resolve()
         self.luajit_bin = luajit_bin or find_luajit_binary()
         self.startup_timeout = startup_timeout
+        self.rpc_timeout = rpc_timeout
 
         self._lock = threading.Lock()
         self._boot_event = threading.Event()
         self._proc: subprocess.Popen[str] | None = None
+        self._stdout_thread: threading.Thread | None = None
+        self._stdout_queue: queue.Queue[str | Exception | None] | None = None
         self._stderr_thread: threading.Thread | None = None
         self._stderr_tail: deque[str] = deque(maxlen=200)
         self._stderr_lock = threading.Lock()
@@ -200,6 +309,16 @@ class PoBEngine:
         self._ready = False
         self._ready_info = {}
 
+        stdout_q: queue.Queue[str | Exception | None] = queue.Queue()
+        self._stdout_queue = stdout_q
+        self._stdout_thread = threading.Thread(
+            target=self._drain_stdout,
+            args=(proc, stdout_q),
+            name="pob-engine-stdout",
+            daemon=True,
+        )
+        self._stdout_thread.start()
+
         self._stderr_thread = threading.Thread(
             target=self._drain_stderr,
             args=(proc,),
@@ -208,76 +327,74 @@ class PoBEngine:
         )
         self._stderr_thread.start()
 
-        timed_out = threading.Event()
-
-        def _on_startup_timeout() -> None:
-            timed_out.set()
-            try:
-                if proc.poll() is None:
-                    proc.terminate()
-            except OSError:
-                pass
-
-        timer = threading.Timer(self.startup_timeout, _on_startup_timeout)
-        timer.daemon = True
-        timer.start()
-
+        deadline = time.monotonic() + self.startup_timeout
         stdout_seen: list[str] = []
-        try:
-            assert proc.stdout is not None
-            while True:
-                line = proc.stdout.readline()
-                if line == "":
-                    rc = proc.poll()
-                    if rc is None:
-                        try:
-                            rc = proc.wait(timeout=1.0)
-                        except subprocess.TimeoutExpired:
-                            rc = None
-                    # Give stderr drainer a moment to capture final Lua error lines.
-                    if self._stderr_thread is not None:
-                        self._stderr_thread.join(timeout=0.5)
-                    detail = self._format_startup_failure(
-                        rc=rc,
-                        timed_out=timed_out.is_set(),
-                        stdout_seen=stdout_seen,
-                    )
-                    self._cleanup_process_locked()
-                    raise EngineError(detail)
-
-                stripped = line.strip()
-                if not stripped:
-                    continue
-
+        while True:
+            remaining = deadline - time.monotonic()
+            timed_out = False
+            item: str | Exception | None = None
+            if remaining <= 0:
+                timed_out = True
+            else:
                 try:
-                    msg = json.loads(stripped)
-                except json.JSONDecodeError:
-                    stdout_seen.append(stripped)
-                    sys.stderr.write(f"[pob_engine stdout] {stripped}\n")
-                    sys.stderr.flush()
-                    if len(stdout_seen) > MAX_SKIPPED_STDOUT_LINES:
-                        self._cleanup_process_locked()
-                        raise EngineError(
-                            "PoB2 engine emitted too many non-JSON lines before ready handshake."
-                        )
-                    continue
+                    item = stdout_q.get(timeout=remaining)
+                except queue.Empty:
+                    timed_out = True
 
-                if isinstance(msg, dict) and msg.get("ready") is True:
-                    self._ready = True
-                    self._ready_info = msg
-                    self.startup_ms = round((time.perf_counter() - t0_boot) * 1000.0, 1)
-                    return msg
+            if timed_out or item is None or isinstance(item, Exception):
+                if timed_out and proc.poll() is None:
+                    try:
+                        proc.terminate()
+                    except OSError:
+                        pass
+                rc = proc.poll()
+                if rc is None:
+                    try:
+                        rc = proc.wait(timeout=1.0)
+                    except subprocess.TimeoutExpired:
+                        rc = None
+                # Give stderr drainer a moment to capture final Lua error lines.
+                if self._stderr_thread is not None:
+                    self._stderr_thread.join(timeout=0.5)
+                detail = self._format_startup_failure(
+                    rc=rc,
+                    timed_out=timed_out,
+                    stdout_seen=stdout_seen,
+                )
+                self._cleanup_process_locked()
+                raise EngineError(detail)
 
-                if isinstance(msg, dict) and msg.get("ready") is False:
-                    err = msg.get("error") or stripped
-                    self._cleanup_process_locked()
-                    raise EngineError(f"PoB2 engine reported startup failure: {err}")
+            stripped = item.strip()
+            if not stripped:
+                continue
 
+            try:
+                msg = json.loads(stripped)
+            except json.JSONDecodeError:
                 stdout_seen.append(stripped)
                 sys.stderr.write(f"[pob_engine stdout] {stripped}\n")
                 sys.stderr.flush()
-        finally:
-            timer.cancel()
+                if len(stdout_seen) > MAX_SKIPPED_STDOUT_LINES:
+                    self._cleanup_process_locked()
+                    raise EngineError(
+                        "PoB2 engine emitted too many non-JSON lines before ready handshake."
+                    )
+                continue
+
+            if isinstance(msg, dict) and msg.get("ready") is True:
+                self._ready = True
+                self._ready_info = msg
+                self.startup_ms = round((time.perf_counter() - t0_boot) * 1000.0, 1)
+                return msg
+
+            if isinstance(msg, dict) and msg.get("ready") is False:
+                err = msg.get("error") or stripped
+                self._cleanup_process_locked()
+                raise EngineError(f"PoB2 engine reported startup failure: {err}")
+
+            stdout_seen.append(stripped)
+            sys.stderr.write(f"[pob_engine stdout] {stripped}\n")
+            sys.stderr.flush()
 
     def _format_startup_failure(
         self,
@@ -304,6 +421,25 @@ class PoBEngine:
             parts.append("Recent stdout:\n" + "\n".join(stdout_seen[-10:]))
         return "\n".join(parts)
 
+    def _drain_stdout(
+        self,
+        proc: subprocess.Popen[str],
+        out_q: queue.Queue[str | Exception | None],
+    ) -> None:
+        stream = proc.stdout
+        if stream is None:
+            out_q.put(None)
+            return
+        try:
+            while True:
+                line = stream.readline()
+                if line == "":
+                    out_q.put(None)
+                    return
+                out_q.put(line)
+        except (OSError, ValueError) as exc:
+            out_q.put(exc)
+
     def _drain_stderr(self, proc: subprocess.Popen[str]) -> None:
         stream = proc.stderr
         if stream is None:
@@ -327,6 +463,7 @@ class PoBEngine:
     def _cleanup_process_locked(self) -> None:
         proc = self._proc
         self._proc = None
+        self._stdout_queue = None
         self._ready = False
         if proc is None:
             return
@@ -394,8 +531,9 @@ class PoBEngine:
                 req_id = self._next_id
                 self._next_id += 1
                 request_line = json.dumps(
-                    {"id": req_id, "method": method, "params": params},
+                    _sanitize_json_numbers({"id": req_id, "method": method, "params": params}),
                     separators=(",", ":"),
+                    allow_nan=False,
                 )
 
                 try:
@@ -431,7 +569,8 @@ class PoBEngine:
 
     def _send_and_receive_locked(self, req_id: int, request_line: str) -> dict[str, Any]:
         proc = self._proc
-        if proc is None or proc.stdin is None or proc.stdout is None:
+        stdout_q = self._stdout_queue
+        if proc is None or proc.stdin is None or proc.stdout is None or stdout_q is None:
             raise _EngineProcessDied("process pipes unavailable")
 
         try:
@@ -440,18 +579,28 @@ class PoBEngine:
         except (BrokenPipeError, OSError, ValueError) as exc:
             raise _EngineProcessDied(f"write failed: {exc}") from exc
 
+        deadline = time.monotonic() + self.rpc_timeout
         skipped = 0
         while True:
-            try:
-                line = proc.stdout.readline()
-            except (OSError, ValueError) as exc:
-                raise _EngineProcessDied(f"read failed: {exc}") from exc
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._cleanup_process_locked()
+                raise EngineError("PoB2 engine RPC timed out")
 
-            if line == "":
+            try:
+                item = stdout_q.get(timeout=remaining)
+            except queue.Empty:
+                self._cleanup_process_locked()
+                raise EngineError("PoB2 engine RPC timed out")
+
+            if item is None:
                 rc = proc.poll()
                 raise _EngineProcessDied(f"unexpected EOF on stdout (exit code: {rc})")
 
-            stripped = line.strip()
+            if isinstance(item, Exception):
+                raise _EngineProcessDied(f"read failed: {item}") from item
+
+            stripped = item.strip()
             if not stripped:
                 continue
 
@@ -518,8 +667,11 @@ class PoBEngine:
         max_ms = round(max((r["ms"] for r in recent_rpcs), default=0.0), 1)
         slow_count = sum(1 for r in recent_rpcs if r["ms"] >= 150.0)
         err_count = sum(1 for r in recent_rpcs if not r["ok"])
-        lua_pid = self._proc.pid if (self._proc and self._proc.poll() is None) else None
+        proc = self._proc
+        lua_pid = proc.pid if (proc is not None and proc.poll() is None) else None
 
+        logs_tail = [_scrub_secrets_str(line) for line in engine_logs[-120:]]
+        scrubbed_rpcs = _scrub_secrets(list(reversed(recent_rpcs[-120:])))
         return {
             "uptimeSec": round(time.time() - self._started_at, 1),
             "engineReady": self.engine_ready,
@@ -533,8 +685,10 @@ class PoBEngine:
                 "slowCount": slow_count,
                 "errorCount": err_count,
             },
-            "recentRpcs": list(reversed(recent_rpcs[-120:])),
-            "engineLogs": engine_logs[-120:],
+            "recentRpcs": scrubbed_rpcs,
+            "engineLogs": logs_tail,
+            "engine_stderr": logs_tail,
+            "engineStderr": logs_tail,
         }
 
     def stop(self) -> None:
@@ -610,6 +764,7 @@ def _guess_content_type(file_path: Path) -> str:
 
 class StudioRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 15
     server: StudioHTTPServer  # type: ignore[assignment]
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -617,6 +772,79 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         if os.environ.get("POB_STUDIO_DEBUG"):
             sys.stderr.write(f"[http] {self.address_string()} - {format % args}\n")
             sys.stderr.flush()
+
+    def _send_security_headers(self) -> None:
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+
+    def _validate_local_request(self, is_post: bool, head_only: bool = False) -> bool:
+        """Guard against DNS rebinding and cross-site CSRF on localhost."""
+        server_port = int(self.server.server_address[1])
+        host_hdr = (self.headers.get("Host") or "").strip().lower()
+        allowed_hosts = {f"127.0.0.1:{server_port}", f"localhost:{server_port}"}
+        if server_port == 80:
+            allowed_hosts.update({"127.0.0.1", "localhost"})
+        if not host_hdr or host_hdr not in allowed_hosts:
+            if is_post:
+                self.close_connection = True
+            self._send_json(
+                HTTPStatus.FORBIDDEN,
+                {"ok": False, "error": "Forbidden Host header."},
+                head_only=head_only,
+            )
+            return False
+
+        origin_hdr = (self.headers.get("Origin") or "").strip()
+        if origin_hdr:
+            parsed_origin = urllib.parse.urlsplit(origin_hdr)
+            try:
+                origin_port = parsed_origin.port
+            except ValueError:
+                origin_port = -1
+            if origin_port is None and parsed_origin.scheme.lower() == "http":
+                origin_port = 80
+            origin_host = (parsed_origin.hostname or "").lower()
+            if (
+                parsed_origin.scheme.lower() != "http"
+                or origin_host not in ("127.0.0.1", "localhost")
+                or origin_port != server_port
+                or parsed_origin.path != ""
+                or parsed_origin.query != ""
+                or parsed_origin.fragment != ""
+                or parsed_origin.username is not None
+                or parsed_origin.password is not None
+            ):
+                if is_post:
+                    self.close_connection = True
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"ok": False, "error": "Forbidden Origin header."},
+                    head_only=head_only,
+                )
+                return False
+
+        sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sec_fetch_site:
+            if is_post:
+                if sec_fetch_site != "same-origin":
+                    self.close_connection = True
+                    self._send_json(
+                        HTTPStatus.FORBIDDEN,
+                        {"ok": False, "error": "Cross-origin POST blocked."},
+                        head_only=head_only,
+                    )
+                    return False
+            else:
+                if sec_fetch_site not in ("same-origin", "none"):
+                    self._send_json(
+                        HTTPStatus.FORBIDDEN,
+                        {"ok": False, "error": "Cross-site request blocked."},
+                        head_only=head_only,
+                    )
+                    return False
+
+        return True
 
     def _send_bytes(
         self,
@@ -631,7 +859,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache_control)
-            self.send_header("X-Content-Type-Options", "nosniff")
+            self._send_security_headers()
             self.end_headers()
             if not head_only and body:
                 self.wfile.write(body)
@@ -645,7 +873,8 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         cache_control: str = "no-cache",
         head_only: bool = False,
     ) -> None:
-        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        safe_payload = _sanitize_json_numbers(payload)
+        body = json.dumps(safe_payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
         self._send_bytes(
             status=status,
             body=body,
@@ -662,20 +891,40 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         head_only: bool = False,
     ) -> None:
         try:
+            st = file_path.stat()
+            etag = f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+            if self.headers.get("If-None-Match") == etag:
+                try:
+                    self.send_response(HTTPStatus.NOT_MODIFIED)
+                    self.send_header("ETag", etag)
+                    self.send_header("Cache-Control", cache_control)
+                    self._send_security_headers()
+                    self.end_headers()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
             data = file_path.read_bytes()
         except OSError:
-            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "File not found."})
+            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "File not found."}, head_only=head_only)
             return
 
-        self._send_bytes(
-            status=HTTPStatus.OK,
-            body=data,
-            content_type=content_type or _guess_content_type(file_path),
-            cache_control=cache_control,
-            head_only=head_only,
-        )
+        try:
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", content_type or _guess_content_type(file_path))
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache_control)
+            self._send_security_headers()
+            self.end_headers()
+            if not head_only:
+                self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _handle_get_or_head(self, head_only: bool) -> None:
+        if not self._validate_local_request(is_post=False, head_only=head_only):
+            return
+
         path = urllib.parse.urlsplit(self.path).path
 
         if path == "/":
@@ -717,9 +966,14 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/debug/logs":
+            telemetry = self.server.engine.get_debug_telemetry()
             self._send_json(
                 HTTPStatus.OK,
-                {"ok": True, "result": self.server.engine.get_debug_telemetry()},
+                {
+                    "ok": True,
+                    "result": telemetry,
+                    "engineLogs": telemetry.get("engineLogs", []),
+                },
                 cache_control="no-cache",
                 head_only=head_only,
             )
@@ -746,6 +1000,16 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 category = (qs.get("category") or ["Currency"])[0]
                 force = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
                 res = self.server.economy_client.get_economy_overview(league=league, category=category, force=force)
+                self._send_json(HTTPStatus.OK, {"ok": True, "result": res}, cache_control="no-cache", head_only=head_only)
+            except Exception as exc:
+                self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)}, head_only=head_only)
+            return
+
+        if path == "/api/trade/metadata":
+            try:
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                force = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+                res = self.server.economy_client.get_trade_metadata(force=force)
                 self._send_json(HTTPStatus.OK, {"ok": True, "result": res}, cache_control="no-cache", head_only=head_only)
             except Exception as exc:
                 self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)}, head_only=head_only)
@@ -787,7 +1051,12 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             base = (qs.get("base") or [""])[0]
             rarity = (qs.get("rarity") or [""])[0]
             slot = (qs.get("slot") or [""])[0]
-            icon_path = self.server.icon_fetcher.resolve_icon(name, base, rarity, slot)
+            try:
+                icon_path = self.server.icon_fetcher.resolve_icon(name, base, rarity, slot)
+            except Exception as exc:
+                sys.stderr.write(f"[studio] Icon resolution error for {name or base!r}: {exc}\n")
+                sys.stderr.flush()
+                icon_path = None
             if icon_path is None:
                 self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Icon not found."}, head_only=head_only)
                 return
@@ -804,7 +1073,11 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                     head_only=head_only,
                 )
                 return
-            self._serve_file(target, cache_control="no-cache", head_only=head_only)
+            self._serve_file(
+                target,
+                cache_control="no-cache",
+                head_only=head_only,
+            )
             return
 
         if path.startswith("/assets/"):
@@ -837,8 +1110,37 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         self._handle_get_or_head(head_only=True)
 
     def do_POST(self) -> None:
+        if not self._validate_local_request(is_post=True):
+            return
+
         path = urllib.parse.urlsplit(self.path).path
+        raw_ctype = (self.headers.get("Content-Type") or "").strip()
+        media_type = raw_ctype.split(";", 1)[0].strip().lower()
+
         if path == "/api/import/signin":
+            cl_raw = self.headers.get("Content-Length")
+            try:
+                cl = int(cl_raw) if cl_raw is not None else 0
+            except ValueError:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"ok": False, "error": "Invalid Content-Length header."},
+                )
+                return
+            if cl < 0 or cl > MAX_RPC_BODY_BYTES:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"ok": False, "error": f"Request body size out of range (max {MAX_RPC_BODY_BYTES} bytes)."},
+                )
+                return
+            if (cl > 0 or raw_ctype) and media_type != "application/json":
+                self._send_json(
+                    HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    {"ok": False, "error": "Content-Type must be application/json."},
+                )
+                return
+            if cl > 0:
+                _ = self.rfile.read(cl)
             try:
                 res = self.server.poe_importer.start_oauth_signin()
                 self._send_json(HTTPStatus.OK, {"ok": True, "result": res})
@@ -852,6 +1154,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             "/api/import/code",
             "/api/debug/snapshot",
             "/api/trade/search",
+            "/api/trade/fetch",
             "/api/open_external",
         ):
             self._send_json(
@@ -884,26 +1187,49 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if (content_length > 0 or raw_ctype) and media_type != "application/json":
+            if content_length > 0:
+                self.close_connection = True
+            self._send_json(
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                {"ok": False, "error": "Content-Type must be application/json."},
+            )
+            return
+
         raw_body = self.rfile.read(content_length)
         try:
-            payload = json.loads(raw_body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            payload = json.loads(raw_body.decode("utf-8"), parse_constant=_reject_non_finite)
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"Invalid JSON: {exc}"})
+            return
+
+        if not isinstance(payload, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"ok": False, "error": "JSON request body must be an object."},
+            )
             return
 
         if path == "/api/open_external":
             try:
-                target_url = str((payload or {}).get("url") or "").strip()
-                if not target_url.startswith(("https://", "http://")):
-                    raise ValueError("Invalid URL scheme")
+                target_url = _validate_external_url(payload.get("url"))
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+                return
+            try:
                 if sys.platform.startswith("linux") and shutil.which("xdg-open"):
-                    subprocess.Popen(
+                    proc = subprocess.Popen(
                         ["xdg-open", target_url],
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
                         start_new_session=True,
                     )
+                    threading.Thread(
+                        target=proc.wait,
+                        name="xdg-open-reaper",
+                        daemon=True,
+                    ).start()
                 else:
                     webbrowser.open(target_url)
                 self._send_json(HTTPStatus.OK, {"ok": True, "result": {"opened": target_url}})
@@ -913,6 +1239,53 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/trade/search":
             try:
+                raw_filters = payload.get("filters")
+                if raw_filters is not None and not isinstance(raw_filters, dict):
+                    raise ValueError("'filters' must be a JSON object.")
+                # Support both nested `filters` object and flat filter params in the POST body.
+                reserved_top_keys = {
+                    "league",
+                    "query",
+                    "baseType",
+                    "minPrice",
+                    "maxPrice",
+                    "currency",
+                    "onlineOnly",
+                    "status",
+                    "category",
+                    "rarity",
+                    "sort",
+                    "sortBy",
+                    "limit",
+                    "filters",
+                    "statFilters",
+                    "stat_filters",
+                    "statGroupType",
+                    "stat_group_type",
+                    "statGroupMin",
+                    "stat_group_min",
+                }
+                merged_filters: dict[str, Any] = {
+                    k: v for k, v in payload.items() if k not in reserved_top_keys
+                }
+                if isinstance(raw_filters, dict):
+                    merged_filters.update(raw_filters)
+
+                stat_filters = (
+                    payload.get("statFilters")
+                    if "statFilters" in payload
+                    else payload.get("stat_filters")
+                )
+                stat_group_type = str(
+                    payload.get("statGroupType")
+                    or payload.get("stat_group_type")
+                    or "and"
+                )
+                stat_group_min = (
+                    payload.get("statGroupMin")
+                    if "statGroupMin" in payload
+                    else payload.get("stat_group_min")
+                )
                 res = self.server.economy_client.search_trade2(
                     league=str(payload.get("league") or ""),
                     query_text=str(payload.get("query") or ""),
@@ -921,10 +1294,56 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                     max_price=payload.get("maxPrice"),
                     currency=str(payload.get("currency") or ""),
                     online_only=bool(payload.get("onlineOnly", True)),
-                    sort_by=str(payload.get("sort") or "price"),
-                    limit=int(payload.get("limit") or 10),
+                    sort_by=str(payload.get("sort") or payload.get("sortBy") or "price"),
+                    limit=payload.get("limit", 10),
+                    status=str(payload.get("status") or ""),
+                    category=str(payload.get("category") or ""),
+                    rarity=str(payload.get("rarity") or ""),
+                    filters=merged_filters or None,
+                    stat_filters=stat_filters,
+                    stat_group_type=stat_group_type,
+                    stat_group_min=stat_group_min,
                 )
                 self._send_json(HTTPStatus.OK, {"ok": True, "result": res})
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+            except Exception as exc:
+                self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
+            return
+
+        if path == "/api/trade/fetch":
+            try:
+                league = str(payload.get("league") or "")
+                raw_qid = payload.get("qid") if "qid" in payload else payload.get("queryId")
+                if not isinstance(raw_qid, str) or not raw_qid.strip():
+                    raise ValueError("'qid' must be a non-empty string.")
+                qid = raw_qid.strip()
+                ids = payload.get("ids")
+                if not isinstance(ids, list):
+                    raise ValueError("'ids' must be a list of up to 10 listing ID strings.")
+                if len(ids) > 10:
+                    raise ValueError("'ids' cannot contain more than 10 listing IDs per request.")
+                if any(not isinstance(item_id, str) or not item_id.strip() for item_id in ids):
+                    raise ValueError("Every entry in 'ids' must be a non-empty string.")
+                listings = self.server.economy_client.fetch_trade_listings(
+                    league=league,
+                    qid=qid,
+                    ids=ids,
+                )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "result": {
+                            "league": league,
+                            "qid": qid,
+                            "queryId": qid,
+                            "listings": listings,
+                        },
+                    },
+                )
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
             except Exception as exc:
                 self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
             return
@@ -934,10 +1353,9 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 snap = {
                     "savedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                     "server": self.server.engine.get_debug_telemetry(),
-                    "client": payload if isinstance(payload, dict) else {},
+                    "client": payload,
                 }
-                snap_path = Path(tempfile.gettempdir()) / "plan-of-exile-debug.json"
-                snap_path.write_text(json.dumps(snap, indent=2), encoding="utf-8")
+                snap_path = _write_private_snapshot(snap)
                 self._send_json(HTTPStatus.OK, {"ok": True, "result": {"path": str(snap_path)}})
             except Exception as exc:
                 self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
@@ -977,13 +1395,6 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, rpc_resp)
             except Exception as exc:
                 self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
-            return
-
-        if not isinstance(payload, dict):
-            self._send_json(
-                HTTPStatus.BAD_REQUEST,
-                {"ok": False, "error": "JSON body must be an object with 'method' and optional 'params'."},
-            )
             return
 
         method = payload.get("method")
@@ -1057,14 +1468,8 @@ def main(argv: list[str] | None = None) -> int:
 
     stop_event = threading.Event()
 
-    def _handle_signal(signum: int, _frame: Any) -> None:
+    def _handle_signal(_signum: int, _frame: Any) -> None:
         if not stop_event.is_set():
-            try:
-                sig_name = signal.Signals(signum).name
-            except ValueError:
-                sig_name = str(signum)
-            sys.stderr.write(f"[studio] Received {sig_name}; shutting down...\n")
-            sys.stderr.flush()
             stop_event.set()
             engine.request_stop()
 
@@ -1086,7 +1491,9 @@ def main(argv: list[str] | None = None) -> int:
     exit_code = 0
     try:
         ready_info = engine.start()
-        sys.stderr.write(f"[studio] PoB2 engine ready: {json.dumps(ready_info)}\n")
+        sys.stderr.write(
+            f"[studio] PoB2 engine ready: {json.dumps(_sanitize_json_numbers(ready_info), allow_nan=False)}\n"
+        )
         sys.stderr.flush()
 
         if args.open and not stop_event.is_set():

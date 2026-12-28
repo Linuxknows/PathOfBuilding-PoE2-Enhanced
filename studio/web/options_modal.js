@@ -33,6 +33,8 @@
     { key: "conditionEnemyFrozen", label: "Frozen", cls: "cold" },
     { key: "conditionEnemyPoisoned", label: "Poisoned", cls: "pos" },
     { key: "conditionEnemyBleeding", label: "Bleeding", cls: "life" },
+    { key: "conditionBleedAggravated", label: "Bleed Aggravated (2×)", cls: "life" },
+    { key: "conditionEnemyMoving", label: "Enemy Moving (2× Bleed)", cls: "life" },
     { key: "conditionEnemyBlinded", label: "Blinded" },
     { key: "conditionEnemyIntimidated", label: "Intimidated" },
     { key: "conditionEnemyMaimed", label: "Maimed" },
@@ -709,11 +711,11 @@
             </div>
           `).join("")}
           <div class="om-row" style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.06)">
-            <span class="om-lbl" style="color:var(--warn)">Rage Stacks<small>1% More Attack Damage per Rage</small></span>
+            <span class="om-lbl" style="color:var(--warn)">Rage Stacks<small>1% more Melee Damage per Rage</small></span>
             <input type="number" class="om-num-sm" min="0" max="100" placeholder="0" value="${esc(rage)}" data-cfg-num="multiplierRage" />
           </div>
           <div class="om-row" style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.06)">
-            <span class="om-lbl" style="color:var(--chaos)">Withered Stacks on Enemy<small>+5% Chaos/DoT damage taken per stack (0–10)</small></span>
+            <span class="om-lbl" style="color:var(--chaos)">Withered Stacks on Enemy<small>+5% Chaos damage taken per stack (0–10)</small></span>
             <div class="om-slider-row" style="max-width:170px">
               <input type="range" id="omWitherSlider" min="0" max="10" step="1" value="${esc(wither)}" />
               <span class="om-slider-val" id="omWitherVal">${esc(wither)} / 10</span>
@@ -858,7 +860,7 @@
     let authText = "Checking Path of Exile 2 OAuth connection…";
     let authBadge = "";
     if (auth) {
-      if (auth.connected || auth.authenticated || auth.loggedIn || auth.accountName) {
+      if (auth.signedIn || auth.connected || auth.authenticated || auth.loggedIn || auth.accountName) {
         const acct = auth.accountName || auth.account || "Connected";
         authText = `Signed in as ${acct}`;
         authBadge = `<span style="color:var(--pos);font-weight:600">● Connected</span>`;
@@ -1047,6 +1049,7 @@
   function open(tabName) {
     if (!om.initialized) init();
     om.isOpen = true;
+    om.configData = null;
     om.exportData = null;
     const st = bridge().getState && bridge().getState();
     const sub = om.backdrop.querySelector("#omBuildSub");
@@ -1054,7 +1057,6 @@
       sub.textContent = `${st.buildName || "Build"} · Rev #${st.outputRevision || 0}`;
     }
     om.backdrop.classList.remove("hidden");
-    loadConfigFromEngine();
     switchTab(tabName || om.activeTab || "config");
   }
 

@@ -21,11 +21,13 @@
         </div>
 
         <nav class="main-view-tabs" id="mainViewTabs">
-          <button class="vtab active" data-view="equipment">Equipment</button>
-          <button class="vtab" data-view="skills">Skills &amp; Weapons</button>
-          <button class="vtab" data-view="tree">Passive Tree</button>
-          <button class="vtab" data-view="calcs">Calcs &amp; Notes</button>
-          <button class="vtab" data-view="economy">Trade &amp; Economy</button>
+          <button class="vtab active" data-view="equipment" title="Equipment Paper Doll, Roll &amp; Socket Editor, Gear Catalog, Runes &amp; Stash">Equipment</button>
+          <button class="vtab" data-view="skills" title="Skills &amp; Weapons — Active Gems, Support Cutter, Combo Full DPS &amp; Spirit">Skills</button>
+          <button class="vtab" data-view="tree" title="Official PoE 2 Passive Skill Tree, Ascendancies &amp; Suggested Nodes">Tree</button>
+          <button class="vtab" data-view="calcs" title="Calculations Breakdown, Stat Scaling Weights, Tree Jewels &amp; Build Notes">Calcs</button>
+          <button class="vtab" data-view="archetypes" title="PoE 2 1.0 Build Archetypes, Skill Synergies &amp; Starter Templates">Archetypes</button>
+          <button class="vtab" data-view="trade" title="Live PoE 2 Trade Market — Full In-Game Filters, Stat Search &amp; Sorting">Trade</button>
+          <button class="vtab" data-view="economy" title="Live PoE 2 Currency &amp; Market Economy (poe.ninja)">Economy</button>
         </nav>
 
         <div class="control-group">
@@ -69,12 +71,16 @@
       <!-- LEFT COLUMN: Live Character Sheet & Gap Alerts -->
       <aside class="col-left panel">
         <div class="char-banner">
-          <div id="charTitle" class="char-name">Loading Build…</div>
+          <div class="char-banner-top">
+            <div id="charTitle" class="char-name">Loading Build…</div>
+            <button id="btnPinBaseline" class="poe-btn xs pin-btn" type="button" title="Pin current character stats as a baseline to track cumulative changes across multiple gear, gem, or tree edits">📌 Pin</button>
+          </div>
           <div id="charMeta" class="char-meta">Level —</div>
-          <div class="combat-bar" title="Toggle Enemy Distance (Presence) & Boss tier for conditional mods like Lioneye's Glare">
+          <div class="combat-bar" title="Toggle Enemy Distance (Presence), Boss tier & Aggravated Bleed (2×)">
             <button id="btnRangeClose" class="poe-btn xs seg" data-dist="20">In Presence (2m)</button>
             <button id="btnRangeFar" class="poe-btn xs seg" data-dist="60">Ranged (6m)</button>
             <button id="btnBossToggle" class="poe-btn xs seg" title="Toggle Pinnacle Boss resistances/stats">Boss</button>
+            <button id="btnBleedAggToggle" class="poe-btn xs seg bleed-agg" style="display:none" title="Toggle Aggravated / Moving Bleed (2× Bleed DPS)">Aggravated</button>
           </div>
         </div>
 
@@ -97,6 +103,49 @@
             <span>Combined: <b id="kpiDpsVal">—</b> <span id="kpiDpsDelta"></span></span>
             <span>Avg Hit: <b id="kpiAvgHitVal">—</b></span>
           </div>
+
+          <!-- Live AoE / Pack Clear Damage Calculator -->
+          <div id="aoeCalcCard" class="aoe-calc-card">
+            <div class="aoe-head">
+              <span class="aoe-title">AoE / Pack Damage</span>
+              <span id="aoeTargetsBadge" class="aoe-targets-pill" title="Effective enemies hit in pack (capped by skill reach)">—</span>
+            </div>
+            <div class="aoe-main-row">
+              <div class="aoe-metric">
+                <div class="aoe-val-row">
+                  <span id="kpiAoeVal" class="aoe-big-val">—</span>
+                  <span id="kpiAoeDelta" class="kpi-delta"></span>
+                </div>
+                <div class="aoe-sub-line">
+                  <span>Per Use: <b id="kpiAoePerUseVal">—</b></span>
+                  <span id="aoeSplitText"></span>
+                </div>
+              </div>
+              <div id="aoeRingWrap" class="aoe-ring-wrap" title="Visual AoE radius & pack reach"></div>
+            </div>
+            <div class="aoe-controls">
+              <div class="aoe-presets" title="Enemies in pack">
+                <span class="aoe-ctrl-lbl">Pack</span>
+                <button class="aoe-pill-btn" data-aoe-pack="3">3</button>
+                <button class="aoe-pill-btn" data-aoe-pack="5">5</button>
+                <button class="aoe-pill-btn" data-aoe-pack="8">8</button>
+                <button class="aoe-pill-btn" data-aoe-pack="15">15</button>
+                <input id="aoePackSlider" class="aoe-slider" type="range" min="1" max="30" value="8" />
+                <span id="aoePackNum" class="aoe-num">8</span>
+              </div>
+              <div class="aoe-overlap-row" title="Overlapping AoEs hitting each enemy (e.g. stacked Lightning Rods, Gas Arrow clouds, Rain of Arrows)">
+                <span class="aoe-ctrl-lbl">Overlap</span>
+                <div class="aoe-stepper">
+                  <button id="btnAoeOverlapDec" class="aoe-step-btn" type="button">−</button>
+                  <span id="aoeOverlapVal" class="aoe-num">1×</span>
+                  <button id="btnAoeOverlapInc" class="aoe-step-btn" type="button">+</button>
+                </div>
+                <span id="aoeCovLine" class="aoe-cov-line"></span>
+              </div>
+            </div>
+            <div id="aoeTagsRow" class="aoe-tags"></div>
+          </div>
+
           <div id="offenceRows" class="kv-list" style="margin-top:6px"></div>
         </div>
 
@@ -113,7 +162,7 @@
           </div>
           <div class="vitals-row" style="margin-top:6px">
             <div class="vital-pill mana"><span class="vl">Mana</span><span id="statMana" class="vv">—</span></div>
-            <div class="vital-pill spirit"><span class="vl">Spirit</span><span id="statSpirit" class="vv">—</span></div>
+            <div class="vital-pill spirit clickable" id="vitalSpiritPill" role="button" tabindex="0" title="Click to inspect Spirit reservation breakdown"><span class="vl">Spirit ▾</span><span id="statSpirit" class="vv">—</span></div>
           </div>
           <div class="attrs-row">
             <div class="attr-chip str" id="attrStr">STR <b>—</b></div>
@@ -133,21 +182,27 @@
           </div>
         </div>
 
+        <!-- Live Actionable Build Alerts / Gap Solver -->
+        <div class="stat-section" id="alertsSection">
+          <div class="section-title">Build Alerts &amp; Gaps</div>
+          <div id="alertsList" class="alerts-list"></div>
+        </div>
+
         <div class="stat-section">
           <div class="section-title">Max Hits Taken &amp; Speed</div>
           <div id="defenceRows" class="kv-list"></div>
         </div>
 
-        <!-- Original PoB2 Complete Character & Skill Stats -->
-        <div class="stat-section" id="pobFullStatsSection">
-          <div class="section-title">Complete PoB2 Stats</div>
-          <div id="pobDisplayRows" class="kv-list pob-display-rows"></div>
-        </div>
-
-        <!-- Live Build Alerts / Gap Solver -->
-        <div class="stat-section">
-          <div class="section-title">Build Alerts &amp; Gaps</div>
-          <div id="alertsList" class="alerts-list"></div>
+        <!-- Original PoB2 Complete Character & Skill Stats (Collapsible Accordion) -->
+        <div class="stat-section pob-accordion" id="pobFullStatsSection">
+          <button type="button" id="pobStatsAccordionBtn" class="pob-acc-head" aria-expanded="false">
+            <span class="section-title" style="margin:0">Complete PoB2 Stats</span>
+            <span class="pob-acc-meta"><span id="pobStatsRowCount"></span> <span id="pobStatsChevron">▸</span></span>
+          </button>
+          <div id="pobStatsBody" class="pob-acc-body hidden">
+            <input id="pobStatsFilter" class="poe-input sm pob-stats-filter" type="text" placeholder="Filter PoB2 stats (e.g. crit, bleed, regen)…" />
+            <div id="pobDisplayRows" class="kv-list pob-display-rows"></div>
+          </div>
         </div>
       </aside>
 
@@ -193,36 +248,16 @@
           </div>
         </div>
 
-        <!-- BOTTOM: 1:1 PoE 2 Inventory Grid (Default) + Live Item Inspector Tab -->
+        <!-- BOTTOM: Dedicated Full-Space Live Roll & Socket Editor -->
         <div class="panel inspector-panel" id="inspectorPanel">
-          <div class="center-subtabs" id="centerSubTabs">
-            <div class="center-subtabs-left">
-              <button class="ctab active" data-ctab="inventory">Inventory <span id="invCountBadge" class="tab-count">0</span></button>
-              <button class="ctab" data-ctab="inspector">Item Inspector <span id="inspTabItemName" class="ctab-item-hint"></span></button>
-            </div>
-            <div class="center-subtabs-right" id="invToolbar">
-              <input id="invSearchInput" class="poe-input xs inv-search" type="text" placeholder="Filter inventory…" />
-              <label class="poe-check inv-chk" title="Also show items currently equipped on the paper doll">
-                <input type="checkbox" id="chkInvShowEquipped" />
-                <span>Equipped</span>
-              </label>
-            </div>
+          <div class="panel-header roll-editor-hdr">
+            <div class="panel-title">Roll &amp; Socket Editor <span id="inspTabItemName" class="ctab-item-hint"></span></div>
+            <span class="hint">Click any equipped slot above or Stash item to edit sockets, runes &amp; mod rolls</span>
           </div>
 
-          <!-- TAB 1 (DEFAULT): 1:1 Path of Exile 2 Backpack Inventory Grid -->
-          <div id="ctab-inventory" class="center-pane active">
-            <div class="inv-grid-wrap" id="invGridWrap">
-              <div class="inv-grid" id="invGrid"></div>
-            </div>
-            <div class="inv-footer-hint">
-              Drag items <b>up</b> to equip · Drag equipped gear <b>down here</b> to unequip · Double-click any item to edit sockets &amp; rolls
-            </div>
-          </div>
-
-          <!-- TAB 2: Live Item Inspector — Drag-and-Drop Sockets + Manual (min-max) Roll Sliders -->
-          <div id="ctab-inspector" class="center-pane">
+          <div id="ctab-inspector" class="center-pane active">
           <div id="inspectorEmpty" class="inspector-empty">
-            Select any equipped slot above (or an item in your Inventory) to slot Runes / Soul Cores and adjust mod rolls with live (min–max) ranges.
+            Select any equipped slot above (or an item in My Stash) to slot Runes / Soul Cores and adjust mod rolls with live (min–max) ranges.
           </div>
 
           <div id="inspectorBody" class="inspector-body hidden">
@@ -239,6 +274,7 @@
                 <span id="inspSetBadge" class="type-pill">Type</span>
                 <span id="inspReqLvl" class="req-pill">Req Lv 1</span>
                 <span id="inspIlvl" class="ilvl-pill">iLvl 80</span>
+                <button id="btnInspTrade" class="poe-btn sm" type="button" title="Search Live PoE 2 Trade Market for this item">⚖ Trade</button>
                 <button id="btnUnequipItem" class="poe-btn sm danger">Unequip</button>
               </div>
             </div>
@@ -314,7 +350,7 @@
               <button class="pill" data-source="UNIQUES">Uniques</button>
               <button class="pill" data-source="RARES">Crafted Rares</button>
               <button class="pill" data-source="BASES">Bases</button>
-              <button class="pill" data-source="ALL_BASES">All + Bases</button>
+              <button class="pill" data-source="ALL_PLUS_BASES">All + Bases</button>
             </div>
             <div class="filter-row">
               <input id="catalogSearch" class="poe-input" type="text" placeholder="Search items, sets, or mods…" />
@@ -322,9 +358,10 @@
             </div>
             <div class="filter-row sub">
               <select id="catalogSortSelect" class="poe-select sm">
-                <option value="score">Sort: Overall Score</option>
+                <option value="score">Sort: Best for Build</option>
+                <option value="bleedDps">Sort: Bleed DPS %</option>
+                <option value="dotDps">Sort: DoT (Bleed / Poison / Ignite)</option>
                 <option value="hitDps">Sort: Hit DPS %</option>
-                <option value="dotDps">Sort: DoT / Poison / Bleed</option>
                 <option value="dps">Sort: Combined DPS %</option>
                 <option value="life">Sort: Max Life</option>
                 <option value="armour">Sort: Armour</option>
@@ -337,7 +374,7 @@
                 <option value="reqLevelDesc">Sort: Req Level (High→Low)</option>
                 <option value="name">Sort: Name A–Z</option>
               </select>
-              <button id="btnScoreCatalog" class="poe-btn sm gold" title="Run live PoB2 calculation to score DPS & EHP deltas for this slot">⚡ Score Live</button>
+              <span id="catalogArchetypeBadge" class="arch-pill" title="Auto-detected build archetype used to rank the best gear &amp; upgrades live">Auto</span>
               <label class="poe-check sm" title="Only show items your character can equip at their current level">
                 <input type="checkbox" id="chkFitMyLevel" />
                 <span id="lblFitMyLevel">My Lv</span>
@@ -365,8 +402,7 @@
               <button class="pill" data-kind="Idol">Idols</button>
             </div>
             <div class="filter-row">
-              <input id="runeSearch" class="poe-input" type="text" placeholder="Search runes, resistances, phys, spirit…" />
-              <button id="btnScoreRunes" class="poe-btn sm gold" title="Calculate exact DPS & EHP gain for every valid rune on this item">⚡ Score</button>
+              <input id="runeSearch" class="poe-input" type="text" placeholder="Search runes, resistances, phys, bleed, spirit…" />
             </div>
           </div>
           <div id="runesList" class="item-card-list"></div>
@@ -379,7 +415,16 @@
               <input id="stashSearch" class="poe-input" type="text" placeholder="Search your stash items & mods…" />
               <select id="stashTypeSelect" class="poe-select type-select"></select>
             </div>
-            <div class="hint-line">Drag any Stash item onto the Equipment Paper Doll to equip · Click to inspect sockets &amp; rolls</div>
+            <div class="filter-row sub">
+              <select id="stashSortSelect" class="poe-select sm">
+                <option value="score">Sort: Best for Build</option>
+                <option value="dps">Sort: DPS %</option>
+                <option value="ehp">Sort: EHP %</option>
+                <option value="life">Sort: Life</option>
+                <option value="name">Sort: Name</option>
+              </select>
+              <span id="stashScoreStatus" class="hint-line">Drag onto Paper Doll to equip · Click to inspect</span>
+            </div>
           </div>
           <div id="stashList" class="item-card-list"></div>
         </div>
@@ -403,6 +448,8 @@
         <div id="view-skills" class="view-pane"></div>
         <div id="view-tree" class="view-pane"></div>
         <div id="view-calcs" class="view-pane"></div>
+        <div id="view-archetypes" class="view-pane"></div>
+        <div id="view-trade" class="view-pane"><div id="tradeViewRoot" class="trade-root"></div></div>
         <div id="view-economy" class="view-pane"><div id="economyViewRoot" style="height:100%;"></div></div>
       </div> <!-- /.view-stage -->
     </main>
@@ -486,6 +533,7 @@
   <script src="/web/skills_view.js"></script>
   <script src="/web/tree_view.js"></script>
   <script src="/web/calcs_view.js"></script>
+  <script src="/web/trade_view.js"></script>
   <script src="/web/economy_view.js"></script>
   <script src="/web/options_modal.js"></script>
   <script src="/web/debug_view.js"></script>

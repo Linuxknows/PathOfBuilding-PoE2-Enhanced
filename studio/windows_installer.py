@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plan of Exile 2 — Windows Dark OSD Progress Installer
 
-Compiled into `Plan-of-Exile-2-v2.0.0-Windows.exe` via PyInstaller (`--onefile --windowed`).
+Compiled into `Plan-of-Exile-2-v2.1.0-Windows.exe` via PyInstaller (`--onefile --windowed`).
 Displays a dark obsidian-and-gold On-Screen Display (OSD) setup window that:
   - Installs Plan of Exile 2 (standalone 1:1 PoE 2 planner) into `%LOCALAPPDATA%\\Plan-of-Exile-2`
   - Offers an OPTIONAL (not mandatory) checkbox to also install Classic Path of Building (PoE2)
@@ -24,7 +24,7 @@ import zipfile
 
 APP_NAME = "Plan of Exile 2"
 CLASSIC_NAME = "Path of Building (PoE2) Enhanced"
-VERSION = "v2.0.0"
+VERSION = "v2.1.0"
 EXE_NAME = "Plan-of-Exile-2.exe"
 CLASSIC_EXE_NAME = "Path of Building-PoE2.exe"
 
