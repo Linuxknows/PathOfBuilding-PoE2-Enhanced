@@ -2,6 +2,7 @@
 """Disk-cached Path of Exile 2 item, rune & soul core artwork fetcher from poe2db.tw."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -226,7 +227,11 @@ class IconFetcher:
                         pass
                     return None
                 return dest
-            except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError):
+            except urllib.error.HTTPError as exc:
+                if exc.code in (404, 410):
+                    self._record_miss(slug)
+                return None
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError):
                 return None
 
     def resolve_icon(self, name: str, base: str, rarity: str, slot: str = "") -> Optional[Path]:

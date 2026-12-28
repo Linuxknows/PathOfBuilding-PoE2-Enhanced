@@ -171,8 +171,12 @@ class TreeAssetManager:
             if self.manifest_path.is_file():
                 try:
                     data = json.loads(self.manifest_path.read_text(encoding="utf-8"))
-                    if data.get("version") == self.VERSION and all(
-                        (self.cache_dir / f).is_file() for f in data.get("atlases", [])
+                    atlases = data.get("atlases")
+                    if (
+                        data.get("version") == self.VERSION
+                        and isinstance(atlases, list)
+                        and bool(atlases)
+                        and all(isinstance(f, str) and (self.cache_dir / f).is_file() for f in atlases)
                     ):
                         self._manifest = data
                         return data
@@ -220,7 +224,10 @@ class TreeAssetManager:
 
         mapping: dict[str, list[Any]] = {}
         for fname, group in by_file.items():
-            raw = self._decompress_dds(fname)
+            try:
+                raw = self._decompress_dds(fname)
+            except Exception:
+                continue
             for idx, key, sl, box in group:
                 try:
                     im = _extract_dds_slice(raw, sl, box)
@@ -319,35 +326,36 @@ class TreeAssetManager:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.bg_cache_dir.mkdir(parents=True, exist_ok=True)
         self._raw_cache.clear()
-
-        active_atlases, active_icons = self._pack_uniform_icons(
-            [
-                "skills_128_128_BC1.dds.zst",
-                "skills_64_64_BC1.dds.zst",
-                "skills_168_168_BC7.dds.zst",
-                "skills_172_172_BC1.dds.zst",
-                "skills_176_176_BC1.dds.zst",
-                "legion_128_128_BC1.dds.zst",
-                "legion_64_64_BC1.dds.zst",
-            ],
-            prefix="skills_active",
-            cell_size=72,
-            cols=28,
-        )
-        disabled_atlases, disabled_icons = self._pack_uniform_icons(
-            [
-                "skills-disabled_128_128_BC1.dds.zst",
-                "skills-disabled_64_64_BC1.dds.zst",
-                "skills-disabled_168_168_BC7.dds.zst",
-                "skills-disabled_172_172_BC1.dds.zst",
-                "skills-disabled_176_176_BC1.dds.zst",
-            ],
-            prefix="skills_disabled",
-            cell_size=72,
-            cols=28,
-        )
-        frame_atlases, frames = self._pack_frames_and_groups()
-        self._raw_cache.clear()
+        try:
+            active_atlases, active_icons = self._pack_uniform_icons(
+                [
+                    "skills_128_128_BC1.dds.zst",
+                    "skills_64_64_BC1.dds.zst",
+                    "skills_168_168_BC7.dds.zst",
+                    "skills_172_172_BC1.dds.zst",
+                    "skills_176_176_BC1.dds.zst",
+                    "legion_128_128_BC1.dds.zst",
+                    "legion_64_64_BC1.dds.zst",
+                ],
+                prefix="skills_active",
+                cell_size=72,
+                cols=28,
+            )
+            disabled_atlases, disabled_icons = self._pack_uniform_icons(
+                [
+                    "skills-disabled_128_128_BC1.dds.zst",
+                    "skills-disabled_64_64_BC1.dds.zst",
+                    "skills-disabled_168_168_BC7.dds.zst",
+                    "skills-disabled_172_172_BC1.dds.zst",
+                    "skills-disabled_176_176_BC1.dds.zst",
+                ],
+                prefix="skills_disabled",
+                cell_size=72,
+                cols=28,
+            )
+            frame_atlases, frames = self._pack_frames_and_groups()
+        finally:
+            self._raw_cache.clear()
 
         coords_map = self._load_dds_coords()
         bg_keys: list[str] = []

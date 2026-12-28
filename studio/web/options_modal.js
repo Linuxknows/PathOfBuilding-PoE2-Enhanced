@@ -68,6 +68,8 @@
     exportData: null,
     oauthStatus: null,
     debounceTimers: {},
+    draggingSlider: false,
+    pendingConfigRender: false,
     busy: false,
   };
 
@@ -571,11 +573,91 @@
         close();
       }
     });
+
+    const flushDeferredConfigRender = () => {
+      if (!om.isOpen || !om.pendingConfigRender) return;
+      const cfgPane = om.backdrop && om.backdrop.querySelector("#omPane-config");
+      if (!isConfigInputActive(cfgPane)) {
+        om.pendingConfigRender = false;
+        renderConfigTab();
+      }
+    };
+    const endSliderDrag = () => {
+      if (!om.draggingSlider) return;
+      om.draggingSlider = false;
+      setTimeout(flushDeferredConfigRender, 0);
+    };
+    window.addEventListener("pointerup", endSliderDrag);
+    window.addEventListener("pointercancel", endSliderDrag);
+    backdrop.querySelector("#omPane-config").addEventListener("focusout", () => {
+      setTimeout(flushDeferredConfigRender, 0);
+    });
   }
 
   function setStatus(msg) {
     const el = om.backdrop && om.backdrop.querySelector("#omStatusLine");
     if (el) el.textContent = msg;
+  }
+
+  function clearDebounceTimers() {
+    for (const k of Object.keys(om.debounceTimers)) {
+      clearTimeout(om.debounceTimers[k]);
+      delete om.debounceTimers[k];
+    }
+  }
+
+  function isConfigInputActive(pane) {
+    if (!pane) return false;
+    if (om.draggingSlider) return true;
+    const ae = document.activeElement;
+    return !!(ae && pane.contains(ae) && ae.tagName === "INPUT" && ae.type !== "checkbox");
+  }
+
+  function syncConfigPaneInPlace(pane) {
+    if (!pane || !om.configData) return;
+    const v = om.configData.values || {};
+    const ph = om.configData.placeholders || {};
+    const ae = document.activeElement;
+
+    const presLbl = pane.querySelector("#omEnemyPresLbl");
+    if (presLbl) {
+      presLbl.textContent = v.conditionEnemyInPresence ? "Inside Presence" : "Outside Presence";
+    }
+    const dist = v.enemyDistance != null ? Number(v.enemyDistance) : Number(ph.enemyDistance || 20);
+    const distSlider = pane.querySelector("#omEnemyDist");
+    const distLbl = pane.querySelector("#omEnemyDistVal");
+    if (distSlider && ae !== distSlider && !om.draggingSlider) {
+      distSlider.value = String(dist);
+    }
+    if (distLbl && (!distSlider || (ae !== distSlider && !om.draggingSlider))) {
+      distLbl.textContent = `${(dist / 10).toFixed(1)}m (${dist})`;
+    }
+    const wither = v.multiplierWitheredStackCount != null ? Number(v.multiplierWitheredStackCount) : 0;
+    const witherSlider = pane.querySelector("#omWitherSlider");
+    const witherLbl = pane.querySelector("#omWitherVal");
+    if (witherSlider && ae !== witherSlider && !om.draggingSlider) {
+      witherSlider.value = String(wither);
+    }
+    if (witherLbl && (!witherSlider || (ae !== witherSlider && !om.draggingSlider))) {
+      witherLbl.textContent = `${wither} / 10`;
+    }
+    const bossSel = pane.querySelector("#omEnemyBoss");
+    if (bossSel && ae !== bossSel) {
+      bossSel.value = v.enemyIsBoss || "None";
+    }
+    pane.querySelectorAll("[data-cfg-toggle]").forEach((btn) => {
+      const k = btn.dataset.cfgToggle;
+      btn.classList.toggle("on", Boolean(v[k]));
+    });
+    pane.querySelectorAll("[data-cfg-bool]").forEach((inp) => {
+      const k = inp.dataset.cfgBool;
+      inp.checked = Boolean(v[k]);
+    });
+    pane.querySelectorAll("[data-cfg-num]").forEach((inp) => {
+      if (ae === inp) return;
+      const k = inp.dataset.cfgNum;
+      inp.value = v[k] != null ? String(v[k]) : "";
+    });
   }
 
   async function applyConfigUpdate(key, value) {
@@ -590,8 +672,18 @@
       if (res && res.state && bridge().applyNewState) {
         bridge().applyNewState(res.state, res.delta);
       }
-      renderConfigTab();
-      renderCustomTab();
+      const cfgPane = om.backdrop && om.backdrop.querySelector("#omPane-config");
+      if (isConfigInputActive(cfgPane)) {
+        om.pendingConfigRender = true;
+        syncConfigPaneInPlace(cfgPane);
+      } else {
+        om.pendingConfigRender = false;
+        renderConfigTab();
+      }
+      const customRendered = Boolean(om.backdrop && om.backdrop.querySelector("#omCustomModsText"));
+      if (key === "customMods" || !customRendered) {
+        renderCustomTab();
+      }
       setStatus("Configuration updated live.");
     } catch (err) {
       setStatus(`Error: ${err.message || err}`);
@@ -646,7 +738,7 @@
             </select>
           </div>
           <div class="om-row">
-            <span class="om-lbl">Distance to Enemy<small>${v.conditionEnemyInPresence ? "Inside Presence" : "Outside Presence"}</small></span>
+            <span class="om-lbl">Distance to Enemy<small id="omEnemyPresLbl">${v.conditionEnemyInPresence ? "Inside Presence" : "Outside Presence"}</small></span>
             <div class="om-slider-row">
               <input type="range" id="omEnemyDist" min="0" max="120" step="5" value="${esc(dist)}" />
               <span class="om-slider-val" id="omEnemyDistVal">${esc(distM)}m (${esc(dist)})</span>
@@ -760,6 +852,7 @@
     const distSlider = pane.querySelector("#omEnemyDist");
     const distLbl = pane.querySelector("#omEnemyDistVal");
     if (distSlider) {
+      distSlider.addEventListener("pointerdown", () => { om.draggingSlider = true; });
       distSlider.addEventListener("input", () => {
         const d = Number(distSlider.value);
         if (distLbl) distLbl.textContent = `${(d / 10).toFixed(1)}m (${d})`;
@@ -770,6 +863,7 @@
     const witherSlider = pane.querySelector("#omWitherSlider");
     const witherLbl = pane.querySelector("#omWitherVal");
     if (witherSlider) {
+      witherSlider.addEventListener("pointerdown", () => { om.draggingSlider = true; });
       witherSlider.addEventListener("input", () => {
         const w = Number(witherSlider.value);
         if (witherLbl) witherLbl.textContent = `${w} / 10`;
@@ -1027,8 +1121,13 @@
     if (target === "config" || target === "custom") {
       if (!om.configData) loadConfigFromEngine();
       else {
-        renderConfigTab();
-        renderCustomTab();
+        if (target === "config") {
+          const cfgPane = om.backdrop.querySelector("#omPane-config");
+          if (!isConfigInputActive(cfgPane)) renderConfigTab();
+        }
+        if (target === "custom" && !om.backdrop.querySelector("#omCustomModsText")) {
+          renderCustomTab();
+        }
       }
     } else if (target === "options") {
       renderOptionsTab();
@@ -1048,9 +1147,14 @@
 
   function open(tabName) {
     if (!om.initialized) init();
+    clearDebounceTimers();
+    om.draggingSlider = false;
+    om.pendingConfigRender = false;
     om.isOpen = true;
     om.configData = null;
     om.exportData = null;
+    const customPane = om.backdrop && om.backdrop.querySelector("#omPane-custom");
+    if (customPane) customPane.innerHTML = "";
     const st = bridge().getState && bridge().getState();
     const sub = om.backdrop.querySelector("#omBuildSub");
     if (sub && st) {
@@ -1061,6 +1165,9 @@
   }
 
   function close() {
+    clearDebounceTimers();
+    om.draggingSlider = false;
+    om.pendingConfigRender = false;
     om.isOpen = false;
     if (om.backdrop) om.backdrop.classList.add("hidden");
   }

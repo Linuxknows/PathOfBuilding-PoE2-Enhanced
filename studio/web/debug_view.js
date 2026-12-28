@@ -541,7 +541,13 @@
   function collectUnifiedLogs() {
     const items = [];
     const tel = getTelemetry();
-    const clientErrs = tel.clientErrors || tel.errors || [];
+    const rawClientErrs = tel.clientErrors || tel.errors || [];
+    const isNewestFirstErrs =
+      (Array.isArray(tel.errors) && rawClientErrs === tel.errors) ||
+      (rawClientErrs.length >= 2 &&
+        Number(rawClientErrs[0]?.ts || rawClientErrs[0]?.time || 0) >
+          Number(rawClientErrs[rawClientErrs.length - 1]?.ts || rawClientErrs[rawClientErrs.length - 1]?.time || 0));
+    const clientErrs = isNewestFirstErrs ? rawClientErrs.slice().reverse() : rawClientErrs;
     for (let i = 0; i < clientErrs.length; i++) {
       const e = clientErrs[i];
       const lv = String(e.level || "error").toLowerCase();
@@ -785,7 +791,7 @@
                   let pSum = r.paramsSummary || "";
                   if (!pSum && r.params) {
                     try {
-                      pSum = JSON.stringify(r.params);
+                      pSum = typeof r.params === "string" ? r.params : JSON.stringify(r.params);
                     } catch (_) {}
                   }
                   if (pSum.length > 90) pSum = pSum.slice(0, 87) + "…";
@@ -953,7 +959,8 @@
     const tel = getTelemetry();
     const srv = dv.serverLogs || {};
     const d = dv.auditData || {};
-    const rpcs = Array.isArray(tel.rpcs)
+    const hasNewestFirstRpcs = Array.isArray(tel.rpcs);
+    const rpcs = hasNewestFirstRpcs
       ? tel.rpcs
       : (Array.isArray(tel.rpcCalls) ? tel.rpcCalls : (Array.isArray(srv.recentRpcs) ? srv.recentRpcs : []));
     const slow = rpcs.filter((r) => Number(r.ms ?? r.durationMs ?? 0) > 150);
@@ -985,7 +992,8 @@
 
     if (slow.length > 0) {
       out.push(`## Slow RPC Calls (>150ms)`);
-      slow.slice(-25).forEach((r) => out.push(`- \`${r.method}\`: ${Number(r.ms ?? r.durationMs ?? 0).toFixed(1)} ms (${r.ok === false ? "ERR" : "OK"})`));
+      const recentSlow = hasNewestFirstRpcs ? slow.slice(0, 25) : slow.slice(-25);
+      recentSlow.forEach((r) => out.push(`- \`${r.method}\`: ${Number(r.ms ?? r.durationMs ?? 0).toFixed(1)} ms (${r.ok === false ? "ERR" : "OK"})`));
       out.push("");
     }
 
@@ -1004,8 +1012,20 @@
     return out.join("\n");
   }
 
+  function isAuditStale() {
+    const st = bridge().getState && bridge().getState();
+    if (!dv.auditData) return true;
+    if (st && (dv.auditData.buildName !== st.buildName || dv.auditData.outputRevision !== st.outputRevision)) {
+      return true;
+    }
+    return false;
+  }
+
   async function copyFullReport() {
-    if (!dv.auditData && bridge().rpc) {
+    if (!dv.serverLogs) {
+      await fetchServerLogs();
+    }
+    if (isAuditStale() && bridge().rpc) {
       await runAudit();
     }
     await copyText(buildMarkdownReport(), "Full Debug Report");
@@ -1014,13 +1034,16 @@
   async function saveDebugSnapshot() {
     setFootStatus("Saving debug snapshot…");
     try {
-      if (!dv.auditData && bridge().rpc) {
+      if (!dv.serverLogs) {
+        await fetchServerLogs();
+      }
+      if (isAuditStale() && bridge().rpc) {
         try { dv.auditData = await bridge().rpc("debug_audit", {}); } catch (_) {}
       }
       const tel = getTelemetry();
       const srv = dv.serverLogs || {};
       const rpcs = Array.isArray(tel.rpcs)
-        ? tel.rpcs.slice(-200)
+        ? tel.rpcs.slice(0, 200)
         : (Array.isArray(tel.rpcCalls) ? tel.rpcCalls.slice(-200) : []);
       const payload = {
         timestamp: new Date().toISOString(),

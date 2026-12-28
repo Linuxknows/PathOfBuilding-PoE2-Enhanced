@@ -34,7 +34,8 @@ POE_API_BASE = "https://api.pathofexile.com"
 POE_TOKEN_URL = "https://www.pathofexile.com/oauth/token"
 POE_AUTH_URL = "https://www.pathofexile.com/oauth/authorize"
 POE_CLIENT_ID = "pob"
-POE_SCOPES = "account:profile account:characters account:stashes"
+POE_SCOPES = "account:profile account:leagues account:characters account:trade"
+POE_OAUTH_PORTS = (49082, 49083, 49084)
 
 MAX_IMPORT_BYTES = 5 * 1024 * 1024  # 5 MiB
 OAUTH_CALLBACK_TIMEOUT_SECONDS = 180.0
@@ -113,6 +114,10 @@ class _SafeImportRedirectHandler(urllib.request.HTTPRedirectHandler):
 _SAFE_IMPORT_OPENER = urllib.request.build_opener(_SafeImportRedirectHandler())
 
 
+class _ReusableOAuthHTTPServer(HTTPServer):
+    allow_reuse_address = True
+
+
 class PoEImporter:
     def __init__(self, settings_xml: Path) -> None:
         self.settings_xml = settings_xml
@@ -151,56 +156,53 @@ class PoEImporter:
 
     def _save_tokens(self, token: str, refresh_token: str, expiry: int, account_name: str | None = None) -> None:
         with self._lock:
-            try:
-                self.settings_xml.parent.mkdir(parents=True, exist_ok=True)
-                if self.settings_xml.is_file():
-                    raw = self.settings_xml.read_text(encoding="utf-8")
-                    try:
-                        tree = ET.fromstring(raw)
-                    except ET.ParseError:
-                        tree = ET.fromstring("<PathOfBuilding><Accounts/></PathOfBuilding>")
-                else:
-                    tree = ET.fromstring("<PathOfBuilding><Accounts/></PathOfBuilding>")
-
-                acc = tree.find("Accounts")
-                if acc is None:
-                    acc = ET.SubElement(tree, "Accounts")
-                acc.attrib["lastToken"] = token
-                if refresh_token:
-                    acc.attrib["lastRefreshToken"] = refresh_token
-                acc.attrib["tokenExpiry"] = str(int(expiry))
-                if account_name:
-                    acc.attrib["lastAccountName"] = account_name
-                acc.attrib["lastRealm"] = "poe2"
-
-                xml_bytes = ET.tostring(tree, encoding="utf-8", xml_declaration=True)
-                tmp_path = (
-                    self.settings_xml.parent
-                    / f".{self.settings_xml.name}.{os.getpid()}.{threading.get_ident()}.tmp"
-                )
-                fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            self.settings_xml.parent.mkdir(parents=True, exist_ok=True)
+            if self.settings_xml.is_file():
+                raw = self.settings_xml.read_text(encoding="utf-8")
                 try:
-                    try:
-                        os.fchmod(fd, 0o600)
-                    except (AttributeError, OSError):
-                        pass
-                    with os.fdopen(fd, "wb") as f:
-                        f.write(xml_bytes)
-                        f.flush()
-                        os.fsync(f.fileno())
-                    try:
-                        os.chmod(tmp_path, 0o600)
-                    except OSError:
-                        pass
-                    os.replace(tmp_path, self.settings_xml)
-                except Exception:
-                    try:
-                        tmp_path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
-                    raise
+                    tree = ET.fromstring(raw)
+                except ET.ParseError:
+                    tree = ET.fromstring("<PathOfBuilding2><Accounts/></PathOfBuilding2>")
+            else:
+                tree = ET.fromstring("<PathOfBuilding2><Accounts/></PathOfBuilding2>")
+
+            acc = tree.find("Accounts")
+            if acc is None:
+                acc = ET.SubElement(tree, "Accounts")
+            acc.attrib["lastToken"] = token
+            if refresh_token:
+                acc.attrib["lastRefreshToken"] = refresh_token
+            acc.attrib["tokenExpiry"] = str(int(expiry))
+            if account_name:
+                acc.attrib["lastAccountName"] = account_name
+            acc.attrib["lastRealm"] = "poe2"
+
+            xml_bytes = ET.tostring(tree, encoding="utf-8", xml_declaration=True)
+            tmp_path = (
+                self.settings_xml.parent
+                / f".{self.settings_xml.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+            )
+            fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                try:
+                    os.fchmod(fd, 0o600)
+                except (AttributeError, OSError):
+                    pass
+                with os.fdopen(fd, "wb") as f:
+                    f.write(xml_bytes)
+                    f.flush()
+                    os.fsync(f.fileno())
+                try:
+                    os.chmod(tmp_path, 0o600)
+                except OSError:
+                    pass
+                os.replace(tmp_path, self.settings_xml)
             except Exception:
-                pass
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
 
     def get_auth_status(self) -> dict[str, Any]:
         t = self._read_tokens()
@@ -213,14 +215,14 @@ class PoEImporter:
             "hasRefresh": bool(t["refreshToken"]),
         }
 
-    def _ensure_valid_token(self) -> str:
+    def _ensure_valid_token(self, force_refresh: bool = False) -> str:
         with self._lock:
             t = self._read_tokens()
             token = t["token"]
             refresh = t["refreshToken"]
             expiry = t["expiry"]
 
-            if token and (expiry == 0 or time.time() < expiry - 60):
+            if not force_refresh and token and (expiry == 0 or time.time() < expiry - 60):
                 return token
 
             if refresh:
@@ -246,19 +248,20 @@ class PoEImporter:
                             raise RuntimeError("OAuth token response exceeded size limit.")
                         body = json.loads(raw.decode("utf-8"))
                     new_tok = body.get("access_token") or ""
+                    if not new_tok:
+                        raise RuntimeError("OAuth refresh response missing access_token.")
                     new_ref = body.get("refresh_token") or refresh
                     exp_in = int(body.get("expires_in") or 3600)
-                    if new_tok:
-                        self._save_tokens(new_tok, new_ref, int(time.time()) + exp_in, body.get("username"))
-                        return new_tok
+                    self._save_tokens(new_tok, new_ref, int(time.time()) + exp_in, body.get("username"))
+                    return new_tok
                 except Exception as exc:
                     raise RuntimeError(f"PoE OAuth token refresh failed ({exc}). Please sign in again.") from exc
 
             raise RuntimeError("Not signed in to Path of Exile. Click 'Sign in with Path of Exile' first.")
 
     # ---------------- Official PoE 2 Character API ----------------
-    def _api_get(self, endpoint: str) -> dict[str, Any]:
-        token = self._ensure_valid_token()
+    def _api_get(self, endpoint: str, _retried: bool = False) -> dict[str, Any]:
+        token = self._ensure_valid_token(force_refresh=_retried)
         url = f"{POE_API_BASE}{endpoint}"
         req = urllib.request.Request(
             url,
@@ -277,6 +280,8 @@ class PoEImporter:
         except urllib.error.HTTPError as exc:
             body = exc.read(400).decode("utf-8", "ignore")[:300]
             if exc.code == 401:
+                if not _retried and self._read_tokens().get("refreshToken"):
+                    return self._api_get(endpoint, _retried=True)
                 raise RuntimeError("Path of Exile session expired (401). Please click 'Sign in with Path of Exile'.") from exc
             raise RuntimeError(f"Path of Exile API error {exc.code}: {body or exc.reason}") from exc
         except urllib.error.URLError as exc:
@@ -376,13 +381,14 @@ class PoEImporter:
                     return
 
                 port = self.server.server_address[1]
-                redirect_uri = f"http://localhost:{port}/"
+                redirect_uri = f"http://localhost:{port}"
                 form = urllib.parse.urlencode(
                     {
                         "client_id": POE_CLIENT_ID,
                         "grant_type": "authorization_code",
                         "code": code,
                         "redirect_uri": redirect_uri,
+                        "scope": POE_SCOPES,
                         "code_verifier": verifier,
                     }
                 ).encode("utf-8")
@@ -401,6 +407,8 @@ class PoEImporter:
                             raise RuntimeError("OAuth token response exceeded size limit.")
                         tok_data = json.loads(raw.decode("utf-8"))
                     tok = tok_data.get("access_token") or ""
+                    if not tok:
+                        raise RuntimeError("OAuth response missing access_token.")
                     ref = tok_data.get("refresh_token") or ""
                     exp = int(time.time()) + int(tok_data.get("expires_in") or 3600)
                     importer._save_tokens(tok, ref, exp, tok_data.get("username"))
@@ -436,10 +444,22 @@ class PoEImporter:
                     daemon=True,
                 ).start()
 
-        # PoB's registered OAuth client accepts localhost dynamic/standard ports
-        srv = HTTPServer(("127.0.0.1", 0), OAuthCallbackHandler)
+        # Bind on GGG's registered `pob` OAuth callback ports in order
+        srv: HTTPServer | None = None
+        last_bind_err: OSError | None = None
+        for candidate_port in POE_OAUTH_PORTS:
+            try:
+                srv = _ReusableOAuthHTTPServer(("127.0.0.1", candidate_port), OAuthCallbackHandler)
+                break
+            except OSError as exc:
+                last_bind_err = exc
+        if srv is None:
+            ports_str = ", ".join(str(p) for p in POE_OAUTH_PORTS)
+            raise RuntimeError(
+                f"Could not bind Path of Exile OAuth callback on any registered port ({ports_str}): {last_bind_err}"
+            )
         port = srv.server_address[1]
-        redirect_uri = f"http://localhost:{port}/"
+        redirect_uri = f"http://localhost:{port}"
         params = urllib.parse.urlencode(
             {
                 "client_id": POE_CLIENT_ID,

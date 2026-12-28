@@ -93,8 +93,16 @@
 
   function clearAllDragHighlights() {
     document
-      .querySelectorAll(".drag-over-valid, .drag-over-invalid, .drag-over")
-      .forEach((el) => el.classList.remove("drag-over-valid", "drag-over-invalid", "drag-over"));
+      .querySelectorAll(".drag-over-valid, .drag-over-invalid, .drag-over, .drag-target-allowed, .drag-target-blocked")
+      .forEach((el) =>
+        el.classList.remove(
+          "drag-over-valid",
+          "drag-over-invalid",
+          "drag-over",
+          "drag-target-allowed",
+          "drag-target-blocked"
+        )
+      );
   }
 
   function finishDrag(performDrop, clientX, clientY) {
@@ -117,7 +125,7 @@
     const dropEl = performDrop ? document.elementFromPoint(clientX, clientY) : null;
     if (performDrop && dropEl) {
       const accepted = dispatchDragEvent(dropEl, "dragover", clientX, clientY, st.dataTransfer);
-      if (accepted || st.validDrop) {
+      if (accepted) {
         dispatchDragEvent(dropEl, "drop", clientX, clientY, st.dataTransfer);
       }
     } else if (st.lastTarget) {
@@ -125,7 +133,8 @@
     }
 
     clearAllDragHighlights();
-    dispatchDragEvent(st.source, "dragend", clientX, clientY, st.dataTransfer);
+    const dragEndTarget = st.source && st.source.isConnected ? st.source : document.body;
+    dispatchDragEvent(dragEndTarget, "dragend", clientX, clientY, st.dataTransfer);
     suppressNextClickUntil = Date.now() + 260;
   }
 
@@ -185,6 +194,11 @@
     "pointermove",
     (e) => {
       if (!pending && !active) return;
+      if ((e.buttons & 1) === 0) {
+        if (active) finishDrag(false, e.clientX, e.clientY);
+        else pending = null;
+        return;
+      }
 
       if (pending && !active) {
         const dx = e.clientX - pending.startX;
@@ -259,5 +273,10 @@
     if (e.key === "Escape" && active) {
       finishDrag(false, 0, 0);
     }
+  });
+
+  window.addEventListener("blur", () => {
+    if (active) finishDrag(false, 0, 0);
+    else pending = null;
   });
 })();

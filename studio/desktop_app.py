@@ -138,6 +138,50 @@ def _open_external_via_server(base_url: str, uri: str, gio_fallback=None) -> Non
     threading.Thread(target=_worker, name="studio-open-external", daemon=True).start()
 
 
+def _register_glib_unix_signals(glib_mod, quit_cb) -> list[int]:
+    """Register SIGINT/SIGTERM directly on the GLib main loop so idle GTK loops wake cleanly."""
+    source_ids: list[int] = []
+    unix_signal_add = None
+    try:
+        from gi.repository import GLibUnix  # type: ignore
+        unix_signal_add = getattr(GLibUnix, "signal_add", None)
+    except Exception:
+        unix_signal_add = None
+    if unix_signal_add is None:
+        unix_signal_add = getattr(glib_mod, "unix_signal_add", None)
+    if unix_signal_add is None:
+        return source_ids
+
+    def _on_unix_sig() -> bool:
+        try:
+            quit_cb()
+        except Exception:
+            pass
+        return getattr(glib_mod, "SOURCE_REMOVE", False)
+
+    for sig_name in ("SIGINT", "SIGTERM"):
+        sig = getattr(signal, sig_name, None)
+        if sig is None:
+            continue
+        try:
+            sid = unix_signal_add(glib_mod.PRIORITY_DEFAULT, sig, _on_unix_sig)
+            source_ids.append(sid)
+        except Exception:
+            pass
+    return source_ids
+
+
+def _remove_glib_sources(glib_mod, source_ids: list[int]) -> None:
+    source_remove = getattr(glib_mod, "source_remove", None)
+    if source_remove is None:
+        return
+    for sid in source_ids:
+        try:
+            source_remove(sid)
+        except Exception:
+            pass
+
+
 def run_gtk4_webkit6(url: str, on_close, register_quit=None) -> bool:
     try:
         import gi
@@ -259,7 +303,11 @@ def run_gtk4_webkit6(url: str, on_close, register_quit=None) -> bool:
     app = PoE2StudioApp()
     if register_quit is not None:
         register_quit(lambda: GLib.idle_add(app.quit))
-    app.run(None)
+    sig_sources = _register_glib_unix_signals(GLib, app.quit)
+    try:
+        app.run(None)
+    finally:
+        _remove_glib_sources(GLib, sig_sources)
     return True
 
 
@@ -363,7 +411,11 @@ def run_gtk3_webkit2(url: str, on_close, register_quit=None) -> bool:
     win.show_all()
     if register_quit is not None:
         register_quit(lambda: GLib.idle_add(Gtk.main_quit))
-    Gtk.main()
+    sig_sources = _register_glib_unix_signals(GLib, Gtk.main_quit)
+    try:
+        Gtk.main()
+    finally:
+        _remove_glib_sources(GLib, sig_sources)
     return True
 
 
@@ -374,30 +426,86 @@ def run_pywebview(url: str, on_close) -> bool:
     except Exception:
         return False
 
-    win = webview.create_window(
-        "Plan of Exile 2 — Path of Exile 2 Build Planner",
-        url=url,
-        width=1600,
-        height=960,
-        min_size=(1100, 700),
-        maximized=True,
-        background_color="#090a0d",
-        text_select=True,
-    )
     try:
-        win.events.closed += lambda: on_close()
+        win = webview.create_window(
+            "Plan of Exile 2 — Path of Exile 2 Build Planner",
+            url=url,
+            width=1600,
+            height=960,
+            min_size=(1100, 700),
+            maximized=True,
+            background_color="#090a0d",
+            text_select=True,
+        )
+        try:
+            win.events.closed += lambda: on_close()
+        except Exception:
+            pass
     except Exception:
-        pass
+        return False
+
     gui_backend = "edgechromium" if sys.platform == "win32" else ("cocoa" if sys.platform == "darwin" else None)
     try:
         webview.start(gui=gui_backend, debug=False)
+        return True
     except Exception:
-        webview.start(debug=False)
-    return True
+        if gui_backend is not None:
+            try:
+                webview.start(debug=False)
+                return True
+            except Exception:
+                return False
+        return False
+
+
+def _get_browser_app_profile_dir() -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
+        profile = base / "PlanOfExile2" / "browser-profile"
+    elif sys.platform == "darwin":
+        profile = Path.home() / "Library" / "Application Support" / "PlanOfExile2" / "browser-profile"
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+        profile = base / "PlanOfExile2" / "browser-profile"
+    try:
+        profile.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return profile
+
+
+def _wait_browser_proc(proc: subprocess.Popen, stop_event: threading.Event | None) -> bool:
+    """Poll app-mode browser alongside stop_event. Returns False if it exited in <3s (handed off)."""
+    started_at = time.monotonic()
+    try:
+        while True:
+            if stop_event is not None and stop_event.is_set():
+                if proc.poll() is None:
+                    try:
+                        proc.terminate()
+                    except OSError:
+                        pass
+                return True
+            if proc.poll() is not None:
+                return (time.monotonic() - started_at) >= 3.0
+            if stop_event is not None:
+                stop_event.wait(0.5)
+            else:
+                time.sleep(0.5)
+    except KeyboardInterrupt:
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+        return True
 
 
 def run_browser_app_fallback(url: str, stop_event: threading.Event | None = None) -> bool:
     """Fallback standalone app-mode browser window (Edge/Chrome --app) or default browser."""
+    launched_app_browser = False
+    profile_dir = _get_browser_app_profile_dir()
+
     if sys.platform == "win32":
         for exe in (
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -405,19 +513,29 @@ def run_browser_app_fallback(url: str, stop_event: threading.Event | None = None
             r"C:\Program Files\Google\Chrome\Application\chrome.exe",
         ):
             if os.path.isfile(exe):
-                proc = subprocess.Popen([exe, f"--app={url}", "--start-maximized"])
-                proc.wait()
-                return True
+                proc = subprocess.Popen(
+                    [exe, f"--app={url}", f"--user-data-dir={profile_dir}", "--start-maximized"]
+                )
+                launched_app_browser = True
+                if _wait_browser_proc(proc, stop_event):
+                    return True
+                break
     elif sys.platform == "darwin":
         for app_bin in (
             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
             "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
         ):
             if os.path.isfile(app_bin):
-                proc = subprocess.Popen([app_bin, f"--app={url}"])
-                proc.wait()
-                return True
-    webbrowser.open(url)
+                proc = subprocess.Popen(
+                    [app_bin, f"--app={url}", f"--user-data-dir={profile_dir}"]
+                )
+                launched_app_browser = True
+                if _wait_browser_proc(proc, stop_event):
+                    return True
+                break
+
+    if not launched_app_browser:
+        webbrowser.open(url)
     print(f"[Plan of Exile 2] Running at {url} — press Ctrl+C to stop.")
     try:
         while stop_event is None or not stop_event.is_set():
@@ -439,6 +557,7 @@ def main(argv: list[str] | None = None) -> int:
     httpd, engine, _http_thread, port = start_embedded_server(preferred_port)
     url = f"http://{HOST}:{port}/"
 
+    cleanup_lock = threading.Lock()
     cleaned = {"done": False}
     stop_event = threading.Event()
     ui_quit_holder = {"fn": None}
@@ -447,9 +566,10 @@ def main(argv: list[str] | None = None) -> int:
         ui_quit_holder["fn"] = fn
 
     def cleanup() -> None:
-        if cleaned["done"]:
-            return
-        cleaned["done"] = True
+        with cleanup_lock:
+            if cleaned["done"]:
+                return
+            cleaned["done"] = True
         try:
             httpd.shutdown()
             httpd.server_close()

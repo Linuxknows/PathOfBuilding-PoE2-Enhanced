@@ -92,6 +92,7 @@
 
     dragPayload: null,
     lastRev: -1,
+    lastBuildName: null,
     _supportReqSeq: 0,
     _suggestReqSeq: 0,
     _hoverKey: null,
@@ -637,6 +638,8 @@
       .sv-mpill.main-on { background: rgba(214, 165, 72, 0.24); border-color: #e6bf6a; color: #fae19e; }
       .sv-mpill.full-on { background: rgba(82, 152, 232, 0.2); border-color: rgba(110, 178, 255, 0.68); color: #9cd0ff; }
       .sv-mpill.wset { color: #b5c3e0; border-color: #3a4460; }
+      .sv-mpill.wset.locked { opacity: 0.55; cursor: not-allowed; }
+      .sv-mpill.wset.locked:hover { border-color: #3a4460; color: #b5c3e0; }
       .sv-mpill.del { color: #e27a7a; border-color: #5b2929; background: rgba(110, 32, 32, 0.25); padding: 1px 4px; }
       .sv-mpill.del:hover { background: #7a2626; border-color: #e05a5a; color: #fff; }
 
@@ -1022,6 +1025,8 @@
       .sv-itog.en-off { background: rgba(185, 62, 62, 0.2); border-color: rgba(215, 82, 82, 0.6); color: #f59c9c; }
       .sv-itog.full-on { background: rgba(74, 146, 232, 0.2); border-color: rgba(108, 178, 255, 0.68); color: #a6d4ff; }
       .sv-itog.wset { color: #c4d2ef; border-color: #424d6b; }
+      .sv-itog.wset.locked { opacity: 0.55; cursor: not-allowed; }
+      .sv-itog.wset.locked:hover { border-color: #424d6b; color: #c4d2ef; }
       .sv-itog.del { border-color: #6b2b2b; color: #f59c9c; }
       .sv-itog.del:hover { background: #5a1f1f; border-color: #e05a5a; color: #fff; }
 
@@ -1524,8 +1529,8 @@
 
   function isSpiritSkill(g) {
     if (!g) return false;
+    if (typeof g.isSpirit === "boolean") return g.isSpirit;
     if (
-      g.isSpirit ||
       g.isSpiritGem ||
       g.category === "spirit" ||
       Number(g.spiritCost || g.spiritReserved || g.reservation || 0) > 0
@@ -1535,7 +1540,7 @@
     const ag = g.activeGem;
     if (ag && Number(ag.spiritCost || 0) > 0) return true;
     const tags = g.tags || ag?.tags || [];
-    return tags.some((t) => /spirit|persistent|buff|aura|herald/i.test(String(t)));
+    return tags.some((t) => /spirit|persistent|aura|herald/i.test(String(t)));
   }
 
   function getGemAttrClass(obj) {
@@ -1579,6 +1584,7 @@
       activeSkills.forEach((a) => {
         const aIdx = Number(a.index || 1);
         const sSets = Array.isArray(a.statSets) && a.statSets.length > 1 ? a.statSets : null;
+        const parts = Array.isArray(a.parts) && a.parts.length > 1 ? a.parts : null;
         if (sSets) {
           sSets.forEach((ss) => {
             const ssIdx = Number(ss.index || 1);
@@ -1587,6 +1593,18 @@
               label: `${a.name} — ${ss.label}`,
               shortLabel: ss.label || a.name,
               selected: aIdx === curActiveIdx && ssIdx === Number(a.selectedStatSet || 1),
+            });
+          });
+        } else if (parts) {
+          const selP = Number(a.selectedPart || 1);
+          parts.forEach((p) => {
+            const pIdx = Number(p.index || 1);
+            const pLbl = p.name || p.label || `Part ${pIdx}`;
+            opts.push({
+              value: `a:${aIdx}|s:1|p:${pIdx}`,
+              label: `${a.name || `Skill ${aIdx}`} — ${pLbl}`,
+              shortLabel: pLbl,
+              selected: aIdx === curActiveIdx && pIdx === selP,
             });
           });
         } else {
@@ -1704,8 +1722,8 @@
 
     const manaCost = pick(g.manaCost, st.manaCost);
     const manaCostPerSec = pick(
-      g.manaCostPerSec,
-      st.manaCostPerSec,
+      g.manaPerSec ?? g.manaCostPerSec,
+      st.manaPerSec ?? st.manaCostPerSec,
       manaCost > 0 && speed > 0 ? manaCost * speed : 0
     );
     const lifeCost = pick(g.lifeCost, st.lifeCost);
@@ -1894,8 +1912,9 @@
         fmt: (x) => `${x > 0 ? "+" : ""}${Math.round(x)}`,
       });
     }
-    if (delta.manaCostPerSec != null && Math.abs(Number(delta.manaCostPerSec)) >= 0.2) {
-      pushSigned(delta.manaCostPerSec, delta.manaCostPerSecPct, "Mana Cost/sec", {
+    const mps = delta.manaPerSec ?? delta.manaCostPerSec;
+    if (mps != null && Math.abs(Number(mps)) >= 0.2) {
+      pushSigned(mps, delta.manaPerSecPct ?? delta.manaCostPerSecPct, "Mana Cost/sec", {
         invert: true,
         minAbs: 0.2,
         fmt: (x) => `${x > 0 ? "+" : ""}${x.toFixed(1)}/s`,
@@ -2193,7 +2212,11 @@
               <button class="sv-mpill ${enabled ? "on" : "off"}" data-sv-enable="${idx}" title="Enable or disable skill">${enabled ? "ON" : "OFF"}</button>
               <button class="sv-mpill ${g.isMain ? "main-on" : ""}" data-sv-main="${idx}" title="Set as Main Skill">${g.isMain ? "★ Main" : "Main"}</button>
               <button class="sv-mpill ${fullDps ? "full-on" : ""}" data-sv-fulldps="${idx}" title="Include in Full DPS">Full</button>
-              <button class="sv-mpill wset" data-sv-wset="${idx}" title="Cycle Weapon Set (Both / Set I / Set II)">${esc(wsLbl)}</button>
+              ${
+                g.weaponSetLocked
+                  ? `<button class="sv-mpill wset locked" disabled title="Locked to weapon slot">${esc(wsLbl)}</button>`
+                  : `<button class="sv-mpill wset" data-sv-wset="${idx}" title="Cycle Weapon Set (Both / Set I / Set II)">${esc(wsLbl)}</button>`
+              }
               ${!isWeapon ? `<button class="sv-mpill del" data-sv-del="${idx}" title="Delete Skill">✕</button>` : ""}
             </div>
           </div>
@@ -2271,10 +2294,7 @@
     }
 
     // Refresh Spirit popover if currently open
-    const spPop = document.getElementById("svSpiritPopover");
-    if (spPop && !spPop.classList.contains("hidden")) {
-      renderSpiritPopoverContent(spPop);
-    }
+    refreshSpiritPopover();
 
     if (!groups.length) {
       boardEl.innerHTML = `<div class="sv-empty-note">No skills loaded yet. Click <b>+ Cut New Skill</b> above to add an Active or Spirit skill gem.</div>`;
@@ -2521,7 +2541,11 @@
             <button class="sv-itog ${g.isMain ? "main-on" : ""}" data-sv-main="${idx}">${g.isMain ? "★ Main Skill" : "Set Main"}</button>
             <button class="sv-itog ${enabled ? "en-on" : "en-off"}" data-sv-enable="${idx}">${enabled ? "✓ Enabled" : "○ Disabled"}</button>
             <button class="sv-itog ${fullDps ? "full-on" : ""}" data-sv-fulldps="${idx}">${fullDps ? "★ Full DPS" : "Full DPS"}</button>
-            <button class="sv-itog wset" data-sv-wset="${idx}" title="Cycle Weapon Set">Wpn: ${esc(wsLbl)}</button>
+            ${
+              g.weaponSetLocked
+                ? `<button class="sv-itog wset locked" disabled title="Locked to weapon slot">Wpn: ${esc(wsLbl)}</button>`
+                : `<button class="sv-itog wset" data-sv-wset="${idx}" title="Cycle Weapon Set">Wpn: ${esc(wsLbl)}</button>`
+            }
             ${!isWeapon ? `<button class="sv-itog del" data-sv-del="${idx}" title="Delete Skill Group">✕ Delete</button>` : ""}
           </div>
         </div>
@@ -2945,7 +2969,9 @@
   }
 
   function renderSpiritPopoverContent(pop) {
+    const st = B().getState ? B().getState() : null;
     const stats = getBaseStats();
+    const ws = Number(st?.character?.weaponSet || 1);
     const spiritTotal = Math.round(Number(stats.spirit || 0));
     const spiritUnres = Math.round(Number(stats.spiritUnreserved ?? spiritTotal));
     const spiritUsed = Math.max(0, spiritTotal - spiritUnres);
@@ -2958,17 +2984,21 @@
         const cost = Math.round(Number(g.spiritCost ?? g.spiritReserved ?? g.reservation ?? ag?.spiritCost ?? 0));
         const isSp = isSpiritSkill(g) || cost > 0;
         if (!isSp) return null;
+        const inActiveSet = ws === 1 ? g.set1 !== false : g.set2 !== false;
         return {
           idx,
           name,
           cost,
           enabled: g.enabled !== false,
+          inActiveSet,
           wsLbl: getWeaponSetLabel(g),
         };
       })
       .filter(Boolean);
 
-    const activeReservedSum = spiritRows.filter((r) => r.enabled).reduce((acc, r) => acc + r.cost, 0);
+    const activeReservedSum = spiritRows
+      .filter((r) => r.enabled && r.inActiveSet)
+      .reduce((acc, r) => acc + r.cost, 0);
     const extraRes = Math.max(0, spiritUsed - activeReservedSum);
 
     pop.innerHTML = `
@@ -2980,8 +3010,8 @@
         ${spiritRows.length === 0
           ? `<div style="padding:10px;text-align:center;color:var(--text-muted)">No Spirit skills socketed in this build.</div>`
           : spiritRows.map((r) => `
-              <div class="sv-sp-row ${r.enabled ? "" : "off"}">
-                <span class="sv-sp-name" title="${esc(r.name)}">${esc(r.name)} <span style="font-size:9.5px;color:var(--text-muted)">(${esc(r.wsLbl)})</span></span>
+              <div class="sv-sp-row ${r.enabled && r.inActiveSet ? "" : "off"}">
+                <span class="sv-sp-name" title="${esc(r.name)}">${esc(r.name)} <span style="font-size:9.5px;color:var(--text-muted)">(${esc(r.wsLbl)})</span>${!r.inActiveSet ? ` <span style="font-size:9px;padding:0 4px;border-radius:3px;border:1px solid rgba(180,145,82,0.45);color:#d4b47c;background:rgba(180,145,82,0.12)" title="Not active on Weapon Set ${ws === 2 ? "II" : "I"}">Inactive Set</span>` : ""}</span>
                 <span class="sv-sp-cost">${r.cost > 0 ? `${r.cost} Sp` : "0 Sp"}</span>
                 <button type="button" class="sv-mpill ${r.enabled ? "on" : "off"}" data-sp-toggle-group="${r.idx}" data-sp-enabled="${r.enabled ? "1" : "0"}">${r.enabled ? "ON" : "OFF"}</button>
               </div>
@@ -2998,6 +3028,13 @@
         <span>Remaining: <b style="color:${spiritUnres < 0 ? "var(--neg)" : "var(--pos)"}">${spiritUnres}</b></span>
       </div>
     `;
+  }
+
+  function refreshSpiritPopover() {
+    const spPop = document.getElementById("svSpiritPopover");
+    if (spPop && !spPop.classList.contains("hidden")) {
+      renderSpiritPopoverContent(spPop);
+    }
   }
 
   function toggleSpiritPopover(anchorEl) {
@@ -3433,6 +3470,8 @@
       if (wsBtn) {
         e.stopPropagation();
         const gIdx = Number(wsBtn.dataset.svWset);
+        const grp = getGroups().find((g) => getGroupIdx(g) === gIdx);
+        if (grp?.weaponSetLocked) return;
         await runSkillAction({ action: "cycle_weapon_set", groupIdx: gIdx });
         return;
       }
@@ -3753,8 +3792,13 @@
     if (!sv.initialized || !sv.rootEl) return;
     hideGemTooltip();
 
+    const st = B().getState ? B().getState() : null;
     const rev = getBuildRev();
-    if (rev !== sv.lastRev) {
+    const bName = st?.buildName || null;
+    const buildChanged = Boolean(bName && sv.lastBuildName && bName !== sv.lastBuildName);
+    if (bName) sv.lastBuildName = bName;
+
+    if (rev !== sv.lastRev || buildChanged) {
       sv.lastRev = rev;
       sv.supportsCache.clear();
       sv.suggestedCache.clear();
@@ -3762,23 +3806,49 @@
       sv.suggestedLoadedKey = null;
     }
 
+    const groups = getGroups();
+    if (buildChanged || !groups.length) {
+      sv._supportReqSeq++;
+      sv._suggestReqSeq++;
+      sv.supportsLoading = false;
+      sv.suggestedLoading = false;
+      sv.compatibleSupports = [];
+      sv.suggestedSkills = [];
+      if (!groups.length) {
+        sv.selectedGroupIdx = null;
+      }
+    }
+    if (groups.length) {
+      const hasSel = groups.some((g) => getGroupIdx(g) === sv.selectedGroupIdx);
+      if (buildChanged || !hasSel) {
+        const mainGrp = groups.find((g) => g.isMain) || groups[0];
+        sv.selectedGroupIdx = getGroupIdx(mainGrp);
+        sv.selectedSocketIdx = 1;
+      }
+    }
+
     renderBoard();
     renderInspector();
     renderCutterTabsAndToolbars();
 
-    const groups = getGroups();
+    if (sv.rightMode === "cut" && (!sv.activeGemsLoaded || sv.activeGemsBeta !== sv.showBeta)) {
+      loadActiveGems(false);
+    }
+
     if (!groups.length) return;
 
-    const supKey = `${rev}:${sv.selectedGroupIdx}:${sv.selectedSocketIdx || 1}:${sv.showBeta ? 1 : 0}`;
-    if (sv.rightMode === "supports" && sv.selectedGroupIdx && sv.supportsLoadedKey !== supKey && !sv.supportsLoading) {
-      loadCompatibleSupports(sv.selectedGroupIdx, false);
+    const activeGrp = getSelectedGroup();
+    const activeGrpIdx = activeGrp ? getGroupIdx(activeGrp) : sv.selectedGroupIdx;
+    const supKey = `${rev}:${activeGrpIdx}:${sv.selectedSocketIdx || 1}:${sv.showBeta ? 1 : 0}`;
+    if (sv.rightMode === "supports" && activeGrpIdx && sv.supportsLoadedKey !== supKey) {
+      loadCompatibleSupports(activeGrpIdx, false);
     }
 
     const sugKey = `${rev}:${sv.showBeta ? 1 : 0}`;
-    if (sv.rightMode === "suggested" && sv.suggestedLoadedKey !== sugKey && !sv.suggestedLoading) {
+    if (sv.rightMode === "suggested" && sv.suggestedLoadedKey !== sugKey) {
       loadSuggestedSkills(false);
     }
   }
 
-  window.SkillsView = { init, render, toggleSpiritPopover };
+  window.SkillsView = { init, render, toggleSpiritPopover, refreshSpiritPopover };
 })();

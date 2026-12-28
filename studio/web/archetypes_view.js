@@ -42,6 +42,7 @@
     userPickedArchetype: false,
     userPickedStage: false,
     lastBuildKey: "",
+    lastBuildName: "",
     selectedId: null,
     selectedLevel: 60,
     compareIds: [],
@@ -176,8 +177,9 @@
 
     const w1Key = B()?.getActiveSlotName?.("Weapon 1") || "Weapon 1";
     const w2Key = B()?.getActiveSlotName?.("Weapon 2") || "Weapon 2";
-    const w1 = st.slots?.[w1Key]?.item || st.slots?.["Weapon 1"]?.item || null;
-    const w2 = st.slots?.[w2Key]?.item || st.slots?.["Weapon 2"]?.item || null;
+    const slotsObj = st.slots || {};
+    const w1 = ((w1Key in slotsObj) ? slotsObj[w1Key] : slotsObj["Weapon 1"])?.item || null;
+    const w2 = ((w2Key in slotsObj) ? slotsObj[w2Key] : slotsObj["Weapon 2"])?.item || null;
 
     // Collect equipped gem names for Auto-Match (handles both st.skills.groups and array form)
     const gemNames = [];
@@ -338,7 +340,10 @@
       return;
     }
 
-    const wText = `${player.w1?.type || ""} ${player.w1?.base || ""} ${player.w1?.name || ""} ${player.w2?.type || ""} ${player.w2?.base || ""}`.toLowerCase();
+    const wText = [
+      player.w1?.type, player.w1?.subType, player.w1?.typeLabel, player.w1?.baseName, player.w1?.name,
+      player.w2?.type, player.w2?.subType, player.w2?.typeLabel, player.w2?.baseName, player.w2?.name,
+    ].filter(Boolean).join(" ").toLowerCase();
     const isUnarmed = !player.w1;
     const skillLower = (player.mainSkillName || "").toLowerCase();
     const allGemsLower = new Set(player.gemNames.map((g) => g.toLowerCase()));
@@ -374,6 +379,7 @@
 
       // 2. Weapon family match (up to 20 pts)
       const wf = arch.weaponFamily.toLowerCase();
+      const isQuarterstaff = wText.includes("quarterstaff") || wText.includes("warstaff");
       if (isUnarmed && wf.includes("unarmed")) {
         pts += 20;
         reasons.push("Unarmed");
@@ -381,14 +387,14 @@
         if (wf.includes("crossbow") && wText.includes("crossbow")) { pts += 20; reasons.push("Crossbow"); }
         else if (wf.includes("bow") && !wf.includes("crossbow") && /\bbow\b/.test(wText) && !wText.includes("crossbow")) { pts += 20; reasons.push("Bow"); }
         else if (wf.includes("spear") && wText.includes("spear")) { pts += 20; reasons.push("Spear"); }
-        else if (wf.includes("quarterstaff") && wText.includes("quarterstaff")) { pts += 20; reasons.push("Quarterstaff"); }
+        else if (wf.includes("quarterstaff") && isQuarterstaff) { pts += 20; reasons.push("Quarterstaff"); }
         else if (wf.includes("sword") && wText.includes("sword")) { pts += 18; reasons.push("Sword"); }
         else if (wf.includes("mace") && wText.includes("mace")) { pts += 18; reasons.push("Mace"); }
         else if (wf.includes("shield") && wText.includes("shield")) { pts += 14; reasons.push("Shield"); }
         else if (wf.includes("dagger") && wText.includes("dagger")) { pts += 20; reasons.push("Dagger"); }
         else if (wf.includes("talisman") && wText.includes("talisman")) { pts += 20; reasons.push("Talisman"); }
         else if (wf.includes("sceptre") && wText.includes("sceptre")) { pts += 18; reasons.push("Sceptre"); }
-        else if ((wf.includes("wand") || wf.includes("staff")) && !wf.includes("quarterstaff") && (wText.includes("wand") || (wText.includes("staff") && !wText.includes("quarterstaff")))) {
+        else if ((wf.includes("wand") || wf.includes("staff")) && !wf.includes("quarterstaff") && (wText.includes("wand") || (wText.includes("staff") && !isQuarterstaff))) {
           pts += 16;
           reasons.push("Caster Weapon");
         }
@@ -1349,18 +1355,31 @@
       svg += `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="${isSel ? "#f5d89a" : "#807b70"}" font-weight="${isSel ? "700" : "500"}" font-size="10">Lv ${lv}</text>`;
     }
 
-    // Dual-line modes (Hit vs DoT, Phys vs Ele Max Hit) when NOT comparing multiple archetypes
-    const isDualSplit = !compareMode && ((kind === "off" && metric === "hitdot") || (kind === "def" && metric === "maxhit"));
+    // Dual-line modes (Hit vs DoT, Phys vs Ele Max Hit)
+    const isDualMetric = (kind === "off" && metric === "hitdot") || (kind === "def" && metric === "maxhit");
+    const isDualSplit = !compareMode && isDualMetric;
 
     if (compareMode) {
-      // Overlay all pinned Target curves in distinct colors
+      // Overlay all pinned Target curves in distinct colors (plus dashed secondary curves for dual metrics)
       pinnedSeries.forEach((ps, idx) => {
         const col = COMPARE_COLORS[idx % COMPARE_COLORS.length];
-        const dPath = ps.pts.map((p, i) => `${i === 0 ? "M" : "L"}${xOf(p.lv).toFixed(1)},${yOf(p.tg).toFixed(1)}`).join(" ");
-        svg += `<path d="${dPath}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/>`;
-        for (const p of ps.pts) {
-          const isSel = p.lv === av.selectedLevel;
-          svg += `<circle cx="${xOf(p.lv).toFixed(1)}" cy="${yOf(p.tg).toFixed(1)}" r="${isSel ? 4.2 : 2.8}" fill="${col}" stroke="#090b10" stroke-width="1"/>`;
+        const hasSecondary = isDualMetric && ps.pts.some((p) => (p.cl || 0) > 0);
+        const hasPrimary = !isDualMetric || !hasSecondary || ps.pts.some((p) => (p.tg || 0) > 0);
+        if (hasPrimary) {
+          const dPath = ps.pts.map((p, i) => `${i === 0 ? "M" : "L"}${xOf(p.lv).toFixed(1)},${yOf(p.tg).toFixed(1)}`).join(" ");
+          svg += `<path d="${dPath}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/>`;
+          for (const p of ps.pts) {
+            const isSel = p.lv === av.selectedLevel;
+            svg += `<circle cx="${xOf(p.lv).toFixed(1)}" cy="${yOf(p.tg).toFixed(1)}" r="${isSel ? 4.2 : 2.8}" fill="${col}" stroke="#090b10" stroke-width="1"/>`;
+          }
+        }
+        if (hasSecondary) {
+          const dPath2 = ps.pts.map((p, i) => `${i === 0 ? "M" : "L"}${xOf(p.lv).toFixed(1)},${yOf(p.cl).toFixed(1)}`).join(" ");
+          svg += `<path d="${dPath2}" fill="none" stroke="${col}" stroke-width="2" stroke-dasharray="5,3" stroke-opacity="0.9" stroke-linejoin="round"/>`;
+          for (const p of ps.pts) {
+            const isSel = p.lv === av.selectedLevel;
+            svg += `<circle cx="${xOf(p.lv).toFixed(1)}" cy="${yOf(p.cl).toFixed(1)}" r="${isSel ? 3.8 : 2.5}" fill="#090b10" stroke="${col}" stroke-width="1.4"/>`;
+          }
         }
       });
     } else if (isDualSplit) {
@@ -1419,13 +1438,14 @@
         </g>`;
     }
 
-    // Interactive hover columns for each stage (zero-jank hover crosshair + click-to-scrub!)
-    const colW = plotW / stages.length;
+    // Interactive hover columns for each stage (contiguous midpoint bounds across non-uniform intervals)
     svg += `<line class="av-hover-line" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="rgba(245,216,154,0.65)" stroke-width="1" stroke-dasharray="2,2" style="display:none"/>`;
     stages.forEach((lv, i) => {
       const cx = xOf(lv);
-      const rx = i === 0 ? padL : cx - colW / 2;
-      const rw = i === 0 || i === stages.length - 1 ? colW * 0.75 : colW;
+      const left = i === 0 ? padL : (xOf(stages[i - 1]) + cx) / 2;
+      const right = i === stages.length - 1 ? padL + plotW : (cx + xOf(stages[i + 1])) / 2;
+      const rx = left;
+      const rw = Math.max(1, right - left);
       svg += `<rect class="av-hit-col" data-lv="${lv}" data-cx="${cx.toFixed(1)}" x="${rx.toFixed(1)}" y="${padT}" width="${rw.toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:pointer"/>`;
     });
 
@@ -1456,7 +1476,14 @@
             const pts = extractSeriesForChart(a, kind, metric);
             const p = pts.find((x) => x.lv === lv);
             const col = COMPARE_COLORS[idx % COMPARE_COLORS.length];
-            rowsHtml += `<div class="av-tt-row"><span style="color:${col}">${esc(a.name.slice(0, 22))}</span><b>${fmtNum(p?.tg)}</b></div>`;
+            if (kind === "off" && metric === "hitdot") {
+              const secLbl = a.isMinion ? "Min" : "DoT";
+              rowsHtml += `<div class="av-tt-row"><span style="color:${col}">${esc(a.name.slice(0, 18))}</span><b>Hit ${fmtNum(p?.tg)} / ${secLbl} ${fmtNum(p?.cl)}</b></div>`;
+            } else if (kind === "def" && metric === "maxhit") {
+              rowsHtml += `<div class="av-tt-row"><span style="color:${col}">${esc(a.name.slice(0, 18))}</span><b>Phys ${fmtNum(p?.tg)} / Ele ${fmtNum(p?.cl)}</b></div>`;
+            } else {
+              rowsHtml += `<div class="av-tt-row"><span style="color:${col}">${esc(a.name.slice(0, 22))}</span><b>${fmtNum(p?.tg)}</b></div>`;
+            }
           });
         } else {
           const pts = extractSeriesForChart(primaryArch, kind, metric);
@@ -1789,9 +1816,16 @@
     const player = getPlayerSnapshot();
     const buildKey = player ? `${player.buildName}|${player.className}|${player.ascendClassName}|${player.level}|${player.mainSkillName}` : "";
 
+    let xmlSwitched = false;
     if (player) {
       scoreAllArchetypes(player);
-      if (buildKey !== av.lastBuildKey) {
+      xmlSwitched = Boolean(av.lastBuildName && player.buildName && av.lastBuildName !== player.buildName);
+      if (player.buildName) av.lastBuildName = player.buildName;
+      if (xmlSwitched) {
+        av.userPickedArchetype = false;
+        av.userPickedStage = false;
+      }
+      if (buildKey !== av.lastBuildKey || xmlSwitched) {
         av.lastBuildKey = buildKey;
         if (!av.userPickedArchetype && av.topMatches.length > 0) {
           av.selectedId = av.topMatches[0].id;
@@ -1804,6 +1838,13 @@
 
     if (!av.selectedId) av.selectedId = d.ARCHETYPES[0].id;
     const primaryArch = getArchetypeById(av.selectedId);
+    if (xmlSwitched && primaryArch && !matchesFilters(primaryArch)) {
+      av.search = "";
+      av.filterClass = "All";
+      av.filterDamage = "All";
+      av.filterWeapon = "All";
+      av.filterDefence = "All";
+    }
     const filtered = d.ARCHETYPES.filter(matchesFilters);
     const pinnedArchs = av.compareIds.map((id) => getArchetypeById(id)).filter(Boolean);
     const compareMode = pinnedArchs.length >= 2;

@@ -15,13 +15,17 @@
     rootEl: null,
     initialized: false,
     lastRev: null,
+    lastBuildName: null,
     calcs: null,
     weights: null,
     weightsKey: null,
     weightsLoading: false,
     notesText: "",
+    notesDirty: false,
     notesLoadedForBuild: null,
     loading: false,
+    _calcsSeq: 0,
+    _weightsSeq: 0,
   };
 
   function injectStyles() {
@@ -262,13 +266,19 @@
         else if (nodeId) B().locateTreeNode?.(nodeId);
       }
     });
+    cv.rootEl.querySelector("#cvNotesArea")?.addEventListener("input", (e) => {
+      cv.notesDirty = e.target.value !== cv.notesText;
+    });
     cv.rootEl.querySelector("#cvSaveNotesBtn")?.addEventListener("click", async () => {
       const text = cv.rootEl.querySelector("#cvNotesArea")?.value || "";
       try {
         await B().rpc("set_notes", { text });
         cv.notesText = text;
-        B().showToast(`<span class="txt-pos">Saved Build Notes</span>`);
-      } catch (_) {}
+        cv.notesDirty = false;
+        B().showToast(`<span class="txt-pos">Notes updated in build — click Save in top bar to write XML</span>`);
+      } catch (err) {
+        B().showToast?.(`<span class="txt-neg">Failed to update notes: ${esc(err?.message || err)}</span>`);
+      }
     });
   }
 
@@ -499,57 +509,103 @@
     const st = B().getState?.();
     const rev = st?.outputRevision ?? 0;
     const ws = st?.character?.weaponSet || 1;
-    const key = `${rev}:${ws}`;
+    const key = `${st?.buildName || ""}:${rev}:${ws}`;
     if (!force && cv.weightsKey === key && cv.weights) {
       renderStatWeights();
       return;
     }
-    if (cv.weightsLoading) return;
+    const seq = ++cv._weightsSeq;
     cv.weightsLoading = true;
     renderStatWeights();
     try {
       const res = await B().rpcQuiet("get_stat_weights", {});
+      if (seq !== cv._weightsSeq) return;
       cv.weights = res;
       cv.weightsKey = key;
     } catch (_) {
+      if (seq !== cv._weightsSeq) return;
       cv.weights = null;
       cv.weightsKey = key;
     } finally {
-      cv.weightsLoading = false;
-      renderStatWeights();
+      if (seq === cv._weightsSeq) {
+        cv.weightsLoading = false;
+        renderStatWeights();
+      }
     }
   }
 
   async function loadAll(force = false) {
-    if (!cv.initialized || cv.loading) return;
+    if (!cv.initialized) return;
     const st = B().getState?.();
     const rev = st?.outputRevision ?? 0;
     const bName = st?.buildName || "";
-    if (!force && cv.lastRev === rev && cv.calcs) {
+    const buildChanged = cv.lastBuildName !== null && cv.lastBuildName !== bName;
+    if (!force && !buildChanged && cv.lastRev === rev && cv.calcs) {
+      if (st?.stats?.aoe && cv.calcs?.offence) {
+        cv.calcs.offence.aoe = st.stats.aoe;
+      }
       renderCalcs();
       loadStatWeights(false);
       return;
     }
+    if (buildChanged) {
+      cv.notesDirty = false;
+      cv.weights = null;
+      cv.weightsKey = null;
+      cv.weightsLoading = true;
+      renderStatWeights();
+    }
+    const seq = ++cv._calcsSeq;
     cv.loading = true;
     try {
       const promises = [B().rpcQuiet("get_calcs_breakdown", {})];
-      if (force || cv.notesLoadedForBuild !== bName) {
+      const shouldFetchNotes = buildChanged || cv.notesLoadedForBuild !== bName || (force && !cv.notesDirty);
+      if (shouldFetchNotes) {
         promises.push(B().rpcQuiet("get_notes", {}));
       }
       const [calcsRes, notesRes] = await Promise.all(promises);
+      if (seq !== cv._calcsSeq) return;
       cv.calcs = calcsRes;
+      if (st?.stats?.aoe && cv.calcs?.offence && !cv.calcs.offence.aoe) {
+        cv.calcs.offence.aoe = st.stats.aoe;
+      }
       cv.lastRev = rev;
+      cv.lastBuildName = bName;
       if (notesRes != null) {
         cv.notesText = notesRes.text || "";
         cv.notesLoadedForBuild = bName;
-        const ta = cv.rootEl?.querySelector("#cvNotesArea");
-        if (ta) ta.value = cv.notesText;
+        if (buildChanged || !cv.notesDirty) {
+          cv.notesDirty = false;
+          const ta = cv.rootEl?.querySelector("#cvNotesArea");
+          if (ta) ta.value = cv.notesText;
+        }
       }
       renderCalcs();
-      loadStatWeights(force);
-    } catch (_) {
+      if (buildChanged) {
+        cv.weights = null;
+        cv.weightsKey = null;
+      }
+      loadStatWeights(force || buildChanged);
+    } catch (err) {
+      if (seq !== cv._calcsSeq) return;
+      if (buildChanged) {
+        cv.calcs = null;
+        cv.lastRev = null;
+        cv.lastBuildName = bName;
+        cv.weights = null;
+        cv.weightsKey = null;
+        cv.weightsLoading = false;
+        renderStatWeights();
+      }
+      const errHtml = `<div class="hint-line" style="color:var(--neg)">Failed to load calculation breakdown: ${esc(err?.message || err)}</div>`;
+      const offEl = cv.rootEl?.querySelector("#cvOffenceBody");
+      const defEl = cv.rootEl?.querySelector("#cvDefenceBody");
+      if (offEl) offEl.innerHTML = errHtml;
+      if (defEl) defEl.innerHTML = errHtml;
     } finally {
-      cv.loading = false;
+      if (seq === cv._calcsSeq) {
+        cv.loading = false;
+      }
     }
   }
 

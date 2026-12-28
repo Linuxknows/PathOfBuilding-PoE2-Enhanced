@@ -84,6 +84,9 @@
     groupMap: new Map(), // String(id) -> group
     allocSet: new Set(), // Set<string>
     canAllocSet: new Set(), // Set<string> (unallocated frontier adjacent to allocSet)
+    jewelMap: new Map(), // String(nodeId) -> { itemId, name, title, rarity, baseName, mods }
+    lastBuildName: null,
+    lastTreeVersion: null,
     classes: FALLBACK_CLASSES,
     hasRichClassBg: false,
     bounds: { minX: -24000, maxX: 24000, minY: -24000, maxY: 24000, span: 48000 },
@@ -128,6 +131,7 @@
     hoverIsRefund: false,
     hoverTimer: null,
     detailCache: new Map(), // `${rev}:${nodeId}` -> detail
+    detailInFlight: new Map(), // `${rev}:${nodeId}` -> Promise
     lastBuildRev: -1,
 
     // Search
@@ -943,18 +947,55 @@
     }
   }
 
-  function syncAllocFromState(explicitAllocIds = null) {
+  function syncJewelMap(jewelsObj) {
+    tv.jewelMap.clear();
+    if (!jewelsObj || typeof jewelsObj !== "object") return;
+    for (const [nid, info] of Object.entries(jewelsObj)) {
+      if (info && typeof info === "object") {
+        tv.jewelMap.set(String(nid), info);
+      }
+    }
+  }
+
+  function syncAllocFromState(explicitAllocIds = null, explicitJewels = null, explicitTreeVersion = null) {
     const st = B().getState ? B().getState() : null;
     const rev = st?.outputRevision ?? 0;
     const revChanged = rev !== tv.lastBuildRev;
-    if (revChanged) {
+    const curBuildName = st?.buildName || null;
+    const buildChanged = Boolean(curBuildName && tv.lastBuildName && curBuildName !== tv.lastBuildName);
+    if (curBuildName) tv.lastBuildName = curBuildName;
+
+    const ch = st?.character || {};
+    const tr = st?.tree || {};
+    const nextTreeVer = explicitTreeVersion || tr.treeVersion || null;
+    const treeVersionChanged = Boolean(nextTreeVer && tv.lastTreeVersion && nextTreeVer !== tv.lastTreeVersion);
+    if (nextTreeVer) tv.lastTreeVersion = nextTreeVer;
+
+    const prevClassId = tv.curClassId;
+    const nextClassId = (ch.classId != null || tr.classId != null) ? (ch.classId ?? tr.classId) : prevClassId;
+    const classChanged = prevClassId !== null && nextClassId !== null && nextClassId !== prevClassId;
+
+    if (revChanged || buildChanged || treeVersionChanged || classChanged) {
       tv.lastBuildRev = rev;
       tv.detailCache.clear();
+      tv.detailInFlight.clear();
       tv.rankCache.clear();
       tv.rankLoadedKey = null;
     }
-    const ch = st?.character || {};
-    const tr = st?.tree || {};
+    if (buildChanged || treeVersionChanged) {
+      tv.selectedNodeId = null;
+      tv.hoveredNodeId = null;
+      tv.hoverDetail = null;
+      clearPathPreview();
+      hideNodeTooltip();
+    }
+    if (buildChanged || treeVersionChanged || classChanged) {
+      tv.graphLoaded = false;
+    }
+    if (buildChanged || treeVersionChanged) {
+      tv.hasFittedInitial = false;
+    }
+
     if (ch.classId != null || tr.classId != null) tv.curClassId = ch.classId ?? tr.classId;
     if (ch.className || tr.className) tv.curClassName = ch.className || tr.className;
     if (ch.ascendClassId != null || tr.ascendClassId != null) tv.curAscId = ch.ascendClassId ?? tr.ascendClassId;
@@ -965,12 +1006,43 @@
       tv.allocSet = new Set(ids.map((id) => String(id)));
       rebuildCanAllocSet();
     }
+    if (explicitJewels !== null && explicitJewels !== undefined) {
+      syncJewelMap(explicitJewels);
+    } else if (tr.jewels && typeof tr.jewels === "object") {
+      syncJewelMap(tr.jewels);
+    } else if (buildChanged) {
+      tv.jewelMap.clear();
+    }
+    if (tv.nodes.length > 0) {
+      for (let i = 0; i < tv.nodes.length; i++) {
+        const node = tv.nodes[i];
+        if (!node.attr) continue;
+        node.name = node.baseName ?? node.name;
+        node.stats = Array.isArray(node.baseStats) ? node.baseStats.slice() : node.stats;
+        node.icon = node.baseIcon ?? "";
+        node.iconKey = node.baseIconKey ?? "";
+        node.searchBlob = `${node.name} ${node.asc} ${node.stats.join(" ")} ${node.unlockHint || ""} ${node.recipe ? node.recipe.join(" ") : ""}`.toLowerCase();
+      }
+      if (tr.attrNodes && typeof tr.attrNodes === "object") {
+        for (const [nid, info] of Object.entries(tr.attrNodes)) {
+          const node = tv.nodeMap.get(String(nid));
+          if (!node || !info) continue;
+          if (info.dn) node.name = String(info.dn);
+          if (Array.isArray(info.sd)) node.stats = info.sd.map(String);
+          if (info.icon) {
+            node.icon = String(info.icon);
+            node.iconKey = node.icon.toLowerCase();
+          }
+          node.searchBlob = `${node.name} ${node.asc} ${node.stats.join(" ")} ${node.unlockHint || ""} ${node.recipe ? node.recipe.join(" ") : ""}`.toLowerCase();
+        }
+      }
+    }
     const cls = tr.classes;
     if (Array.isArray(cls) && cls.length > 0) {
       tv.classes = normalizeClasses(cls, true);
     }
     prewarmCurrentClassBg();
-    return revChanged;
+    return { revChanged, buildChanged, treeVersionChanged, classChanged };
   }
 
   function buildArcGeometry(cx, cy, r, ax, ay, bx, by) {
@@ -1113,6 +1185,10 @@
         t,
         name,
         stats,
+        baseName: name,
+        baseStats: stats.slice(),
+        baseIcon: icon,
+        baseIconKey: iconKey,
         asc,
         start: !isArr && Boolean(rn.start),
         isAscStart: !isArr && Boolean(rn.isAscStart || rn.isAscendancyStart || t === "A"),
@@ -1202,6 +1278,12 @@
 
     if (Array.isArray(data?.allocIds)) {
       tv.allocSet = new Set(data.allocIds.map((id) => String(id)));
+    }
+    if (data?.jewels) {
+      syncJewelMap(data.jewels);
+    }
+    if (data?.treeVersion) {
+      tv.lastTreeVersion = data.treeVersion;
     }
     if (data?.classes) {
       tv.classes = normalizeClasses(data.classes, false);
@@ -1854,12 +1936,49 @@
         drawNodeFallback(ctx, n, isAlloc, isPath, isCanAlloc, invScale);
       }
 
+      // Draw glowing gem facet inside socketed Jewel Sockets so jewels stand out on the Passive Tree
+      if (n.t === "J" && isAlloc) {
+        const jw = tv.jewelMap.get(n.id);
+        if (jw) {
+          const baseLow = String(jw.baseName || "").toLowerCase();
+          const rar = String(jw.rarity || "RARE").toUpperCase();
+          let fillCol = "#facc15";
+          let edgeCol = "#fef08a";
+          if (rar === "UNIQUE") { fillCol = "#e88a3c"; edgeCol = "#fde68a"; }
+          else if (baseLow.includes("emerald")) { fillCol = "#22c55e"; edgeCol = "#bbf7d0"; }
+          else if (baseLow.includes("ruby")) { fillCol = "#ef4444"; edgeCol = "#fecaca"; }
+          else if (baseLow.includes("sapphire")) { fillCol = "#3b82f6"; edgeCol = "#bfdbfe"; }
+          else if (baseLow.includes("diamond")) { fillCol = "#e5e7eb"; edgeCol = "#ffffff"; }
+          const jr = fr * 0.56;
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(n.x, n.y - jr);
+          ctx.lineTo(n.x + jr * 0.85, n.y);
+          ctx.lineTo(n.x, n.y + jr);
+          ctx.lineTo(n.x - jr * 0.85, n.y);
+          ctx.closePath();
+          ctx.fillStyle = fillCol;
+          ctx.fill();
+          ctx.strokeStyle = edgeCol;
+          ctx.lineWidth = Math.max(1.4 * invScale, 6 * s);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, fr * 1.05, 0, PI2);
+          ctx.strokeStyle = fillCol;
+          ctx.globalAlpha = 0.72;
+          ctx.lineWidth = Math.max(1.6 * invScale, 7 * s);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
       if (isOtherAsc) {
         ctx.restore();
       }
 
       // Subtle amber lock ring + padlock badge on locked unallocated nodes when zoomed in
-      if (!isAlloc && n.locked && tv.cam.scale * s >= 0.14) {
+      const isLocked = n.asc ? (!curAscLow || n.asc.toLowerCase() !== curAscLow) : Boolean(n.locked);
+      if (!isAlloc && isLocked && tv.cam.scale * s >= 0.14) {
         ctx.save();
         ctx.beginPath();
         ctx.arc(n.x, n.y, fr * 1.06, 0, PI2);
@@ -2266,9 +2385,10 @@
     const curAscLow = (tv.curAscName && tv.curAscName !== "None") ? tv.curAscName.toLowerCase() : "";
     const isOtherAsc = Boolean(node.asc && (!curAscLow || node.asc.toLowerCase() !== curAscLow));
 
+    const nodeLocked = node.asc ? (isOtherAsc && !isAlloc) : Boolean(node.locked);
     const locked = (ui && ui.locked != null)
       ? Boolean(ui.locked)
-      : ((detail && detail.locked != null) ? Boolean(detail.locked) : Boolean(node.locked || (isOtherAsc && !isAlloc)));
+      : ((detail && detail.locked != null) ? Boolean(detail.locked) : nodeLocked);
     const isQuest = Boolean(
       ui?.isQuest ?? (ui?.kind === "quest") ?? detail?.isQuest ?? node.isQuest
     );
@@ -2336,6 +2456,15 @@
     const unlockHtml = buildUnlockInfoHtml(node, detail);
     const cascadeHtml = detail ? buildCascadingPathHtml(node, pathList, isAlloc) : "";
     const compareHtml = detail ? buildTooltipCompareHtml(detail, isAlloc, pathCost || 1) : "";
+    const socketedJewel = node.t === "J" ? tv.jewelMap.get(node.id) : null;
+    const jewelHtml = socketedJewel ? `
+      <div style="margin-top:8px;padding:7px 9px;border-radius:5px;border:1px solid rgba(208,162,79,0.45);background:rgba(16,13,10,0.9)">
+        <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.6px;color:var(--text-dim);margin-bottom:2px">Socketed Jewel</div>
+        <div class="txt-${esc(socketedJewel.rarity || "RARE")}" style="font-weight:700;font-size:12px">${esc(socketedJewel.title || socketedJewel.name)}</div>
+        ${socketedJewel.baseName ? `<div style="font-size:10.5px;color:var(--text-muted);margin-bottom:4px">${esc(socketedJewel.baseName)}</div>` : ""}
+        ${(socketedJewel.mods || []).map((m) => `<div class="tv-tt-stat" style="color:#88b8ff">${esc(m)}</div>`).join("")}
+      </div>
+    ` : "";
 
     let footHtml = "";
     if (!detail) {
@@ -2358,7 +2487,8 @@
         <div class="tv-tt-sub">${esc(typeLbl)}${asc ? ` · ${esc(asc)}` : ""}${isAlloc ? " · Allocated" : ""}</div>
       </div>
       <div class="tv-tt-body">
-        ${stats.length ? stats.map((s) => `<div class="tv-tt-stat">${esc(s)}</div>`).join("") : `<div class="tv-tt-stat" style="color:var(--text-dim)">No stat description</div>`}
+        ${stats.length ? stats.map((s) => `<div class="tv-tt-stat">${esc(s)}</div>`).join("") : (socketedJewel ? "" : `<div class="tv-tt-stat" style="color:var(--text-dim)">No stat description</div>`)}
+        ${jewelHtml}
         ${unlockHtml}
         ${cascadeHtml}
       </div>
@@ -2387,42 +2517,52 @@
   }
 
   async function fetchNodeDetail(nodeId, forHover = true) {
+    if (!tv.activated) return null;
     const strId = String(nodeId);
     const node = tv.nodeMap.get(strId);
     if (!node) return null;
 
     const rev = getBuildRev();
     const cacheKey = `${rev}:${strId}`;
-    const cached = tv.detailCache.get(cacheKey);
-    if (cached) {
-      if (forHover && tv.hoveredNodeId === strId) {
-        tv.hoverDetail = cached;
-        updatePathPreview(cached.pathIds, tv.allocSet.has(strId));
-        showNodeTooltip(node, cached, tv.lastMouseX, tv.lastMouseY);
-        if (cached.delta && B().previewDeltaOnSheet) B().previewDeltaOnSheet(cached.delta);
-      }
-      if (tv.selectedNodeId === strId) {
-        renderSelectedInspector(cached);
-      }
-      return cached;
-    }
-
-    try {
-      const rpcFn = B().rpcQuiet || B().rpc;
-      const res = await rpcFn("get_tree_node_detail", {
-        nodeId: Number.isFinite(node.numId) ? node.numId : strId,
-        previewDelta: true,
-      });
-      tv.detailCache.set(cacheKey, res);
+    const applyDetail = (res) => {
+      if (!res || !tv.activated || getBuildRev() !== rev) return;
       if (forHover && tv.hoveredNodeId === strId) {
         tv.hoverDetail = res;
-        updatePathPreview(res?.pathIds, tv.allocSet.has(strId));
+        updatePathPreview(res.pathIds, tv.allocSet.has(strId));
         showNodeTooltip(node, res, tv.lastMouseX, tv.lastMouseY);
-        if (res?.delta && B().previewDeltaOnSheet) B().previewDeltaOnSheet(res.delta);
+        if (res.delta && B().previewDeltaOnSheet) B().previewDeltaOnSheet(res.delta);
       }
       if (tv.selectedNodeId === strId) {
         renderSelectedInspector(res);
       }
+    };
+
+    const cached = tv.detailCache.get(cacheKey);
+    if (cached) {
+      applyDetail(cached);
+      return cached;
+    }
+
+    let req = tv.detailInFlight.get(cacheKey);
+    if (!req) {
+      const rpcFn = B().rpcQuiet || B().rpc;
+      req = rpcFn("get_tree_node_detail", {
+        nodeId: Number.isFinite(node.numId) ? node.numId : strId,
+        previewDelta: true,
+      }).finally(() => {
+        if (tv.detailInFlight.get(cacheKey) === req) {
+          tv.detailInFlight.delete(cacheKey);
+        }
+      });
+      tv.detailInFlight.set(cacheKey, req);
+    }
+
+    try {
+      const res = await req;
+      if (getBuildRev() !== rev) return null;
+      tv.detailCache.set(cacheKey, res);
+      if (!tv.activated) return res;
+      applyDetail(res);
       return res;
     } catch (_) {
       return null;
@@ -2440,19 +2580,24 @@
       return;
     }
     tv.detailCache.clear();
+    tv.detailInFlight.clear();
     tv.rankCache.clear();
     tv.rankLoadedKey = null;
     if (B().clearSheetPreview) B().clearSheetPreview();
-    if (r?.allocIds) {
-      syncAllocFromState(r.allocIds);
-    }
     if (r?.state) {
       B().applyNewState(r.state, r.delta);
     } else {
+      if (r?.allocIds) syncAllocFromState(r.allocIds);
       render();
     }
-    if (tv.hoveredNodeId) fetchNodeDetail(tv.hoveredNodeId, true);
-    if (tv.selectedNodeId) fetchNodeDetail(tv.selectedNodeId, false);
+    if (tv.hoveredNodeId) {
+      fetchNodeDetail(tv.hoveredNodeId, true);
+      if (tv.selectedNodeId && tv.selectedNodeId !== tv.hoveredNodeId) {
+        fetchNodeDetail(tv.selectedNodeId, false);
+      }
+    } else if (tv.selectedNodeId) {
+      fetchNodeDetail(tv.selectedNodeId, false);
+    }
     scheduleAutoRank(120);
   }
 
@@ -2469,8 +2614,13 @@
     }
     if (r?.dn) node.name = String(r.dn);
     if (Array.isArray(r?.sd)) node.stats = r.sd.map(String);
+    if (r?.icon) {
+      node.icon = String(r.icon);
+      node.iconKey = node.icon.toLowerCase();
+    }
     node.searchBlob = `${node.name} ${node.asc} ${node.stats.join(" ")} ${node.unlockHint || ""} ${node.recipe ? node.recipe.join(" ") : ""}`.toLowerCase();
     tv.detailCache.clear();
+    tv.detailInFlight.clear();
     tv.rankCache.clear();
     tv.rankLoadedKey = null;
     if (r?.state) {
@@ -2478,8 +2628,8 @@
     } else {
       render();
     }
-    if (tv.selectedNodeId === strId) fetchNodeDetail(strId, false);
     if (tv.hoveredNodeId === strId) fetchNodeDetail(strId, true);
+    else if (tv.selectedNodeId === strId) fetchNodeDetail(strId, false);
     scheduleAutoRank(120);
   }
 
@@ -2547,6 +2697,11 @@
         <span>Asc <b>${ascUsed}/${ascMax}</b></span>
       `;
     }
+    const archEl = tv.rootEl.querySelector("#tvArchetypeBadge");
+    if (archEl && ch.archetype) {
+      archEl.textContent = ch.archetype.label || ch.archetype.tag || "Auto";
+      archEl.className = `arch-pill arch-${esc(ch.archetype.id || "hit")}`;
+    }
   }
 
   function renderSelectedInspector(detailOverride = null) {
@@ -2565,6 +2720,21 @@
     const cost = detail ? (detail.pathCost ?? detail.pointCost ?? detail.points ?? (detail.pathIds ? detail.pathIds.length : 0)) : null;
     const badges = formatDeltaBadges(detail?.delta, 8);
     const unlockHtml = buildUnlockInfoHtml(node, detail);
+    const socketedJewel = node.t === "J" ? tv.jewelMap.get(node.id) : null;
+    const jewelInspHtml = socketedJewel ? `
+      <div style="margin:6px 0;padding:7px 9px;border-radius:5px;border:1px solid rgba(208,162,79,0.45);background:rgba(16,13,10,0.82)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
+          <div>
+            <div class="txt-${esc(socketedJewel.rarity || "RARE")}" style="font-weight:700;font-size:12px">${esc(socketedJewel.title || socketedJewel.name)}</div>
+            ${socketedJewel.baseName ? `<div class="hint-line" style="margin:0">${esc(socketedJewel.baseName)} · Socketed Jewel</div>` : ""}
+          </div>
+          ${socketedJewel.itemId ? `<button class="poe-btn xs gold" data-tv-inspect-item="${esc(socketedJewel.itemId)}">Inspect Jewel</button>` : ""}
+        </div>
+        <div class="tv-insp-stats" style="margin-top:4px">
+          ${(socketedJewel.mods || []).map((m) => `<div style="color:#88b8ff">${esc(m)}</div>`).join("")}
+        </div>
+      </div>
+    ` : "";
 
     let attrSwitchHtml = "";
     if (node.attr && isAlloc) {
@@ -2587,8 +2757,9 @@
         <span class="tv-insp-type ${esc(node.t)}">${esc(TYPE_LABELS[node.t] || "Passive")}</span>
       </div>
       <div class="tv-insp-stats">
-        ${stats.length ? stats.map((s) => `<div>${esc(s)}</div>`).join("") : `<div style="color:var(--text-dim)">No stat lines</div>`}
+        ${stats.length ? stats.map((s) => `<div>${esc(s)}</div>`).join("") : (socketedJewel ? "" : `<div style="color:var(--text-dim)">No stat lines</div>`)}
       </div>
+      ${jewelInspHtml}
       ${unlockHtml}
       ${attrSwitchHtml}
       ${badges.length ? `<div class="tv-insp-deltas">${badges.join("")}</div>` : ""}
@@ -2672,12 +2843,19 @@
     if (q) {
       const toks = q.split(/\s+/).filter(Boolean);
       const matchTok = (n, tok) => {
-        if (tok === "keystone") return n.t === "K" || n.searchBlob.includes("keystone");
-        if (tok === "jewel") return n.t === "J" || n.searchBlob.includes("jewel");
-        if (tok === "es") return n.searchBlob.includes("energy shield") || n.searchBlob.includes(" es ");
-        if (tok === "dot") return /damage over time|bleed|poison|ignite|ailment|damaging ailment/.test(n.searchBlob);
-        if (tok === "crit") return n.searchBlob.includes("critical") || n.searchBlob.includes("crit");
-        return n.searchBlob.includes(tok);
+        let hay = n.searchBlob;
+        if (n.t === "J") {
+          const jw = tv.jewelMap.get(n.id);
+          if (jw) {
+            hay += ` ${jw.title || ""} ${jw.name || ""} ${jw.baseName || ""} ${(jw.mods || []).join(" ")}`.toLowerCase();
+          }
+        }
+        if (tok === "keystone") return n.t === "K" || hay.includes("keystone");
+        if (tok === "jewel") return n.t === "J" || hay.includes("jewel");
+        if (tok === "es") return hay.includes("energy shield") || hay.includes(" es ");
+        if (tok === "dot") return /damage over time|bleed|poison|ignite|ailment|damaging ailment/.test(hay);
+        if (tok === "crit") return hay.includes("critical") || hay.includes("crit");
+        return hay.includes(tok);
       };
       for (let i = 0; i < tv.nodes.length; i++) {
         const n = tv.nodes[i];
@@ -2724,7 +2902,7 @@
     try {
       const data = await B().rpc("get_tree_data", {});
       normalizeGraph(data);
-      syncAllocFromState(data?.allocIds);
+      syncAllocFromState(data?.allocIds, data?.jewels, data?.treeVersion);
       renderTopOverlayBar();
       resizeCanvas();
       if (!tv.hasFittedInitial && tv.viewW > 20) {
@@ -2737,6 +2915,8 @@
         const pq = tv.pendingSearchQuery;
         tv.pendingSearchQuery = null;
         setSearch(pq);
+      } else if (tv.searchQuery.trim()) {
+        updateSearchMatches();
       }
       if (tv.pendingLocateNodeId != null) {
         const pid = tv.pendingLocateNodeId;
@@ -2754,6 +2934,7 @@
   function scheduleAutoRank(delayMs = 90, force = false) {
     clearTimeout(tv.rankTimer);
     tv.rankTimer = setTimeout(() => {
+      if (!tv.activated) return;
       runRankBestNodes(force);
     }, delayMs);
   }
@@ -2826,18 +3007,25 @@
     } catch (_) {
       return;
     }
+    const prevClassId = tv.curClassId;
+    const nextClassId = clsObj?.id ?? r?.state?.character?.classId ?? prevClassId;
+    const classChanged = prevClassId !== null && nextClassId !== null && nextClassId !== prevClassId;
     tv.detailCache.clear();
+    tv.detailInFlight.clear();
     tv.rankCache.clear();
     tv.rankLoadedKey = null;
-    if (r?.allocIds) syncAllocFromState(r.allocIds);
+    if (classChanged) {
+      tv.graphLoaded = false;
+    }
     if (r?.state) {
       B().applyNewState(r.state, r.delta);
     } else {
+      if (r?.allocIds) syncAllocFromState(r.allocIds);
       render();
     }
     prewarmCurrentClassBg();
     requestRedraw();
-    scheduleAutoRank(120, true);
+    if (!tv.graphLoading) scheduleAutoRank(120, true);
   }
 
   function toggleSuggestionsDrawer() {
@@ -3046,6 +3234,7 @@
           showNodeTooltip(hit, null, e.clientX, e.clientY);
           const targetId = hit.id;
           tv.hoverTimer = setTimeout(() => {
+            if (!tv.activated) return;
             if (tv.hoveredNodeId === targetId) {
               fetchNodeDetail(targetId, true);
             }
@@ -3158,6 +3347,12 @@
         if (id && attr) switchAttributeNode(id, attr);
         return;
       }
+      const inspItemBtn = e.target.closest("[data-tv-inspect-item]");
+      if (inspItemBtn) {
+        const itemId = Number(inspItemBtn.dataset.tvInspectItem || 0);
+        if (itemId && B().inspectItemById) B().inspectItemById(itemId);
+        return;
+      }
       const locBtn = e.target.closest("[data-tv-locate]");
       if (locBtn) {
         const id = locBtn.dataset.tvLocate;
@@ -3217,12 +3412,36 @@
 
   function render() {
     if (!tv.initialized || !tv.rootEl) return;
-    const revChanged = syncAllocFromState();
+    const { revChanged, buildChanged, treeVersionChanged, classChanged } = syncAllocFromState();
+    if (tv.activated && (!tv.graphLoaded || buildChanged || treeVersionChanged || classChanged)) {
+      loadTreeGraph(true).then(() => {
+        scheduleAutoRank(60, false);
+      });
+      return;
+    }
+    if ((buildChanged || revChanged) && tv.graphLoaded && tv.searchQuery.trim()) {
+      updateSearchMatches();
+    }
     renderTopOverlayBar();
     renderSelectedInspector();
     renderRankedList();
-    requestRedraw();
-    if (tv.activated && tv.graphLoaded && (revChanged || !tv.rankLoadedKey) && !tv.rankingLoading) {
+    if (revChanged && tv.activated && tv.graphLoaded) {
+      clearPathPreview();
+      hideNodeTooltip();
+      if (B().clearSheetPreview) B().clearSheetPreview();
+      if (tv.hoveredNodeId && tv.selectedNodeId === tv.hoveredNodeId) {
+        fetchNodeDetail(tv.hoveredNodeId, true);
+      } else {
+        if (tv.selectedNodeId) fetchNodeDetail(tv.selectedNodeId, false);
+        if (tv.hoveredNodeId) fetchNodeDetail(tv.hoveredNodeId, true);
+      }
+    }
+    if (buildChanged && tv.activated && tv.graphLoaded) {
+      centerOnBuild(true);
+    } else {
+      requestRedraw();
+    }
+    if (tv.activated && tv.graphLoaded && (revChanged || buildChanged || !tv.rankLoadedKey) && !tv.rankingLoading) {
       scheduleAutoRank(120, false);
     }
   }
@@ -3232,16 +3451,24 @@
     if (!tv.initialized) return;
     loadTreeManifest();
     resizeCanvas();
-    if (!tv.graphLoaded) {
-      loadTreeGraph(false).then(() => {
+    const { revChanged, buildChanged, treeVersionChanged, classChanged } = syncAllocFromState();
+    if (!tv.graphLoaded || buildChanged || treeVersionChanged || classChanged) {
+      loadTreeGraph(true).then(() => {
         scheduleAutoRank(60, false);
       });
     } else {
-      const revChanged = syncAllocFromState();
+      if ((buildChanged || revChanged) && tv.searchQuery.trim()) {
+        updateSearchMatches();
+      }
       renderTopOverlayBar();
-      requestRedraw();
+      renderSelectedInspector();
+      if (buildChanged) {
+        centerOnBuild(true);
+      } else {
+        requestRedraw();
+      }
       const key = `${getBuildRev()}|${tv.rankFocus}|${tv.rankRange}`;
-      if (revChanged || tv.rankLoadedKey !== key) {
+      if (revChanged || buildChanged || tv.rankLoadedKey !== key) {
         scheduleAutoRank(60, false);
       }
     }
@@ -3249,10 +3476,15 @@
 
   function onDeactivated() {
     tv.activated = false;
+    clearTimeout(tv.hoverTimer);
+    clearTimeout(tv.rankTimer);
+    tv.hoveredNodeId = null;
+    tv.previewCardNodeId = null;
     if (tv.rafId) {
       cancelAnimationFrame(tv.rafId);
       tv.rafId = null;
     }
+    clearPathPreview();
     hideNodeTooltip();
     if (B().clearSheetPreview) B().clearSheetPreview();
   }

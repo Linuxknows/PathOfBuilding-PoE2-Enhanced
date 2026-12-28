@@ -636,13 +636,8 @@ class PoBEngine:
         proc = self._proc
         if proc is not None and proc.poll() is None:
             try:
-                if proc.stdin is not None:
-                    proc.stdin.close()
-            except OSError:
-                pass
-            try:
                 proc.terminate()
-            except OSError:
+            except Exception:
                 pass
 
     def get_debug_telemetry(self) -> dict[str, Any]:
@@ -859,6 +854,8 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache_control)
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self._send_security_headers()
             self.end_headers()
             if not head_only and body:
@@ -1025,7 +1022,11 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/tree/atlas/"):
             fname = urllib.parse.unquote(path[len("/api/tree/atlas/") :])
-            atlas_path = self.server.tree_assets.get_atlas_path(fname)
+            try:
+                atlas_path = self.server.tree_assets.get_atlas_path(fname)
+            except Exception as exc:
+                self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(exc)}, head_only=head_only)
+                return
             if atlas_path is None:
                 self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"Atlas not found: {fname}"}, head_only=head_only)
                 return
@@ -1122,18 +1123,21 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             try:
                 cl = int(cl_raw) if cl_raw is not None else 0
             except ValueError:
+                self.close_connection = True
                 self._send_json(
                     HTTPStatus.BAD_REQUEST,
                     {"ok": False, "error": "Invalid Content-Length header."},
                 )
                 return
             if cl < 0 or cl > MAX_RPC_BODY_BYTES:
+                self.close_connection = True
                 self._send_json(
                     HTTPStatus.BAD_REQUEST,
                     {"ok": False, "error": f"Request body size out of range (max {MAX_RPC_BODY_BYTES} bytes)."},
                 )
                 return
             if (cl > 0 or raw_ctype) and media_type != "application/json":
+                self.close_connection = True
                 self._send_json(
                     HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
                     {"ok": False, "error": "Content-Type must be application/json."},
@@ -1157,6 +1161,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             "/api/trade/fetch",
             "/api/open_external",
         ):
+            self.close_connection = True
             self._send_json(
                 HTTPStatus.NOT_FOUND,
                 {"ok": False, "error": f"Not found: {path}"},
@@ -1165,6 +1170,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
 
         content_length_raw = self.headers.get("Content-Length")
         if content_length_raw is None:
+            self.close_connection = True
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
                 {"ok": False, "error": "Missing Content-Length header."},
@@ -1174,6 +1180,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
         try:
             content_length = int(content_length_raw)
         except ValueError:
+            self.close_connection = True
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
                 {"ok": False, "error": "Invalid Content-Length header."},
@@ -1181,6 +1188,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             return
 
         if content_length < 0 or content_length > MAX_RPC_BODY_BYTES:
+            self.close_connection = True
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
                 {"ok": False, "error": f"Request body size out of range (max {MAX_RPC_BODY_BYTES} bytes)."},
@@ -1188,8 +1196,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             return
 
         if (content_length > 0 or raw_ctype) and media_type != "application/json":
-            if content_length > 0:
-                self.close_connection = True
+            self.close_connection = True
             self._send_json(
                 HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
                 {"ok": False, "error": "Content-Type must be application/json."},
@@ -1279,7 +1286,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 stat_group_type = str(
                     payload.get("statGroupType")
                     or payload.get("stat_group_type")
-                    or "and"
+                    or ""
                 )
                 stat_group_min = (
                     payload.get("statGroupMin")

@@ -100,7 +100,7 @@ _FALLBACK_TRADE_METADATA: dict[str, Any] = {
         {"id": "flask", "text": "Any Flask"},
         {"id": "flask.life", "text": "Life Flask"},
         {"id": "flask.mana", "text": "Mana Flask"},
-        {"id": "accessory.charm", "text": "Charm"},
+        {"id": "flask.charm", "text": "Charm"},
         {"id": "map.waystone", "text": "Waystone"},
         {"id": "map.tablet", "text": "Tablet"},
         {"id": "currency", "text": "Currency"},
@@ -275,6 +275,53 @@ def _extract_min_max_field(
     return out or None
 
 
+_FRAME_RARITY_MAP: dict[int, tuple[str, str]] = {
+    0: ("NORMAL", "Normal"),
+    1: ("MAGIC", "Magic"),
+    2: ("RARE", "Rare"),
+    3: ("UNIQUE", "Unique"),
+    4: ("GEM", "Gem"),
+    5: ("CURRENCY", "Currency"),
+    9: ("RELIC", "Relic"),
+}
+
+_NAME_RARITY_MAP: dict[str, tuple[str, str]] = {
+    "normal": ("NORMAL", "Normal"),
+    "magic": ("MAGIC", "Magic"),
+    "rare": ("RARE", "Rare"),
+    "unique": ("UNIQUE", "Unique"),
+    "relic": ("RELIC", "Relic"),
+    "unique (foil)": ("RELIC", "Relic"),
+    "uniquefoil": ("RELIC", "Relic"),
+    "foil": ("RELIC", "Relic"),
+    "gem": ("GEM", "Gem"),
+    "currency": ("CURRENCY", "Currency"),
+}
+
+
+def _resolve_item_rarity(item: dict[str, Any]) -> tuple[str, str]:
+    """Return `(UPPER_RARITY, TitleRarity)` handling frameType 0 (Normal) and 9 (Relic/Foil)."""
+    raw_frame = item.get("frameType")
+    raw_rarity = str(item.get("rarity") or "").strip().lower()
+    if raw_frame is not None and not isinstance(raw_frame, bool):
+        try:
+            frame = int(raw_frame)
+        except (TypeError, ValueError):
+            frame = 2
+        if frame == 9 or (
+            frame == 3 and ("foil" in raw_rarity or "relic" in raw_rarity or bool(item.get("isRelic")))
+        ):
+            return ("RELIC", "Relic")
+        if frame in _FRAME_RARITY_MAP:
+            return _FRAME_RARITY_MAP[frame]
+    if raw_rarity:
+        if raw_rarity in _NAME_RARITY_MAP:
+            return _NAME_RARITY_MAP[raw_rarity]
+        if "foil" in raw_rarity or "relic" in raw_rarity:
+            return ("RELIC", "Relic")
+    return ("RARE", "Rare")
+
+
 def _parse_item_properties(props: list[dict[str, Any]]) -> tuple[dict[str, float], dict[str, float]]:
     """Parse item properties into normalized numeric dicts (properties, defense_fallbacks)."""
     parsed: dict[str, float] = {
@@ -288,7 +335,7 @@ def _parse_item_properties(props: list[dict[str, Any]]) -> tuple[dict[str, float
     for prop in props or []:
         if not isinstance(prop, dict):
             continue
-        pname = _clean_trade_mod(prop.get("name", "")).lower()
+        pname = _clean_trade_mod(prop.get("name", "")).rstrip(":").strip().lower()
         vals = prop.get("values") or []
         if not pname or not vals or not isinstance(vals[0], (list, tuple)) or not vals[0]:
             continue
@@ -322,8 +369,7 @@ def _parse_trade_listing(entry: dict[str, Any]) -> dict[str, Any]:
     price = listing.get("price") or {}
     acct = listing.get("account") or {}
     online = acct.get("online") or {}
-    frame = int(item.get("frameType", 2) or 2)
-    rarity_map = {0: "NORMAL", 1: "MAGIC", 2: "RARE", 3: "UNIQUE", 4: "GEM", 5: "CURRENCY"}
+    upper_rarity, _title_rarity = _resolve_item_rarity(item)
 
     req_lvl, req_str, req_dex, req_int = 0, 0, 0, 0
     for rq in item.get("requirements") or []:
@@ -387,7 +433,7 @@ def _parse_trade_listing(entry: dict[str, Any]) -> dict[str, Any]:
         "id": str(entry.get("id") or ""),
         "name": str(item.get("name") or item.get("typeLine") or ""),
         "baseType": str(item.get("baseType") or item.get("typeLine") or ""),
-        "rarity": rarity_map.get(frame, "RARE"),
+        "rarity": upper_rarity,
         "ilvl": int(item.get("ilvl") or 0),
         "reqLevel": req_lvl,
         "reqStr": req_str,
@@ -458,66 +504,145 @@ def _clean_trade_mod(mod: Any) -> str:
     return text.strip()
 
 
+def _format_trade_mod_entry(mod: Any) -> str:
+    """Clean a Trade2 mod string or dict while preserving explicit `flags` tags."""
+    text = _clean_trade_mod(mod)
+    if not text:
+        return ""
+    if isinstance(mod, dict) and isinstance(mod.get("flags"), dict):
+        prefix = "".join(
+            f"{{{fname}}}"
+            for fname, enabled in mod["flags"].items()
+            if enabled and isinstance(fname, str) and fname.isalpha() and f"{{{fname}}}" not in text
+        )
+        if prefix:
+            return f"{prefix}{text}"
+    return text
+
+
 def _trade_item_to_pob_raw(item: dict[str, Any]) -> str:
-    """Convert a live Trade2 API item JSON object into standard PoE 2 Ctrl+C / PoB2 raw text."""
-    frame = int(item.get("frameType", 2) or 2)
-    rarity_map = {0: "Normal", 1: "Magic", 2: "Rare", 3: "Unique", 4: "Gem", 5: "Currency"}
-    rarity = rarity_map.get(frame, "Rare")
+    """Convert a live Trade2 API item JSON object into PoB2 raw item text (matching TradeQueryRequests.lua)."""
+    _upper_rarity, rarity = _resolve_item_rarity(item)
     name = str(item.get("name") or "").strip()
-    base = str(item.get("baseType") or item.get("typeLine") or "").strip()
+    type_line = str(item.get("typeLine") or item.get("baseType") or "").strip()
 
     lines = [f"Rarity: {rarity}"]
     if name:
         lines.append(name)
-    if base:
-        lines.append(base)
-    lines.append("--------")
+    if type_line:
+        lines.append(type_line)
 
-    # Properties (Quality, Armour, Evasion, ES, Physical/Elemental Damage, APS, Crit)
-    props = item.get("properties") or []
-    prop_lines: list[str] = []
-    for p in props:
-        pname = _clean_trade_mod(p.get("name", ""))
-        vals = p.get("values") or []
-        if not pname:
+    # Properties (Quality, Armour, Evasion, ES, Physical/Elemental Damage, APS, Crit, Spirit, Charm Slots, etc.)
+    for p in item.get("properties") or []:
+        if not isinstance(p, dict):
             continue
-        if vals:
-            val_strs = [str(v[0]) for v in vals if isinstance(v, (list, tuple)) and v]
-            if val_strs:
-                prop_lines.append(f"{pname}: {', '.join(val_strs)}")
+        raw_pname = _clean_trade_mod(p.get("name", ""))
+        if not raw_pname:
+            continue
+        vals = p.get("values") or []
+        val_strs = [str(v[0]) for v in vals if isinstance(v, (list, tuple)) and v]
+        display_mode = p.get("displayMode")
+        if display_mode == 3 or "{0}" in raw_pname:
+            formatted = raw_pname
+            for idx, vstr in enumerate(val_strs):
+                formatted = formatted.replace(f"{{{idx}}}", vstr)
+            formatted = formatted.strip()
+            if formatted:
+                lines.append(formatted)
+        elif val_strs:
+            pname = raw_pname.rstrip(":").strip()
+            if pname:
+                lines.append(f"{pname}: {', '.join(val_strs)}")
         else:
-            prop_lines.append(pname)
-    if prop_lines:
-        lines.extend(prop_lines)
-        lines.append("--------")
+            pname = raw_pname.rstrip(":").strip()
+            if pname:
+                lines.append(pname)
 
     ilvl = item.get("ilvl")
     if ilvl:
         lines.append(f"Item Level: {ilvl}")
-        lines.append("--------")
 
     sockets = item.get("sockets") or []
     if sockets:
         lines.append("Sockets: " + " ".join("S" for _ in sockets))
-        lines.append("--------")
 
-    for key in ("enchantMods", "runeMods", "implicitMods"):
-        mods = [_clean_trade_mod(m) for m in (item.get(key) or []) if _clean_trade_mod(m)]
-        if mods:
-            suffix = " (enchant)" if key == "enchantMods" else (" (rune)" if key == "runeMods" else " (implicit)")
-            for m in mods:
-                lines.append(m if m.endswith(")") else f"{m}{suffix}")
-            lines.append("--------")
+    for rq in item.get("requirements") or []:
+        if not isinstance(rq, dict):
+            continue
+        rname = _clean_trade_mod(rq.get("name", "")).rstrip(":").strip().lower()
+        if "level" in rname:
+            rvals = rq.get("values") or []
+            if rvals and isinstance(rvals[0], (list, tuple)) and rvals[0]:
+                mnum = re.search(r"\d+", str(rvals[0][0]))
+                if mnum:
+                    lines.append(f"LevelReq: {mnum.group(0)}")
+                    break
 
-    for key in ("fracturedMods", "explicitMods", "desecratedMods", "craftedMods"):
-        mods = [_clean_trade_mod(m) for m in (item.get(key) or []) if _clean_trade_mod(m)]
-        if mods:
-            for m in mods:
-                lines.append(m)
+    def _collect_mods(key: str) -> list[str]:
+        out: list[str] = []
+        for m in item.get(key) or []:
+            cm = _format_trade_mod_entry(m)
+            if cm:
+                out.append(cm)
+        return out
 
-    if item.get("corrupted"):
-        lines.append("--------")
+    enchant_mods = _collect_mods("enchantMods")
+    rune_mods = _collect_mods("runeMods")
+    implicit_mods = _collect_mods("implicitMods")
+    fractured_mods = _collect_mods("fracturedMods")
+    explicit_mods = _collect_mods("explicitMods")
+    desecrated_mods = _collect_mods("desecratedMods")
+    crafted_mods = _collect_mods("craftedMods")
+
+    lines.append(f"Implicits: {len(enchant_mods) + len(rune_mods) + len(implicit_mods)}")
+
+    for m in enchant_mods:
+        if "{enchant}" in m or m.endswith(" (enchant)"):
+            lines.append(m)
+        else:
+            lines.append(f"{{enchant}}{m}")
+
+    for m in rune_mods:
+        has_enchant = "{enchant}" in m or m.endswith(" (enchant)")
+        has_rune = "{rune}" in m or m.endswith(" (rune)")
+        prefix = ("" if has_enchant else "{enchant}") + ("" if has_rune else "{rune}")
+        lines.append(f"{prefix}{m}")
+
+    for m in implicit_mods:
+        if "{implicit}" in m or m.endswith(" (implicit)"):
+            lines.append(m)
+        else:
+            lines.append(f"{m} (implicit)")
+
+    for m in fractured_mods:
+        if "{fractured}" in m or m.endswith(" (fractured)"):
+            lines.append(m)
+        else:
+            lines.append(f"{{fractured}}{m}")
+
+    for m in explicit_mods:
+        lines.append(m)
+
+    for m in desecrated_mods:
+        if "{desecrated}" in m or m.endswith(" (desecrated)"):
+            lines.append(m)
+        else:
+            lines.append(f"{{desecrated}}{m}")
+
+    for m in crafted_mods:
+        if "{crafted}" in m or m.endswith(" (crafted)"):
+            lines.append(m)
+        else:
+            lines.append(f"{{crafted}}{m}")
+
+    if item.get("mirrored") or item.get("duplicated"):
+        lines.append("Mirrored")
+    if item.get("doubleCorrupted"):
+        lines.append("Twice Corrupted")
+    elif item.get("corrupted"):
         lines.append("Corrupted")
+    if item.get("sanctified"):
+        lines.append("Sanctified")
 
     return "\n".join(lines)
 
@@ -572,11 +697,13 @@ class EconomyTradeClient:
                 return self._leagues_cache[1]
 
         leagues: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
         try:
             idx = self._http_json(f"{POE_NINJA_BASE}/data/index-state")
             for lg in idx.get("economyLeagues", []):
                 name = str(lg.get("name") or "").strip()
-                if name:
+                if name and name not in seen_ids:
+                    seen_ids.add(name)
                     leagues.append({
                         "id": name,
                         "name": str(lg.get("displayName") or name),
@@ -584,17 +711,26 @@ class EconomyTradeClient:
                         "indexed": bool(lg.get("indexed", True)),
                     })
         except Exception:
+            pass
+
+        if not leagues:
             # Fallback to official Trade2 leagues
-            t2 = self._http_json(f"{POE_TRADE2_BASE}/data/leagues")
-            for lg in t2.get("result", []):
-                lid = str(lg.get("id") or "").strip()
-                if lid and "SSF" not in lid:
-                    leagues.append({
-                        "id": lid,
-                        "name": str(lg.get("text") or lid),
-                        "hardcore": "HC" in lid or "Hardcore" in lid,
-                        "indexed": True,
-                    })
+            try:
+                t2 = self._http_json(f"{POE_TRADE2_BASE}/data/leagues")
+                for lg in t2.get("result", []):
+                    if str(lg.get("realm") or "").strip().lower() != "poe2":
+                        continue
+                    lid = str(lg.get("id") or "").strip()
+                    if lid and "SSF" not in lid and lid not in seen_ids:
+                        seen_ids.add(lid)
+                        leagues.append({
+                            "id": lid,
+                            "name": str(lg.get("text") or lid),
+                            "hardcore": "HC" in lid or "Hardcore" in lid,
+                            "indexed": True,
+                        })
+            except Exception:
+                pass
 
         if not leagues:
             leagues = [{"id": "Standard", "name": "Standard", "hardcore": False, "indexed": True}]

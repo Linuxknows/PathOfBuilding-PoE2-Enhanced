@@ -130,20 +130,37 @@ function getOptions() {
 }
 
 function setOption(key, value) {
+  const prevVal = studioOptions[key];
   studioOptions[key] = value;
   try {
     localStorage.setItem("pob2_studio_opts_v1", JSON.stringify(studioOptions));
   } catch (_) {}
   if (key === "carryAugments") {
+    const changed = Boolean(prevVal) !== Boolean(value);
     const el = document.getElementById("chkCarryAugments");
     if (el) el.checked = !!value;
+    if (changed && state.build) {
+      state.previewCache = {};
+      if (state.activeView === "equipment" && state.activeTab === "catalog") {
+        loadCatalog(true);
+      } else {
+        _lastRefreshedRev = -1;
+      }
+    }
   } else if (key === "showBeta") {
     const changed = state.showBeta !== !!value;
     state.showBeta = !!value;
     const el = document.getElementById("chkShowBeta");
     if (el) el.checked = !!value;
-    if (changed && state.build && state.activeView === "equipment" && state.activeTab === "catalog") {
-      loadCatalog(true);
+    if (changed && state.build) {
+      if (state.activeView === "equipment" && state.activeTab === "catalog") {
+        loadCatalog(true);
+      } else {
+        _lastRefreshedRev = -1;
+        if (state.activeView === "equipment" && state.activeTab === "skills") {
+          loadCompatibleSupports(state.selectedSkillIdx);
+        }
+      }
     }
   }
   for (const fn of optionListeners) {
@@ -336,7 +353,7 @@ function fmtPct(n, showPlus = true) {
 }
 
 function showDeltaToast(delta) {
-  if (!delta) return;
+  if (!delta) return false;
   const parts = [];
   if (Math.abs(delta.hitDpsPct || 0) >= 0.05) {
     const cls = delta.hitDpsPct >= 0 ? "txt-pos" : "txt-neg";
@@ -405,6 +422,7 @@ function showDeltaToast(delta) {
   flashNum("deltaEvasion", delta.evasion, "", delta.evasionPct);
   flashNum("deltaEs", delta.es, "", delta.esPct);
   flashNum("deltaBlock", delta.block, "%");
+  return parts.length > 0;
 }
 
 function captureBaselineStats() {
@@ -688,13 +706,34 @@ function scheduleAutoSideRefresh(force = false) {
   if (!force && rev === _lastRefreshedRev) return;
   clearTimeout(_autoRefreshTimer);
   _autoRefreshTimer = setTimeout(() => {
+    if (state.activeView !== "equipment") return;
     _lastRefreshedRev = state.build?.outputRevision ?? -1;
-    if (state.activeView === "equipment") {
-      if (state.activeTab === "catalog") loadCatalog(true);
-      else if (state.activeTab === "runes") loadValidRunes(true);
-      else if (state.activeTab === "stash") loadStashScores(force);
-    }
+    if (state.activeTab === "catalog") loadCatalog(true);
+    else if (state.activeTab === "runes") loadValidRunes(true);
+    else if (state.activeTab === "stash") loadStashScores(force || true);
+    else if (state.activeTab === "skills") loadCompatibleSupports(state.selectedSkillIdx);
   }, 55);
+}
+
+function resetBuildScopedState() {
+  clearPinBaseline();
+  state.inspectedItemId = null;
+  state.selectedSocketIdx = 1;
+  state.selectedSkillIdx = 1;
+  state.selectedSupportSocket = 1;
+  state.compatibleSupports = [];
+  state.catalogType = "ALL";
+  state.stashType = "ALL";
+  state.catalogArchetype = null;
+  state.lastCommittedRoll = {};
+  state.stashScoreKey = null;
+  state.stashScores = {};
+  state.catalogItems = [];
+  state.validRunes = [];
+  _lastRefreshedRev = -1;
+  if (!SLOT_LABELS[state.selectedSlot]) {
+    state.selectedSlot = "Weapon 1";
+  }
 }
 
 function applyNewState(newState, delta = null, keepInspectedItem = null, opts = {}) {
@@ -710,6 +749,9 @@ function applyNewState(newState, delta = null, keepInspectedItem = null, opts = 
     }
   }
   renderAll();
+  if (window.PoB2TradeView && typeof window.PoB2TradeView.onStateChanged === "function") {
+    window.PoB2TradeView.onStateChanged();
+  }
   if (delta && !opts.silentToast) showDeltaToast(delta);
   if (!state.draggingRollSlider) {
     scheduleAutoSideRefresh(Boolean(opts.forceSideRefresh));
@@ -739,6 +781,7 @@ function renderAll() {
   if (state.activeView === "archetypes" && window.ArchetypesView && typeof window.ArchetypesView.render === "function") {
     window.ArchetypesView.render();
   }
+  window.SkillsView?.refreshSpiritPopover?.();
 }
 
 function renderTopBar() {
@@ -867,9 +910,11 @@ function renderStatsPanel() {
   document.getElementById("btnRangeFar")?.classList.toggle("active", !inPres);
   const bossBtn = document.getElementById("btnBossToggle");
   if (bossBtn) {
-    const isBoss = s.enemyIsBoss && s.enemyIsBoss !== "None";
+    const bossTier = s.enemyIsBoss || "None";
+    const bossLabels = { None: "Standard", Boss: "Boss", Pinnacle: "Pinnacle", Uber: "Uber" };
+    const isBoss = bossTier !== "None";
     bossBtn.classList.toggle("active", isBoss);
-    bossBtn.textContent = isBoss ? "Pinnacle" : "Standard";
+    bossBtn.textContent = bossLabels[bossTier] || String(bossTier);
   }
 
   const aggBtn = document.getElementById("btnBleedAggToggle");
@@ -1400,23 +1445,28 @@ async function loadCatalog(scoreLive = true) {
   state.catalogScored = true;
   const cntEl = document.getElementById("catalogCount");
   if (cntEl) cntEl.textContent = "…";
-  const data = await rpcQuiet("query_catalog", {
-    slotName: getActiveSlotName(state.selectedSlot),
-    source: state.catalogSource,
-    typeFilter: state.catalogType,
-    search: state.catalogSearch,
-    showBeta: state.showBeta,
-    carryAugments: studioOptions.carryAugments !== false,
-    scoreLive: true,
-    limit: 260,
-  });
-  if (seq !== _catReqSeq) return;
-  state.catalogItems = data.items || [];
-  state.catalogTypes = data.types || [];
-  state.catalogArchetype = data.archetype || state.build?.character?.archetype || null;
-  updateArchetypeBadge(state.catalogArchetype);
-  renderCatalogControls(data.total || state.catalogItems.length);
-  renderCatalogList();
+  try {
+    const data = await rpcQuiet("query_catalog", {
+      slotName: getActiveSlotName(state.selectedSlot),
+      source: state.catalogSource,
+      typeFilter: state.catalogType,
+      search: state.catalogSearch,
+      showBeta: state.showBeta,
+      carryAugments: studioOptions.carryAugments !== false,
+      scoreLive: true,
+      limit: 260,
+    });
+    if (seq !== _catReqSeq) return;
+    state.catalogItems = data.items || [];
+    state.catalogTypes = data.types || [];
+    state.catalogArchetype = data.archetype || state.build?.character?.archetype || null;
+    updateArchetypeBadge(state.catalogArchetype);
+    renderCatalogControls(data.total || state.catalogItems.length);
+    renderCatalogList();
+  } catch (_) {
+    if (seq !== _catReqSeq) return;
+    if (cntEl) cntEl.textContent = `${(state.catalogItems || []).length}`;
+  }
 }
 
 function renderCatalogControls(totalCount) {
@@ -1531,16 +1581,24 @@ async function loadValidRunes(scoreForSlot = true) {
   }
   const seq = ++_runeReqSeq;
   state.runesScored = true;
-  const targetSlot = item.equippedIn || getActiveSlotName(state.selectedSlot);
-  const data = await rpcQuiet("get_valid_runes", {
-    itemId: item.id,
-    scoreForSlot: targetSlot,
-    scoreLive: true,
-    socketIdx: state.selectedSocketIdx,
-  });
-  if (seq !== _runeReqSeq) return;
-  state.validRunes = data.runes || [];
-  renderRunesList();
+  const targetSlot = item.equippedIn
+    || (item.allowedSlots?.includes(state.selectedSlot)
+      ? getActiveSlotName(state.selectedSlot)
+      : (item.allowedSlots?.[0] ? getActiveSlotName(item.allowedSlots[0]) : ""));
+  try {
+    const data = await rpcQuiet("get_valid_runes", {
+      itemId: item.id,
+      scoreForSlot: targetSlot,
+      scoreLive: true,
+      socketIdx: state.selectedSocketIdx,
+    });
+    if (seq !== _runeReqSeq) return;
+    state.validRunes = data.runes || [];
+    renderRunesList();
+  } catch (_) {
+    if (seq !== _runeReqSeq) return;
+    renderRunesList();
+  }
 }
 
 function renderRunesList() {
@@ -1758,6 +1816,10 @@ function renderStashTab() {
 // ---------------- Skills Tab ----------------
 function renderSkillsTab() {
   const skills = getSkillGroups();
+  if (skills.length > 0 && !skills.some((s) => (s.index ?? s.idx) === state.selectedSkillIdx)) {
+    const mainGrp = skills.find((s) => s.isMain) || skills[0];
+    state.selectedSkillIdx = mainGrp.index ?? mainGrp.idx ?? 1;
+  }
   const el = document.getElementById("skillsList");
   el.innerHTML = skills.map((s) => {
     const idx = s.index ?? s.idx;
@@ -1790,7 +1852,7 @@ function renderSkillsTab() {
 
 async function loadCompatibleSupports(groupIdx) {
   try {
-    const data = await rpc("skill_action", { action: "list_supports", groupIdx });
+    const data = await rpc("skill_action", { action: "list_supports", groupIdx, showBeta: state.showBeta });
     state.compatibleSupports = data.supports || [];
     renderSupportsDrawer();
   } catch (_) {}
@@ -2227,14 +2289,19 @@ function inspectItemById(itemId) {
   const it = (state.build?.stash || []).find((x) => Number(x.id) === id)
     || Object.values(state.build?.slots || {}).map((s) => s?.item).find((x) => x && Number(x.id) === id);
   if (it) {
+    const prevSlot = state.selectedSlot;
     state.inspectedItemId = it.id;
     if (it.equippedIn) {
-      state.selectedSlot = String(it.equippedIn).replace(/ Swap$/, "");
+      const baseSlot = String(it.equippedIn).replace(/ Swap$/, "");
+      if (SLOT_LABELS[baseSlot]) {
+        state.selectedSlot = baseSlot;
+      }
     }
     state.selectedSocketIdx = 1;
     renderPaperDoll();
     renderInspector();
     if (state.activeTab === "runes") loadValidRunes(true);
+    else if (state.selectedSlot !== prevSlot && state.activeTab === "catalog") loadCatalog(true);
   }
 }
 
@@ -2393,9 +2460,7 @@ function wireEvents() {
       if (!r.ok) throw new Error(r.error || "Import failed");
       const data = r.result || r.data;
       closeImport();
-      clearPinBaseline();
-      state.inspectedItemId = null;
-      state.stashScoreKey = null;
+      resetBuildScopedState();
       applyNewState(data.state, null, null, { forceSideRefresh: true });
       await refreshBuildsList(data.name);
       showToast(`<span class="txt-pos">Imported ${esc(data.name || selectedImportChar)} from Path of Exile 2!</span>`);
@@ -2421,9 +2486,7 @@ function wireEvents() {
       if (!r.ok) throw new Error(r.error || "Import failed");
       const data = r.result || r.data;
       closeImport();
-      clearPinBaseline();
-      state.inspectedItemId = null;
-      state.stashScoreKey = null;
+      resetBuildScopedState();
       applyNewState(data.state, null, null, { forceSideRefresh: true });
       await refreshBuildsList(data.name);
       showToast(`<span class="txt-pos">Imported ${esc(data.name || "build")}!</span>`);
@@ -2437,9 +2500,7 @@ function wireEvents() {
   document.getElementById("buildSelect").addEventListener("change", async (e) => {
     try {
       const st = await rpc("load_build", { name: e.target.value });
-      clearPinBaseline();
-      state.inspectedItemId = null;
-      state.stashScoreKey = null;
+      resetBuildScopedState();
       applyNewState(st, null, null, { forceSideRefresh: true });
     } catch (_) {}
   });
@@ -2454,9 +2515,12 @@ function wireEvents() {
   const doUndoRedo = async (action) => {
     try {
       const r = await rpc("undo_redo", { action });
-      if (r && r.state) {
-        applyNewState(r.state, r.delta);
-        showToast(`<span class="txt-pos">${action === "undo" ? "Undone" : "Redone"}</span>`);
+      if (r && r.performed && r.state) {
+        applyNewState(r.state, r.delta, null, { silentToast: true });
+        const showedDelta = r.delta ? showDeltaToast(r.delta) : false;
+        if (!showedDelta) {
+          showToast(`<span class="txt-pos">${action === "undo" ? "Undone" : "Redone"}</span>`);
+        }
       }
     } catch (_) {}
   };
@@ -2909,6 +2973,7 @@ function wireEvents() {
     const rollVal = Number(slider.value);
     const commitKey = `${itemId}:${handleStr}`;
     if (!isMidDrag && state.lastCommittedRoll[commitKey] === rollVal) {
+      delete state.lastCommittedRoll[commitKey];
       state.draggingRollSlider = false;
       renderInspector();
       scheduleAutoSideRefresh();
@@ -2918,7 +2983,10 @@ function wireEvents() {
     try {
       handle = JSON.parse(handleStr);
     } catch (_) {
-      if (!isMidDrag) state.draggingRollSlider = false;
+      if (!isMidDrag) {
+        delete state.lastCommittedRoll[commitKey];
+        state.draggingRollSlider = false;
+      }
       return;
     }
     state.lastCommittedRoll[commitKey] = rollVal;
@@ -2937,6 +3005,7 @@ function wireEvents() {
       delete state.lastCommittedRoll[commitKey];
     } finally {
       if (!isMidDrag) {
+        delete state.lastCommittedRoll[commitKey];
         state.draggingRollSlider = false;
         renderInspector();
         scheduleAutoSideRefresh();
@@ -2945,6 +3014,7 @@ function wireEvents() {
   };
   modsList.addEventListener("pointerdown", (e) => {
     if (e.target.closest(".roll-slider")) {
+      state.lastCommittedRoll = {};
       state.draggingRollSlider = true;
     }
   });
@@ -3176,9 +3246,11 @@ function wireEvents() {
     const inspBtn = e.target.closest("[data-inspect-stash]");
     const eqBtn = e.target.closest("[data-equip-stash]");
     const delBtn = e.target.closest("[data-del-stash]");
+    const card = !inspBtn && !eqBtn && !delBtn ? e.target.closest(".item-card[data-stash-id]") : null;
     try {
-      if (inspBtn) {
-        state.inspectedItemId = Number(inspBtn.dataset.inspectStash);
+      if (inspBtn || card) {
+        state.inspectedItemId = Number(inspBtn ? inspBtn.dataset.inspectStash : card.dataset.stashId);
+        state.selectedSocketIdx = 1;
         renderInspector();
       } else if (eqBtn) {
         const id = Number(eqBtn.dataset.equipStash);
@@ -3201,13 +3273,32 @@ function wireEvents() {
     const it = (state.build?.stash || []).find((x) => x.id === Number(card.dataset.stashId));
     if (!it) return;
     const ws = state.build?.character?.weaponSet || 1;
-    const cacheKey = `stash|${ws}|${it.id}`;
+    const eqSlot = it.equippedIn ? String(it.equippedIn) : "";
+    const isEquippedActive = Boolean(eqSlot) && (
+      (eqSlot === "Weapon 1" || eqSlot === "Weapon 2") ? ws === 1 :
+      (eqSlot === "Weapon 1 Swap" || eqSlot === "Weapon 2 Swap") ? ws === 2 :
+      true
+    );
+    if (isEquippedActive) {
+      const key = `stash-eq|${ws}|${it.id}`;
+      if (state.hoverKey === key && !tooltipEl.classList.contains("hidden")) {
+        positionTooltip(e);
+        return;
+      }
+      clearTimeout(state.hoverTimer);
+      clearSheetPreview();
+      state.hoverKey = key;
+      showItemTooltip(it, e, null, null);
+      return;
+    }
+    const targetSlot = state.stashScores[String(it.id)]?.slotName || "AUTO";
+    const cacheKey = `stash|${ws}|${targetSlot}|${it.id}`;
     scheduleHoverPreview({
       cacheKey,
       ev: e,
       renderWith: (delta, cmpCtx, evObj) => showItemTooltip(it, evObj, delta, cmpCtx),
       fetcher: () => rpcQuiet("preview_delta", {
-        slotName: "AUTO",
+        slotName: targetSlot,
         itemId: it.id,
         skipItem: true,
       }),
@@ -3244,11 +3335,31 @@ function wireEvents() {
       applyNewState(r.state, r.delta);
     } catch (_) {}
   });
+  skBoard.addEventListener("dragstart", (e) => {
+    const sock = e.target.closest(".gem-sock.filled");
+    if (!sock) return;
+    state.dragPayload = {
+      kind: "SKILL_SUPPORT_SOCKET",
+      groupIdx: Number(sock.dataset.skillIdx),
+      socketIdx: Number(sock.dataset.supSock),
+    };
+    e.dataTransfer.effectAllowed = "move";
+  });
   skBoard.addEventListener("dragover", (e) => {
     const sock = e.target.closest(".gem-sock");
-    if (!sock || state.dragPayload?.kind !== "SUPPORT_GEM") return;
-    e.preventDefault();
-    sock.classList.add("drag-over-valid");
+    if (!sock || !state.dragPayload) return;
+    if (state.dragPayload.kind === "SUPPORT_GEM") {
+      e.preventDefault();
+      sock.classList.add("drag-over-valid");
+    } else if (
+      state.dragPayload.kind === "SKILL_SUPPORT_SOCKET" &&
+      sock.classList.contains("filled") &&
+      Number(sock.dataset.skillIdx) === state.dragPayload.groupIdx &&
+      Number(sock.dataset.supSock) !== state.dragPayload.socketIdx
+    ) {
+      e.preventDefault();
+      sock.classList.add("drag-over-valid");
+    }
   });
   skBoard.addEventListener("dragleave", (e) => {
     const sock = e.target.closest(".gem-sock");
@@ -3256,15 +3367,37 @@ function wireEvents() {
   });
   skBoard.addEventListener("drop", async (e) => {
     const sock = e.target.closest(".gem-sock");
-    if (!sock || state.dragPayload?.kind !== "SUPPORT_GEM") return;
-    e.preventDefault();
-    sock.classList.remove("drag-over-valid");
-    const gemId = state.dragPayload.gemId;
-    state.dragPayload = null;
-    try {
-      const r = await rpc("skill_action", { action: "slot_support", groupIdx: Number(sock.dataset.skillIdx), socketIdx: Number(sock.dataset.supSock), gemId });
-      applyNewState(r.state, r.delta);
-    } catch (_) {}
+    if (!sock || !state.dragPayload) return;
+    const payload = state.dragPayload;
+    const dstGroup = Number(sock.dataset.skillIdx);
+    const dstSock = Number(sock.dataset.supSock);
+    if (payload.kind === "SUPPORT_GEM") {
+      e.preventDefault();
+      sock.classList.remove("drag-over-valid");
+      state.dragPayload = null;
+      try {
+        const r = await rpc("skill_action", { action: "slot_support", groupIdx: dstGroup, socketIdx: dstSock, gemId: payload.gemId });
+        applyNewState(r.state, r.delta);
+      } catch (_) {}
+    } else if (
+      payload.kind === "SKILL_SUPPORT_SOCKET" &&
+      sock.classList.contains("filled") &&
+      payload.groupIdx === dstGroup &&
+      payload.socketIdx !== dstSock
+    ) {
+      e.preventDefault();
+      sock.classList.remove("drag-over-valid");
+      state.dragPayload = null;
+      try {
+        const r = await rpc("skill_action", {
+          action: "swap_support",
+          groupIdx: dstGroup,
+          socketA: payload.socketIdx,
+          socketB: dstSock,
+        });
+        applyNewState(r.state, r.delta);
+      } catch (_) {}
+    }
   });
 
   document.getElementById("supportSearch").addEventListener("input", (e) => { state.supportSearch = e.target.value; renderSupportsDrawer(); });
@@ -3470,7 +3603,8 @@ async function init() {
     const sel = document.getElementById("buildSelect");
     sel.innerHTML = state.builds.map((b) => `<option value="${esc(b)}" ${b === bList.currentBuild ? "selected" : ""}>${esc(b.replace(/\.xml$/i, ""))}</option>`).join("");
 
-    const w1 = st.slots && st.slots["Weapon 1"] && st.slots["Weapon 1"].item;
+    const bootSlot = st.character?.weaponSet === 2 ? "Weapon 1 Swap" : "Weapon 1";
+    const w1 = st.slots && st.slots[bootSlot] && st.slots[bootSlot].item;
     state.inspectedItemId = w1 ? w1.id : null;
     // applyNewState triggers scheduleAutoSideRefresh once cleanly (no duplicate loadCatalog RPC!)
     applyNewState(st, null, null, { forceSideRefresh: true });

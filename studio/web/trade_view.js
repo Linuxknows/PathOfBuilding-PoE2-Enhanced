@@ -225,6 +225,9 @@
     initialized: false,
     metaLoaded: false,
     metaLoading: false,
+    _metaPromise: null,
+    _searchSeq: 0,
+    _compareEpoch: 0,
     league: "",
     leagues: [],
     rates: null, // { exaltedPerDivine, chaosPerDivine }
@@ -255,6 +258,7 @@
     error: "",
     result: null, // { league, queryId, total, tradeUrl, resultIds, listings }
     deltas: {}, // listingId -> { loading, delta, slotName, replacedName, error }
+    deltasRev: null,
     acOpen: false,
     acMatches: [],
     acActiveIdx: 0,
@@ -378,8 +382,22 @@
 
   // ---------------- Slot / Base -> Trade2 Category Auto-Mapper ----------------
   function detectCategoryForItem(item, slotName) {
-    const blob = `${item?.type || ""} ${item?.baseName || ""} ${item?.itemClass || ""} ${item?.title || ""}`.toLowerCase();
     const slot = String(slotName || item?.equippedIn || "").replace(/ Swap$/i, "").toLowerCase();
+
+    // Check non-weapon slots first so unique titles/bases cannot misclassify armour or accessories
+    if (slot.includes("helmet")) return "armour.helmet";
+    if (slot.includes("body")) return "armour.chest";
+    if (slot.includes("gloves")) return "armour.gloves";
+    if (slot.includes("boots")) return "armour.boots";
+    if (slot.includes("amulet")) return "accessory.amulet";
+    if (slot.includes("ring")) return "accessory.ring";
+    if (slot.includes("belt")) return "accessory.belt";
+    if (slot.includes("flask 1")) return "flask.life";
+    if (slot.includes("flask 2")) return "flask.mana";
+    if (slot.includes("flask")) return "flask";
+    if (slot.includes("charm")) return "flask.charm";
+
+    const blob = `${item?.type || ""} ${item?.subType || ""} ${item?.typeLabel || ""} ${item?.baseName || ""} ${item?.itemClass || ""}`.toLowerCase();
 
     if (blob.includes("crossbow")) return "weapon.crossbow";
     if (blob.includes("bow")) return "weapon.bow";
@@ -403,16 +421,6 @@
     if (blob.includes("focus")) return "armour.focus";
     if (blob.includes("shield")) return "armour.shield";
 
-    if (slot.includes("helmet")) return "armour.helmet";
-    if (slot.includes("body")) return "armour.chest";
-    if (slot.includes("gloves")) return "armour.gloves";
-    if (slot.includes("boots")) return "armour.boots";
-    if (slot.includes("amulet")) return "accessory.amulet";
-    if (slot.includes("ring")) return "accessory.ring";
-    if (slot.includes("belt")) return "accessory.belt";
-    if (slot.includes("flask 1")) return "flask.life";
-    if (slot.includes("flask 2")) return "flask.mana";
-    if (slot.includes("charm")) return "flask.charm";
     if (slot.includes("weapon 1")) return "weapon";
     if (slot.includes("weapon 2")) return "armour.shield";
     return "";
@@ -427,7 +435,7 @@
     const s = String(id || "").toLowerCase();
     if (s === "weapon" || s.startsWith("weapon.")) return "Weapons";
     if (s === "armour" || s.startsWith("armour.")) return "Armour & Offhands";
-    if (s === "accessory" || s.startsWith("accessory.")) return "Accessories & Charms";
+    if (s === "accessory" || s.startsWith("accessory.") || s === "flask.charm") return "Accessories & Charms";
     if (s === "flask" || s.startsWith("flask.")) return "Flasks";
     if (s === "jewel" || s.startsWith("jewel.")) return "Jewels";
     if (s === "gem" || s.startsWith("gem.")) return "Gems";
@@ -503,84 +511,115 @@
 
   function resolveQuickStat(spec) {
     const entries = tmState.statEntries || [];
+    const typeRank = (t) => {
+      if (spec.preferPseudo && t === "pseudo") return 0;
+      if (t === "explicit") return 1;
+      if (t === "pseudo") return 2;
+      return 3;
+    };
     for (const pat of spec.patterns) {
-      let best = null;
+      let bestExact = null;
+      let bestExactRank = Infinity;
       for (const e of entries) {
-        if (e.lower === pat || e.lower.includes(pat)) {
-          if (spec.preferPseudo && e.type === "pseudo") return e;
-          if (!best || (e.type === "explicit" && best.type !== "explicit")) {
-            best = e;
+        if (e.lower === pat || e.lower === `+${pat}`) {
+          const r = typeRank(e.type);
+          if (!bestExact || r < bestExactRank) {
+            bestExact = e;
+            bestExactRank = r;
+            if (r === 0) break;
           }
         }
       }
-      if (best) return best;
+      if (bestExact) return bestExact;
+
+      let bestSub = null;
+      let bestSubRank = Infinity;
+      for (const e of entries) {
+        if (e.lower.includes(pat)) {
+          const r = typeRank(e.type);
+          if (
+            !bestSub ||
+            r < bestSubRank ||
+            (r === bestSubRank && e.text.length < bestSub.text.length)
+          ) {
+            bestSub = e;
+            bestSubRank = r;
+          }
+        }
+      }
+      if (bestSub) return bestSub;
     }
     return { id: spec.fallbackId, text: spec.fallbackText, type: normalizeStatType(spec.fallbackId) };
   }
 
-  async function loadMetadataAndRates() {
-    if (tmState.metaLoading) return;
+  function loadMetadataAndRates() {
+    if (tmState._metaPromise) return tmState._metaPromise;
     tmState.metaLoading = true;
-    try {
-      const [metaRes, ecoRes] = await Promise.allSettled([
-        fetch("/api/trade/metadata").then((r) => (r.ok ? r.json() : null)),
-        fetch(`/api/economy/overview?category=Currency&league=${encodeURIComponent(tmState.league || "")}`).then((r) => (r.ok ? r.json() : null)),
-      ]);
+    const p = (async () => {
+      try {
+        const [metaRes, ecoRes] = await Promise.allSettled([
+          fetch("/api/trade/metadata").then((r) => (r.ok ? r.json() : null)),
+          fetch(`/api/economy/overview?category=Currency&league=${encodeURIComponent(tmState.league || "")}`).then((r) => (r.ok ? r.json() : null)),
+        ]);
 
-      let leagues = [];
-      if (metaRes.status === "fulfilled" && metaRes.value && metaRes.value.ok && metaRes.value.result) {
-        const m = metaRes.value.result;
-        if (Array.isArray(m.leagues) && m.leagues.length) {
-          leagues = m.leagues.map((l) => ({ id: String(l.id || l.name), name: String(l.name || l.text || l.id) }));
-        }
-        if (m.categories) {
-          tmState.categories = normalizeCategories(m.categories);
-        }
-        const parsedStats = normalizeStats(m.stats);
-        if (parsedStats && parsedStats.length) {
-          tmState.statEntries = parsedStats;
-        }
-        tmState.metaLoaded = true;
-      }
-
-      if (ecoRes.status === "fulfilled" && ecoRes.value && ecoRes.value.ok && ecoRes.value.result) {
-        const eco = ecoRes.value.result;
-        tmState.rates = eco.rates || null;
-        if (!leagues.length && Array.isArray(eco.leagues) && eco.leagues.length) {
-          leagues = eco.leagues.map((l) => ({ id: String(l.id || l.name), name: String(l.name || l.id) }));
-        }
-        if (!tmState.league && eco.league) {
-          tmState.league = eco.league;
-        }
-      }
-
-      if (!leagues.length) {
-        try {
-          const lr = await fetch("/api/economy/leagues");
-          const lj = await lr.json();
-          if (lj.ok && Array.isArray(lj.result) && lj.result.length) {
-            leagues = lj.result.map((l) => ({ id: String(l.id || l.name), name: String(l.name || l.id) }));
+        let leagues = [];
+        if (metaRes.status === "fulfilled" && metaRes.value && metaRes.value.ok && metaRes.value.result) {
+          const m = metaRes.value.result;
+          if (Array.isArray(m.leagues) && m.leagues.length) {
+            leagues = m.leagues.map((l) => ({ id: String(l.id || l.name), name: String(l.name || l.text || l.id) }));
           }
-        } catch (_) {}
-      }
+          if (m.categories) {
+            tmState.categories = normalizeCategories(m.categories);
+          }
+          const parsedStats = normalizeStats(m.stats);
+          if (parsedStats && parsedStats.length) {
+            tmState.statEntries = parsedStats;
+          }
+          tmState.metaLoaded = true;
+        }
 
-      if (!leagues.length) {
-        leagues = [{ id: "Standard", name: "Standard" }];
-      }
+        if (ecoRes.status === "fulfilled" && ecoRes.value && ecoRes.value.ok && ecoRes.value.result) {
+          const eco = ecoRes.value.result;
+          tmState.rates = eco.rates || null;
+          if (!leagues.length && Array.isArray(eco.leagues) && eco.leagues.length) {
+            leagues = eco.leagues.map((l) => ({ id: String(l.id || l.name), name: String(l.name || l.id) }));
+          }
+          if (!tmState.league && eco.league) {
+            tmState.league = eco.league;
+          }
+        }
 
-      tmState.leagues = leagues;
-      if (!tmState.league || !leagues.some((l) => l.id === tmState.league)) {
-        tmState.league = leagues[0].id;
-      }
+        if (!leagues.length) {
+          try {
+            const lr = await fetch("/api/economy/leagues");
+            const lj = await lr.json();
+            if (lj.ok && Array.isArray(lj.result) && lj.result.length) {
+              leagues = lj.result.map((l) => ({ id: String(l.id || l.name), name: String(l.name || l.id) }));
+            }
+          } catch (_) {}
+        }
 
-      populateLeagueSelect();
-      populateCategorySelect();
-      renderRateBadge();
-      updateMetaStatCount();
-      updateExternalLink();
-    } finally {
-      tmState.metaLoading = false;
-    }
+        if (!leagues.length) {
+          leagues = [{ id: "Standard", name: "Standard" }];
+        }
+
+        tmState.leagues = leagues;
+        if (!tmState.league || !leagues.some((l) => l.id === tmState.league)) {
+          tmState.league = leagues[0].id;
+        }
+
+        populateLeagueSelect();
+        populateCategorySelect();
+        renderRateBadge();
+        updateMetaStatCount();
+        updateExternalLink();
+      } finally {
+        tmState.metaLoading = false;
+        tmState._metaPromise = null;
+      }
+    })();
+    tmState._metaPromise = p;
+    return p;
   }
 
   function populateLeagueSelect() {
@@ -610,7 +649,9 @@
   function renderRateBadge() {
     const badge = document.getElementById("tmRateBadge");
     if (!badge) return;
-    const rates = tmState.rates || window.PoB2EconomyView?.getRates?.()?.rates;
+    const ecoRatesObj = window.PoB2EconomyView?.getRates?.();
+    const ecoRates = (ecoRatesObj && (!tmState.league || ecoRatesObj.league === tmState.league)) ? ecoRatesObj.rates : null;
+    const rates = tmState.rates || ecoRates;
     if (rates && Number(rates.exaltedPerDivine) > 0) {
       const exStr = fmtPrice(rates.exaltedPerDivine);
       const chStr = Number(rates.chaosPerDivine) > 0 ? ` · ${fmtPrice(rates.chaosPerDivine)} C` : "";
@@ -632,6 +673,12 @@
     const btn = document.getElementById("btnTmFitLevel");
     if (!btn) return;
     const { level } = getCharContext();
+    if (tmState.fitMyLevel && level > 0) {
+      tmState.filters.reqLevelMax = String(level);
+      const inp = document.getElementById("tmReqLvlMax");
+      if (inp) inp.value = String(level);
+      updateSearchBtnBadge();
+    }
     const lbl = level > 0 ? `≤ My Level (Lv ${level})` : `≤ My Level`;
     btn.textContent = lbl;
     btn.classList.toggle("active", !!tmState.fitMyLevel);
@@ -640,7 +687,8 @@
   function updateExternalLink() {
     const link = document.getElementById("btnTmExternal");
     if (!link) return;
-    const url = (tmState.result && safeHttpsUrl(tmState.result.tradeUrl))
+    const sameLeague = tmState.result && tmState.result.league === tmState.league;
+    const url = (sameLeague && safeHttpsUrl(tmState.result.tradeUrl))
       || `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(tmState.league || "Standard")}`;
     link.setAttribute("data-url", url);
   }
@@ -1118,15 +1166,19 @@
 
     // League selector
     document.getElementById("tmLeagueSelect")?.addEventListener("change", (e) => {
-      tmState.league = e.target.value;
+      const targetLeague = e.target.value;
+      tmState.league = targetLeague;
+      tmState.rates = null;
+      renderRateBadge();
       updateExternalLink();
       if (window.PoB2EconomyView && typeof window.PoB2EconomyView.setLeague === "function") {
         window.PoB2EconomyView.setLeague(tmState.league, true);
       }
       // Refresh live Divine/Ex rate for new league
-      fetch(`/api/economy/overview?category=Currency&league=${encodeURIComponent(tmState.league)}`)
+      fetch(`/api/economy/overview?category=Currency&league=${encodeURIComponent(targetLeague)}`)
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => {
+          if (tmState.league !== targetLeague) return;
           if (j && j.ok && j.result) {
             tmState.rates = j.result.rates || null;
             renderRateBadge();
@@ -1296,7 +1348,6 @@
       else if (e.type === "explicit") score -= 18;
       if (e.lower.startsWith(tokens[0])) score -= 25;
       matches.push({ entry: e, score });
-      if (matches.length >= 200) break;
     }
     matches.sort((a, b) => a.score - b.score);
     tmState.acMatches = matches.slice(0, 40).map((m) => m.entry);
@@ -1422,14 +1473,21 @@
   function renderSortSelect() {
     const sel = document.getElementById("tmSortSel");
     if (!sel) return;
-    const opts = BASE_SORT_OPTIONS.map((o) =>
-      `<option value="${esc(o.value)}" ${tmState.sort === o.value ? "selected" : ""}>${esc(o.label)}</option>`
-    );
     const activeStats = (tmState.filters.statRows || []).filter((r) => r.enabled);
     const seenStatSort = new Set();
+    const statOpts = [];
     for (const s of activeStats) {
       if (seenStatSort.has(s.id)) continue;
       seenStatSort.add(s.id);
+      statOpts.push(s);
+    }
+    if (tmState.sort && tmState.sort.startsWith("stat:") && !seenStatSort.has(tmState.sort.slice(5))) {
+      tmState.sort = "price";
+    }
+    const opts = BASE_SORT_OPTIONS.map((o) =>
+      `<option value="${esc(o.value)}" ${tmState.sort === o.value ? "selected" : ""}>${esc(o.label)}</option>`
+    );
+    for (const s of statOpts) {
       const val = `stat:${s.id}`;
       const shortTxt = s.text.length > 34 ? `${s.text.slice(0, 32)}…` : s.text;
       opts.push(`<option value="${esc(val)}" ${tmState.sort === val ? "selected" : ""}>Sort by: ${esc(shortTxt)}</option>`);
@@ -1453,11 +1511,18 @@
     const activeSlot = api && typeof api.getActiveSlotName === "function"
       ? api.getActiveSlotName(rawSlot)
       : ((ctx.weaponSet === 2 && (rawSlot === "Weapon 1" || rawSlot === "Weapon 2")) ? `${rawSlot} Swap` : rawSlot);
-    const item = (b && b.slots && (b.slots[activeSlot]?.item || b.slots[rawSlot]?.item)) || null;
+    const slotsObj = b?.slots || {};
+    const slotEntry = (activeSlot in slotsObj) ? slotsObj[activeSlot] : slotsObj[rawSlot];
+    const item = slotEntry?.item || null;
 
     const cat = detectCategoryForItem(item, activeSlot);
     tmState.filters = defaultFilters();
     tmState.filters.category = cat;
+    tmState.sort = "price";
+    tmState.clientSort = "trade";
+    tmState.quickFilter = "";
+    const qf = document.getElementById("tmQuickFilter");
+    if (qf) qf.value = "";
     if (!cat && item) {
       tmState.filters.query = item.rarity === "UNIQUE" ? (item.title || item.name || "") : (item.baseName || "");
     }
@@ -1473,6 +1538,7 @@
     syncFiltersToDom();
     renderStatRows();
     renderSortSelect();
+    updateClientSortPills();
     updateMyLevelPill();
     runTradeSearch();
   }
@@ -1547,11 +1613,15 @@
 
   async function runTradeSearch() {
     if (!tmState.initialized) buildShell();
+    const seq = ++tmState._searchSeq;
+    tmState._compareEpoch++;
     tmState.loading = true;
     tmState.error = "";
     tmState.deltas = {};
     tmState.comparingAll = false;
     tmState.compareProgress = "";
+    const cmpBtn = document.getElementById("btnTmCompareAll");
+    if (cmpBtn) cmpBtn.textContent = "⚡ Compare All Visible";
     renderResults();
 
     try {
@@ -1562,6 +1632,7 @@
         body: JSON.stringify(payload),
       });
       const j = await r.json();
+      if (seq !== tmState._searchSeq) return;
       if (!j.ok) throw new Error(j.error || "Trade search failed");
       const res = j.result || {};
       tmState.result = {
@@ -1574,11 +1645,14 @@
       };
       updateExternalLink();
     } catch (err) {
+      if (seq !== tmState._searchSeq) return;
       tmState.error = String(err.message || err);
       tmState.result = null;
     } finally {
-      tmState.loading = false;
-      renderResults();
+      if (seq === tmState._searchSeq) {
+        tmState.loading = false;
+        renderResults();
+      }
     }
   }
 
@@ -1625,6 +1699,8 @@
   // ---------------- Live PoB2 Compare / Stash / Equip ----------------
   async function compareListing(listing, silentRender = false) {
     if (!listing || !listing.rawText) return null;
+    const epoch = tmState._compareEpoch;
+    const carryAugments = window.StudioBridge?.getOptions?.()?.carryAugments !== false;
     tmState.deltas[listing.id] = { loading: true };
     if (!silentRender) renderResults();
     try {
@@ -1633,21 +1709,25 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           method: "preview_delta",
-          params: { rawText: listing.rawText, slotName: "AUTO", carryAugments: true },
+          params: { rawText: listing.rawText, slotName: "AUTO", carryAugments },
         }),
       });
       const j = await r.json();
+      if (epoch !== tmState._compareEpoch) return null;
       if (!j.ok) throw new Error(j.error || "Could not compare item");
       tmState.deltas[listing.id] = { loading: false, ...(j.result || {}) };
     } catch (err) {
+      if (epoch !== tmState._compareEpoch) return null;
       tmState.deltas[listing.id] = { loading: false, error: String(err.message || err) };
     }
+    if (epoch !== tmState._compareEpoch) return null;
     if (!silentRender) renderResults();
     return tmState.deltas[listing.id];
   }
 
   async function compareAllVisible() {
     if (tmState.comparingAll) return;
+    const epoch = tmState._compareEpoch;
     const visible = getFilteredSortedListings();
     const pending = visible.filter((it) => it.rawText && (!tmState.deltas[it.id] || tmState.deltas[it.id].error));
     if (!pending.length) {
@@ -1658,15 +1738,19 @@
     const btn = document.getElementById("btnTmCompareAll");
     try {
       for (let i = 0; i < pending.length; i++) {
+        if (epoch !== tmState._compareEpoch) break;
         tmState.compareProgress = `Comparing ${i + 1}/${pending.length}…`;
         if (btn) btn.textContent = `⚡ ${tmState.compareProgress}`;
         await compareListing(pending[i], false);
+        if (epoch !== tmState._compareEpoch) break;
       }
     } finally {
-      tmState.comparingAll = false;
-      tmState.compareProgress = "";
-      if (btn) btn.textContent = "⚡ Compare All Visible";
-      renderResults();
+      if (epoch === tmState._compareEpoch) {
+        tmState.comparingAll = false;
+        tmState.compareProgress = "";
+        if (btn) btn.textContent = "⚡ Compare All Visible";
+        renderResults();
+      }
     }
   }
 
@@ -1694,8 +1778,17 @@
         api.applyNewState(res.state, res.delta, res.item);
       }
       if (api.showToast) {
-        const verb = equip ? `Equipped into ${esc(params.equipSlot || "Slot")}:` : "Imported to Stash:";
-        api.showToast(`<span class="txt-pos">${verb} ${esc(listing.name || listing.baseType || "Item")}</span>`);
+        const itemLabel = esc(listing.name || listing.baseType || "Item");
+        if (equip) {
+          const equippedIn = res?.item?.equippedIn;
+          if (equippedIn) {
+            api.showToast(`<span class="txt-pos">Equipped into ${esc(equippedIn)}: ${itemLabel}</span>`);
+          } else {
+            api.showToast(`<span class="txt-warn">Imported to Stash (incompatible slot): ${itemLabel}</span>`);
+          }
+        } else {
+          api.showToast(`<span class="txt-pos">Imported to Stash: ${itemLabel}</span>`);
+        }
       }
     } catch (err) {
       if (api.showToast) {
@@ -2017,10 +2110,32 @@
   window.PoB2TradeView = {
     mount() {
       buildShell();
-      updateMyLevelPill();
+      this.onStateChanged();
       renderRateBadge();
       if (!tmState.metaLoaded && !tmState.metaLoading) {
         loadMetadataAndRates();
+      }
+    },
+    onStateChanged() {
+      const st = window.StudioBridge?.getState?.();
+      const revKey = st ? `${st.buildName || ""}:${st.outputRevision ?? 0}` : null;
+      if (revKey && tmState.deltasRev !== revKey) {
+        tmState.deltasRev = revKey;
+        tmState._compareEpoch++;
+        const hadDeltas = Object.keys(tmState.deltas || {}).length > 0;
+        tmState.deltas = {};
+        tmState.comparingAll = false;
+        tmState.compareProgress = "";
+        const cmpBtn = document.getElementById("btnTmCompareAll");
+        if (cmpBtn) cmpBtn.textContent = "⚡ Compare All Visible";
+        if (tmState.initialized) {
+          updateMyLevelPill();
+          if (tmState.result && (hadDeltas || document.getElementById("view-trade")?.classList.contains("active"))) {
+            renderResults();
+          }
+        }
+      } else if (tmState.initialized) {
+        updateMyLevelPill();
       }
     },
     searchItem(query, opts = {}) {
@@ -2029,9 +2144,24 @@
       const q = String(query || "").trim();
       tmState.filters = defaultFilters();
       tmState.fitMyLevel = false;
+      tmState.sort = "price";
+      tmState.clientSort = "trade";
+      tmState.quickFilter = "";
+      const qf = document.getElementById("tmQuickFilter");
+      if (qf) qf.value = "";
       tmState.filters.query = q;
       if (opts && opts.league) {
-        tmState.league = String(opts.league).trim();
+        const nextLeague = String(opts.league).trim();
+        if (nextLeague) {
+          tmState.league = nextLeague;
+          const lSel = document.getElementById("tmLeagueSelect");
+          if (lSel && Array.from(lSel.options).some((o) => o.value === nextLeague)) {
+            lSel.value = nextLeague;
+          }
+          tmState.rates = null;
+          renderRateBadge();
+          updateExternalLink();
+        }
       }
       if (opts && opts.category) {
         tmState.filters.category = String(opts.category).trim();
@@ -2045,10 +2175,11 @@
       syncFiltersToDom();
       renderStatRows();
       renderSortSelect();
+      updateClientSortPills();
       updateMyLevelPill();
-      const ready = (!tmState.metaLoaded && !tmState.metaLoading)
-        ? loadMetadataAndRates()
-        : Promise.resolve();
+      const ready = tmState.metaLoaded
+        ? Promise.resolve()
+        : loadMetadataAndRates();
       ready.then(() => {
         if (q || tmState.filters.category) runTradeSearch();
       });
@@ -2057,10 +2188,12 @@
       const next = String(league || "").trim();
       if (!next || next === tmState.league) return;
       tmState.league = next;
+      tmState.rates = null;
       const sel = document.getElementById("tmLeagueSelect");
       if (sel && Array.from(sel.options).some((o) => o.value === next)) {
         sel.value = next;
       }
+      renderRateBadge();
       updateExternalLink();
       if (!silent && tmState.initialized && tmState.result) {
         runTradeSearch();

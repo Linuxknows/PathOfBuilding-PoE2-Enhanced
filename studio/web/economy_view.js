@@ -14,6 +14,7 @@
     sortDir: -1,
     loadingEco: false,
     ecoError: "",
+    _reqSeq: 0,
   };
 
   function esc(s) {
@@ -128,6 +129,7 @@
   }
 
   async function loadEconomy(force = false) {
+    const seq = ++ecoState._reqSeq;
     ecoState.loadingEco = true;
     ecoState.ecoError = "";
     renderEconomyTable();
@@ -139,6 +141,7 @@
       });
       const r = await fetch(`/api/economy/overview?${qs.toString()}`);
       const j = await r.json();
+      if (seq !== ecoState._reqSeq) return;
       if (!j.ok) throw new Error(j.error || "Economy API error");
       const data = j.result;
       ecoState.overview = data;
@@ -164,10 +167,13 @@
       renderHeroTicker();
       renderCategoryBar();
     } catch (err) {
+      if (seq !== ecoState._reqSeq) return;
       ecoState.ecoError = String(err.message || err);
     } finally {
-      ecoState.loadingEco = false;
-      renderEconomyTable();
+      if (seq === ecoState._reqSeq) {
+        ecoState.loadingEco = false;
+        renderEconomyTable();
+      }
     }
   }
 
