@@ -65,30 +65,37 @@ cd Plan-of-Exile-2
 
 ## Screenshots
 
-### 1:1 Equipment Paper Doll, Backpack Grid, Sockets, Roll Ranges & Live Hover Comparison
-![Equipment Paper Doll, Sockets, Roll Ranges & Live Hover Comparison](docs/screenshots/equipment-studio.png)
+### 1:1 Gothic Carved-Stone Paper Doll, AoE Calculator, Roll & Socket Editor & Live Hover Deltas
+![Gothic Carved-Stone Equipment Paper Doll, AoE Calculator, Roll & Socket Editor & Live Hover Comparison](docs/screenshots/equipment-studio.png)
+
+### Archetypes & Leveling Progression — All 32 PoE 2 1.0 Archetypes (`Lv 15 → 95`)
+![32 PoE 2 1.0 Archetypes Progression, Dual DPS/EHP Curves & Live Build Overlay](docs/screenshots/archetypes.png)
+
+### Dedicated In-Game PoE 2 Trade Market — 68 Categories, 9,423 Stat Filters & Live Build Compare
+![Dedicated In-Game PoE 2 Trade Market with 9,423 Stat Filters, Instant Buyout & Live PoB2 Upgrade Compare](docs/screenshots/trade-market.png)
 
 ### 1:1 Official Sprite Path of Exile 2 Passive Tree, Curved Arcs & Locked Node / Anoint Guide
 ![1:1 Official Sprite Path of Exile 2 Passive Tree & Delirium Anoint / Locked Node Guide](docs/screenshots/passive-tree.png)
 
-### Skills & Weapons — Linked 5-Socket Support Bars & PoE 2 Gem Hover Tooltips
-![Skills & Weapons — Linked 5-Socket Support Bars & PoE 2 Gem Hover Tooltips](docs/screenshots/skills-weapons.png)
+### Skills & Weapons — Linked 5-Socket Support Bars, Combo Full DPS & Spirit Breakdown
+![Skills & Weapons — Linked 5-Socket Support Bars, Combo Full DPS & PoE 2 Gem Tooltips](docs/screenshots/skills-weapons.png)
 
-### Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes
-![Calcs & Notes — Damage Types, Ailments, Defence Breakdown & Build Notes](docs/screenshots/calcs-notes.png)
+### Calcs & Notes — Live AoE Pack Clear, Stat Scaling Weights, Ailments & Defence Breakdown
+![Calcs & Notes — Live AoE Pack Clear, Stat Scaling Weights, Ailments & Defence Breakdown](docs/screenshots/calcs-notes.png)
 
 ---
 
 ## Feature Breakdown
 
 ### Standalone Native Desktop App (`studio/`)
-- **Persistent Live LuaJIT Engine (`studio/pob_engine.lua`):** Native desktop shell (Windows WebView2, macOS WKWebView, Linux GTK4 / WebKitGTK 6.0) backed by a warm LuaJIT PoB2 process (`~2s` boot, `~10–20ms` recalculations).
-- **1:1 PoE 2 Equipment Paper Doll & Backpack Inventory Grid:** Official `poe2db.tw` item & rune artwork (cached locally), Weapon Set `I ↔ II` swapping, 3-Charm bar, Active Flask/Charm toggles, glowing Rune/Soul Core drag-and-drop socketing, `(min–max)` roll sliders, conditional `(if / while / against)` item toggles, and full weapon/offhand/armour set filters.
-- **Separated Offence & Defence + Full Live Hover Comparison:** Split **Hit DPS** vs **Damage Over Time (Poison / Max-Stack Poison / Bleed / Ignite)**, **Max Life / Armour / Evasion / ES / Block / Deflect / Resistances `(+OverCap%)` / Total EHP**, plus the full `BuildDisplayStats.lua` sidebar. Hovering any item in **My Stash**, **Gear Catalog**, **Runes & Cores**, **Skills**, or **Passive Tree** previews every changed stat in both tooltip and character sheet.
-- **1:1 Official Sprite Passive Tree (`studio/tree_assets.py` + `studio/web/tree_view.js`):** Packs official PoE 2 `1_0` `.dds.zst` sprites into cached WebP atlases (`725` active icons, `684` disabled icons, `421` frames/rings, `41` class medallions) with curved orbital connectors, cascading multi-node path tooltips, **Locked Node Unlock Guide** (Act 1–5 Campaign Quests, Trial of the Sekhemas / Trial of Chaos, Oracle/Constraint passives, Delirium Distilled Emotion anoints), `STR/DEX/INT` travel switching, and scored Notable/Keystone suggestions.
-- **PoE 2 Skills & Weapons (`studio/web/skills_view.js`):** Weapon & Item-Granted Skills plus Active/Spirit Skills with linked 5-socket drag-and-drop support bars, per-socket replacement scoring, auto-suggested Supports & Spirit Buffs, and floating PoE 2 Gem Hover Tooltips.
-- **Live Trade Market & Currency Economy (`studio/economy_api.py` + `studio/web/economy_view.js`):** Live league rates via the `poe.ninja` PoE 2 API across 12 categories with 7-day SVG sparklines, paired with embedded official **Path of Exile 2 Trade** search, 1-click **Search My Equipped Slot**, 1-click **Compare vs Build** (live PoB2 DPS/EHP/Resist deltas on trade listings), **+ Stash**, and **Copy Whisper**.
-- **Calcs & Notes, Importer, Undo/Redo & Debugger:** Full offence/defence breakdown, XML-persisted Build Notes, official PoE 2 Account OAuth + Share Code / `pobb.in` / XML importer (`studio/poe_importer.py`), Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), and built-in Studio Debugger (`Debug` drawer with RPC profiler & Unsupported Mod Audit).
+- **Persistent Live LuaJIT Engine (`studio/pob_engine.lua`):** Native desktop shell (Windows WebView2, macOS WKWebView, Linux GTK4 / WebKitGTK 6.0) backed by a warm LuaJIT PoB2 process (`~2s` boot, `~10–20ms` live recalculations, `ETag` caching, and `4×` faster build loading).
+- **Authentic PoE 2 Gothic Paper Doll & Dedicated Roll/Socket Editor:** Carved-stone gothic relief backdrop, official `poe2db.tw` item & rune artwork (cached locally), Weapon Set `I ↔ II` swapping, full-width 3-Charm bar, Active Flask/Charm toggles, glowing `30px` Rune/Soul Core drag-and-drop medallions, smooth in-place `(min–max)` roll sliders, **My Stash live upgrade badges**, **`📌 Pin Baseline`**, and conditional `(if / while / against)` item toggles.
+- **Live AoE / Pack Clear Calculator + Full Hover Comparison:** Split **Hit DPS** vs **Damage Over Time (Poison / Max-Stack Poison / Bleed `8s` + Aggravated `2×` / Ignite)**, **AoE / Pack Clear DPS** (pack size `1–30`, overlap `1×–10×`, live radius/area/Fork/Chain/Pierce reach), **Max Life / Armour / Evasion / ES / Block / Deflect / Resistances `(+OverCap%)` / Life, Mana & ES Regen / Total EHP**, plus full live hover deltas across **My Stash**, **Gear Catalog**, **Runes & Cores**, **Skills**, **Passive Tree**, and **Trade Market**.
+- **32-Archetype Leveling Progression (`studio/web/archetypes_view.js`):** Covers **all 10 PoE 2 `1.0` classes, all 27 ascendancies, and 32 archetypes × 7 level intervals (`Lv 15 → 95`, 224 stages)** with dual interactive SVG DPS/EHP progression charts, live **`★ Your Build (Lv X)`** overlay, gap diagnosis, Auto-Match, and 3-way archetype comparison.
+- **Dedicated In-Game PoE 2 Trade Market & Separate Economy Tab (`studio/economy_api.py`, `studio/web/trade_view.js`, `studio/web/economy_view.js`):** Full-width **Trade** tab with 68 official PoE 2 categories, **9,423 searchable Stat Filters**, DPS/Defence/Sockets/Buyout/Price/Indexed filters, server-side sorting, **`⚡ Compare All Visible`** live PoB2 upgrade sorting, `Equip Now`, `+ Stash`, and `Copy Whisper` — paired with a dedicated full-width **Economy** (`poe.ninja`) tab across 12 currency/item categories with 7-day SVG sparklines.
+- **1:1 Official Sprite Passive Tree (`studio/tree_assets.py` + `studio/web/tree_view.js`):** Packs official PoE 2 `1_0` `.dds.zst` sprites into cached WebP atlases (`725` active icons, `684` disabled icons, `421` frames/rings, `41` class medallions) with curved orbital connectors, point budget & quick search pills, cascading multi-node path tooltips, **Locked Node Unlock Guide** (Act 1–5 Campaign Quests, Trial of the Sekhemas / Trial of Chaos, Oracle/Constraint passives, Delirium Distilled Emotion anoints), `STR/DEX/INT` travel switching, and scored Notable/Keystone suggestions.
+- **PoE 2 Skills & Weapons (`studio/web/skills_view.js`):** Weapon & Item-Granted Skills plus Active/Spirit Skills with linked 5-socket drag-and-drop support bars, **Combo Full DPS** bar, **Spirit Reservation breakdown popover**, per-socket replacement scoring, auto-suggested Supports & Spirit Buffs, and floating PoE 2 Gem Hover Tooltips.
+- **Calcs & Notes, Importer, Security Hardening & Debugger:** Full offence/defence breakdown, **Stat Scaling Weights ("Next Best Stat")**, clickable jewel inspection, XML-persisted Build Notes, official PoE 2 Account OAuth + Share Code / `pobb.in` / XML importer (`studio/poe_importer.py`), Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), hardened localhost security (`Host`/`Origin`/`Sec-Fetch-Site` CSRF & DNS-rebinding guards, SSRF/zlib-bomb caps, `0600` atomic OAuth & XML saves), and built-in Studio Debugger (`Debug` drawer with RPC profiler & Unsupported Mod Audit).
 
 ### PoE 2 `1.0` Engine & Classic Enhanced Highlights
 - **PoE 2 `1.0` Calculation & Mod Support:** Audited `CalcOffence`, `CalcDefence`, `CalcPerform`, `CalcSetup`, `ModParser`, `SkillStatMap`, and `StatDescriber` — taking unsupported gems from **`134 → 0`** and unparsed runes from **`7 → 0`**, plus fixing Repeats (`Lioneye's Glare`, `AttackRepeatChance`, `SpellRepeatChance`, `SpellEchoChance`), Lucky Hit / Lucky Crit flags, `Giant's Blood`, Titan's `Mountain Splitter`, and multi-part Totem/Minion/Meta skill DPS resolution.
