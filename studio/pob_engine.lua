@@ -1825,7 +1825,7 @@ local function rebuildBuild()
 	if build and build.calcsTab then
 		build.calcsTab.miscCalculator = nil
 		build.calcsTab.calcsEnv = nil
-		build.calcsTab.calcsOutput = nil
+		build.calcsTab.calcsOutput = build.calcsTab.calcsOutput or {}
 	end
 	if build and build.spec and build.spec.nodes then
 		for _, node in pairs(build.spec.nodes) do
@@ -1895,6 +1895,8 @@ local function rebuildBuild()
 			end
 			calcsTab.mainEnv = env
 			calcsTab.mainOutput = env.player.output
+			calcsTab.calcsEnv = env
+			calcsTab.calcsOutput = env.player.output
 			studioGlobalRev = studioGlobalRev + 1
 			build.outputRevision = studioGlobalRev
 			build.buildFlag = false
@@ -3916,6 +3918,11 @@ function methods.save_build(params)
 		clean = sanitizeBuildName(currentBuildName) or "Unnamed"
 	end
 	local path = "Builds/" .. clean .. ".xml"
+	if build.calcsTab then
+		build.calcsTab.mainOutput = build.calcsTab.mainOutput or {}
+		build.calcsTab.mainOutput.SkillDPS = build.calcsTab.mainOutput.SkillDPS or {}
+		build.calcsTab.calcsOutput = build.calcsTab.calcsOutput or build.calcsTab.mainOutput
+	end
 	local xmlText = build:SaveDB(path)
 	if not xmlText then
 		error("Failed to serialize build XML")
@@ -6636,6 +6643,11 @@ local function saveCurrentBuildToDisk(cleanName)
 		error("Invalid build name")
 	end
 	local path = "Builds/" .. clean .. ".xml"
+	if build.calcsTab then
+		build.calcsTab.mainOutput = build.calcsTab.mainOutput or {}
+		build.calcsTab.mainOutput.SkillDPS = build.calcsTab.mainOutput.SkillDPS or {}
+		build.calcsTab.calcsOutput = build.calcsTab.calcsOutput or build.calcsTab.mainOutput
+	end
 	local xmlText = build:SaveDB(path)
 	if not xmlText then
 		error("Failed to serialize build XML")
@@ -7089,8 +7101,10 @@ function methods.set_config_option(params)
 end
 
 function methods.export_build_code()
-	if build.calcsTab and build.calcsTab.mainOutput and build.calcsTab.mainOutput.SkillDPS == nil then
-		build.calcsTab.mainOutput.SkillDPS = {}
+	if build.calcsTab then
+		build.calcsTab.mainOutput = build.calcsTab.mainOutput or {}
+		build.calcsTab.mainOutput.SkillDPS = build.calcsTab.mainOutput.SkillDPS or {}
+		build.calcsTab.calcsOutput = build.calcsTab.calcsOutput or build.calcsTab.mainOutput
 	end
 	local xmlText = build:SaveDB("code")
 	if type(xmlText) ~= "string" or xmlText == "" then
