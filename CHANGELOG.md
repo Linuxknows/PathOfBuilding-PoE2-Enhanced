@@ -1,5 +1,18 @@
 # Changelog
 
+## [v2.1.1](https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.1.1) (2026/12/28)
+
+### Highlights — Plan of Exile 2 (`v2.1.1`)
+- **Full 6-Agent Line-by-Line Accuracy & Sync Audit (90+ Fixes):**
+  - **LuaJIT PoB2 Engine (`studio/pob_engine.lua`):** Full PoB2 `rebuildBuild()` parity (`wipeGlobalCache()`, `calcFullDPS`, `Spec:LifeInc`/`ManaInc`/`ArmourInc`/`EvasionInc`/`EnergyShieldInc`, Weapon Set II contexts, `calcsOutput` preservation for `SaveDB` / Character Import / Code Export), per-weapon-set `serializeSkills()` calculators, Amulet Anoint & Granted-Passive non-leaking `preview_delta`, `Jewel` `AUTO` slot resolution, `set_count` / `set_part` (`mainActiveSkill`) / Mace-Axe-Sword `suggest_skills` fixes, Catalyst/Sanctified/`ml.extra` item serialization, `ChainMax` & single-hit Bleed/Ignite AoE accuracy, Minion metric & `TotalPoisonDPS`/`TotalIgniteDPS` fixes, strict `IsItemValidForSlot`/`CanSwapSlotItems` offhand protection, `From Nothing` radius-only allocation, and Resist Overcap deltas.
+  - **Passive Tree Sync & Glowing Socketed Jewels (`studio/web/tree_view.js`):** Instant live Passive Tree sync on every XML build switch (both on-tab & off-tab), glowing colored gem facets on allocated socketed Jewel Sockets with hover/inspector mods & 1-click `Inspect Jewel`, dynamic Ascendancy lock badges, live attribute travel icons (`STR`/`DEX`/`INT`), instant archetype badge sync, and off-tab tooltip leak prevention.
+  - **WebKitGTK Gear Drag-and-Drop & Slot Selection (`styles.css`, `pointer_dnd.js`, `app.js`):** Eliminated word highlighting during gear drags (`-webkit-user-select: none` / `-webkit-user-drag: none` + `selectstart`/`mousedown` guards), raised jitter threshold to `10px` without eating same-slot clicks, auto-reset `catalogType` across Paper Doll slot switches, and added double-click-to-equip on Gear Catalog cards.
+  - **GGG PoE 2 Account OAuth & Rate-Limit Resilience (`studio/poe_importer.py`):** Registered `pob` callback ports `(49082–49084)` & exact PoE 2 scopes, `<PathOfBuilding2>` XML root, automatic 401 refresh retry, 60s/30s character list & detail caching, `Retry-After` 429 cooldown handling, and in-flight button guards.
+  - **Trade Market, Economy, Calcs, Archetypes, Options & Debug:** Trade2 `frameType == 0` Normal & `frameType == 9` Relic/Foil Unique parsing, full PoB2 `_trade_item_to_pob_raw()` mod tags (`{enchant}`, `{rune}`, `(implicit)` on `(Local)`, `{fractured}`, `{desecrated}`, `{crafted}`), `flask.charm` live category alignment, Compare All epoch cancellation & orphan `stat:<id>` sort guard, full 9,423-stat autocomplete, live Calcs AoE Pack/Overlap sync, Archetypes Quarterstaff Auto-Match + dual-curve compare charts, Options mid-drag slider & Custom Mods draft preservation, and newest-first Debug telemetry.
+- **Refreshed GitHub & Landing Page Screenshots:** Updated all 6 `1024×618` `v2.1` screenshots across `README.md` and GitHub Pages (`Equipment`, `Archetypes`, `Trade Market`, `Passive Tree`, `Skills`, `Calcs`).
+
+---
+
 ## [v2.1.0](https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.1.0) (2026/12/28)
 
 ### Highlights — Plan of Exile 2 (`v2.1.0`)

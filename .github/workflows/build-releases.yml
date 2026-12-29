@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Existing GitHub Release tag to attach artifacts to (e.g. v2.1.0)"
+        description: "Existing GitHub Release tag to attach artifacts to (e.g. v2.1.1)"
         required: true
-        default: "v2.1.0"
+        default: "v2.1.1"
 
 permissions:
   contents: write
@@ -86,14 +86,17 @@ jobs:
           $payloadZip = Join-Path $env:RUNNER_TEMP "payload.zip"
           Compress-Archive -Path "$stage\*" -DestinationPath $payloadZip -Force
 
+          $tag = "${{ github.event.inputs.release_tag }}"
+          if (-not $tag) { $tag = "${{ github.ref_name }}" }
+          if (-not $tag) { $tag = "v2.1.1" }
           New-Item -ItemType Directory -Force -Path "release-out" | Out-Null
           pyinstaller --noconfirm --clean --onefile --windowed `
-            --name "Plan-of-Exile-2-v2.1.0-Windows" `
+            --name "Plan-of-Exile-2-$tag-Windows" `
             --icon "studio/icon.ico" `
             --add-data "studio/icon.ico;." `
             --add-data "$payloadZip;." `
             studio/windows_installer.py
-          Copy-Item -Force "dist\Plan-of-Exile-2-v2.1.0-Windows.exe" "release-out\Plan-of-Exile-2-v2.1.0-Windows.exe"
+          Copy-Item -Force "dist\Plan-of-Exile-2-$tag-Windows.exe" "release-out\Plan-of-Exile-2-$tag-Windows.exe"
 
       - name: Upload Single Windows Release Asset
         env:
@@ -102,7 +105,8 @@ jobs:
         run: |
           $tag = "${{ github.event.inputs.release_tag }}"
           if (-not $tag) { $tag = "${{ github.ref_name }}" }
-          gh release upload $tag "release-out\Plan-of-Exile-2-v2.1.0-Windows.exe" --clobber
+          if (-not $tag) { $tag = "v2.1.1" }
+          gh release upload $tag "release-out\Plan-of-Exile-2-$tag-Windows.exe" --clobber
 
   build-macos-bins:
     name: macOS Native Binaries (${{ matrix.arch }})
@@ -203,8 +207,11 @@ jobs:
           chmod +x "$STAGE/Install Plan of Exile 2.command"
           chmod +x "$STAGE"/bin-*/rusty-path-of-building 2>/dev/null || true
 
+          TAG="${{ github.event.inputs.release_tag }}"
+          if [[ -z "$TAG" ]]; then TAG="${{ github.ref_name }}"; fi
+          if [[ -z "$TAG" ]]; then TAG="v2.1.1"; fi
           mkdir -p release-out
-          OUT_ZIP="release-out/Plan-of-Exile-2-v2.1.0-macOS.zip"
+          OUT_ZIP="release-out/Plan-of-Exile-2-${TAG}-macOS.zip"
           (cd "$STAGE" && ditto -c -k --sequesterRsrc . "$GITHUB_WORKSPACE/$OUT_ZIP")
 
       - name: Upload Single macOS Release Asset
@@ -213,4 +220,5 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.release_tag }}"
           if [[ -z "$TAG" ]]; then TAG="${{ github.ref_name }}"; fi
-          gh release upload "$TAG" "release-out/Plan-of-Exile-2-v2.1.0-macOS.zip" --clobber
+          if [[ -z "$TAG" ]]; then TAG="v2.1.1"; fi
+          gh release upload "$TAG" "release-out/Plan-of-Exile-2-${TAG}-macOS.zip" --clobber

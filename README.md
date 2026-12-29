@@ -2,20 +2,20 @@
   <img src="docs/icon.png" alt="Plan of Exile 2" width="148" />
 </p>
 
-<h1 align="center">Plan of Exile 2 (<code>v2.1.0</code>)</h1>
+<h1 align="center">Plan of Exile 2 (<code>v2.1.1</code>)</h1>
 
 <p align="center">
   <strong>Standalone native dark gothic desktop build planner for Path of Exile 2 — powered by a live LuaJIT PoB2 calculation engine.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.0/Plan-of-Exile-2-v2.1.0-Windows.exe"><img src="https://img.shields.io/badge/Windows-x64%20.exe%20Installer-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows" /></a>
-  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.0/Plan-of-Exile-2-v2.1.0-macOS.zip"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel%20.app-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS" /></a>
-  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.0/Plan-of-Exile-2-v2.1.0-Linux.zip"><img src="https://img.shields.io/badge/Linux-x86__64%20Native%20GTK4%20App-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Download for Linux" /></a>
+  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.1/Plan-of-Exile-2-v2.1.1-Windows.exe"><img src="https://img.shields.io/badge/Windows-x64%20.exe%20Installer-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows" /></a>
+  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.1/Plan-of-Exile-2-v2.1.1-macOS.zip"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel%20.app-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS" /></a>
+  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.1/Plan-of-Exile-2-v2.1.1-Linux.zip"><img src="https://img.shields.io/badge/Linux-x86__64%20Native%20GTK4%20App-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Download for Linux" /></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/Release-v2.1.0-c89e52?style=flat-square" alt="Release v2.1.0" /></a>
+  <a href="https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.1.1"><img src="https://img.shields.io/badge/Release-v2.1.1-c89e52?style=flat-square" alt="Release v2.1.1" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3fb950?style=flat-square" alt="MIT License" /></a>
   <a href="https://linuxknows.github.io/Plan-of-Exile-2/"><img src="https://img.shields.io/badge/Website-Landing%20Page-2c3549?style=flat-square" alt="Landing Page" /></a>
 </p>
@@ -24,7 +24,7 @@
 
 ## Why Plan of Exile 2?
 
-| Capability | Plan of Exile 2 (`v2.1.0`) | Stock PoB2 |
+| Capability | Plan of Exile 2 (`v2.1.1`) | Stock PoB2 |
 | :--- | :--- | :--- |
 | **Desktop UI & Theme** | Authentic **PoE 2 Gothic Carved-Stone & Burnished Gold** native desktop app (`~2s` warm LuaJIT boot, `~10–20ms` live recalcs, **ETag** caching) + **optional Classic PoB2 mode** | Classic legacy window UI only |
 | **Equipment & Roll Editor** | **1:1 PoE 2 Carved-Stone Paper Doll**, glowing Rune/Soul Core socket medallions, full-width 3-Charm bar, Weapon Set `I ↔ II`, smooth in-place `(min–max)` roll sliders, **My Stash live upgrade badges**, **`📌 Pin Baseline`**, & **full live hover comparison** (incl. Life/Mana/ES Regen & AoE) | Text-list slot dropdowns without visual paper doll or live hover comparison |
@@ -40,20 +40,20 @@
 
 ## Download & Quick Install
 
-Download the single installer for your OS from the **[v2.1.0 Release](https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.1.0)** (3 builds total — Windows, macOS, and Linux):
+Download the single installer for your OS from the **[v2.1.1 Release](https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.1.1)** (3 builds total — Windows, macOS, and Linux):
 
 | Operating System | Direct Download | How to Install & Run |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (x64)** | [**`Plan-of-Exile-2-v2.1.0-Windows.exe`**](https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.0/Plan-of-Exile-2-v2.1.0-Windows.exe) | Double-click the `.exe` — dark PoE 2 OSD installer sets up **Plan of Exile 2** with Desktop & Start Menu shortcuts (no Python or LuaJIT required) and an optional checkbox for Classic PoB2 Enhanced. |
-| **macOS (Apple Silicon & Intel)** | [**`Plan-of-Exile-2-v2.1.0-macOS.zip`**](https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.0/Plan-of-Exile-2-v2.1.0-macOS.zip) | Unzip and double-click **`Install Plan of Exile 2.command`** — auto-detects Apple Silicon (`arm64`) or Intel (`x64`), clears quarantine, installs to Applications, and optionally installs Classic PoB2 Enhanced. |
-| **Linux (x86_64)** | [**`Plan-of-Exile-2-v2.1.0-Linux.zip`**](https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.0/Plan-of-Exile-2-v2.1.0-Linux.zip) | Unzip and run `./install.sh` — native dark GTK4 OSD installer with an optional checkbox to also install Classic PoB2 Enhanced (`pob2`). |
+| **Windows 10 / 11 (x64)** | [**`Plan-of-Exile-2-v2.1.1-Windows.exe`**](https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.1/Plan-of-Exile-2-v2.1.1-Windows.exe) | Double-click the `.exe` — dark PoE 2 OSD installer sets up **Plan of Exile 2** with Desktop & Start Menu shortcuts (no Python or LuaJIT required) and an optional checkbox for Classic PoB2 Enhanced. |
+| **macOS (Apple Silicon & Intel)** | [**`Plan-of-Exile-2-v2.1.1-macOS.zip`**](https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.1/Plan-of-Exile-2-v2.1.1-macOS.zip) | Unzip and double-click **`Install Plan of Exile 2.command`** — auto-detects Apple Silicon (`arm64`) or Intel (`x64`), clears quarantine, installs to Applications, and optionally installs Classic PoB2 Enhanced. |
+| **Linux (x86_64)** | [**`Plan-of-Exile-2-v2.1.1-Linux.zip`**](https://github.com/Linuxknows/Plan-of-Exile-2/releases/download/v2.1.1/Plan-of-Exile-2-v2.1.1-Linux.zip) | Unzip and run `./install.sh` — native dark GTK4 OSD installer with an optional checkbox to also install Classic PoB2 Enhanced (`pob2`). |
 
 > **Optional Classic Mode (Not Mandatory):** Every installer sets up **Plan of Exile 2** by default and lets you optionally opt in to **Classic Path of Building (PoE2) Enhanced** (the classic PoB2 window with `Gear Planner` & `Skill Slots` tabs) side-by-side.
 
 ### Linux Quick Install Commands
 
 ```bash
-unzip Plan-of-Exile-2-v2.1.0-Linux.zip
+unzip Plan-of-Exile-2-v2.1.1-Linux.zip
 cd Plan-of-Exile-2
 ./install.sh
 ```
