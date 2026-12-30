@@ -1,5 +1,21 @@
 # Changelog
 
+## [v2.2.0](https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.2.0) (2026/12/30)
+
+### Highlights — Plan of Exile 2 (`v2.2.0`)
+- **Archetypes Tab — Build Transition Cost & Value ROI Calculator (`studio/web/archetypes_view.js`):**
+  - Measures your active character against any of the **32 PoE 2 `1.0` archetypes** across all **7 level intervals (`Lv 15 → 95`)** across three interactive pillars:
+    1. **Passive Tree Reallocation:** Exact PoE 2 Hooded One / Doryani gold curve by character level (`20g` @ Lv 1 → `10,129g` @ Lv 100) with interactive sliders for standard (`1×`), attribute travel (`0.5×`), and Ascendancy (`5×`) node refunds plus Base Class mismatch warnings.
+    2. **Skills, Supports, Socket Links & Lineage Capstones:** Diffs against your equipped gems and max link count, pricing missing Uncut Skill/Spirit/Support gems, Lesser/Greater/Perfect Jeweller's Orbs, Gemcutter's Prisms, and Lineage Support Gems using live `poe.ninja` prices.
+    3. **New Gear & Chase Uniques:** Diffs against your weapon family, defence style, resistance shortfall, and owned/stashed uniques (`IN BUILD`). Includes 1-click **`💰 Price-Check Uniques Live`** (live PoE 2 Trade2 trimmed averages), **`Owned`** checkboxes, inline Exalted cost overrides, and **`⚖` Trade** quick-search buttons.
+  - **Value ROI & Sorting:** Calculates **`DPS / Div`** and **`EHP / Div`**, assigns an ROI verdict badge (`S-Tier ROI`, `Great Value`, `Expensive Pivot`, etc.), renders a stacked currency breakdown bar, adds roster cost pills with **Sort by Best Build Match / Lowest Transition Cost / Best Value ROI**, and adds Cost & ROI rows to the side-by-side **Compare** table.
+- **Live Average Market Cost in Hover Popups (`studio/economy_api.py`, `studio/server.py`, `studio/web/app.js`, `studio/web/skills_view.js`):**
+  - New parallel `GET /api/economy/price_bundle` endpoint (7 live `poe.ninja` categories: `Currency`, `UncutGems`, `LineageSupportGems`, `Runes`, `SoulCores`, `Delirium`, `Idols` — 530+ live items cached 10 min) and `POST /api/economy/item_price` trimmed Trade2 average lookup (30 min cache, drops lowball outliers).
+  - Hovering any item across **Equipment**, **Gear Catalog**, **My Stash**, **Runes & Cores**, or **Skills** now displays a gold **`💰 Avg Market Cost`** / **`💰 Est. Avg Cost`** strip — including live Trade2 averages for Uniques/Relics, live-rate-calibrated estimates for Rares/Crafted/Magic/Normal gear, live `poe.ninja` averages for Runes/Soul Cores/Idols/Uncut Gems/Lineage Supports, and exact value of socketed Runes/Cores.
+- **Refreshed Screenshots & GitHub Pages (`docs/index.html`):** Updated `Equipment` and `Archetypes` screenshots across `README.md` and the live landing page to showcase `v2.2.0`.
+
+---
+
 ## [v2.1.1](https://github.com/Linuxknows/Plan-of-Exile-2/releases/tag/v2.1.1) (2026/12/28)
 
 ### Highlights — Plan of Exile 2 (`v2.1.1`)

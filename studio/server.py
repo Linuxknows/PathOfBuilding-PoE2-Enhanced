@@ -1002,6 +1002,17 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)}, head_only=head_only)
             return
 
+        if path == "/api/economy/price_bundle":
+            try:
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                league = (qs.get("league") or [""])[0]
+                force = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+                res = self.server.economy_client.get_price_bundle(league=league, force=force)
+                self._send_json(HTTPStatus.OK, {"ok": True, "result": res}, cache_control="no-cache", head_only=head_only)
+            except Exception as exc:
+                self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)}, head_only=head_only)
+            return
+
         if path == "/api/trade/metadata":
             try:
                 qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -1157,6 +1168,7 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
             "/api/import/character",
             "/api/import/code",
             "/api/debug/snapshot",
+            "/api/economy/item_price",
             "/api/trade/search",
             "/api/trade/fetch",
             "/api/open_external",
@@ -1240,6 +1252,21 @@ class StudioRequestHandler(BaseHTTPRequestHandler):
                 else:
                     webbrowser.open(target_url)
                 self._send_json(HTTPStatus.OK, {"ok": True, "result": {"opened": target_url}})
+            except Exception as exc:
+                self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
+            return
+
+        if path == "/api/economy/item_price":
+            try:
+                res = self.server.economy_client.get_item_avg_price(
+                    name=str(payload.get("name") or ""),
+                    base_type=str(payload.get("baseType") or ""),
+                    rarity=str(payload.get("rarity") or ""),
+                    league=str(payload.get("league") or ""),
+                    category=str(payload.get("category") or ""),
+                    allow_trade=bool(payload.get("allowTrade", True)),
+                )
+                self._send_json(HTTPStatus.OK, {"ok": True, "result": res})
             except Exception as exc:
                 self._send_json(HTTPStatus.OK, {"ok": False, "error": str(exc)})
             return

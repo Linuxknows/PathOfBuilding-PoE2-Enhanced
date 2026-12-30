@@ -11,9 +11,11 @@ Data sources (100% public, zero auth required):
 """
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import math
 import re
+import statistics
 import threading
 import time
 import urllib.error
@@ -655,6 +657,8 @@ class EconomyTradeClient:
         self._trade_rate_lock = threading.Lock()
         self._leagues_cache: tuple[float, list[dict[str, Any]]] | None = None
         self._overview_cache: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+        self._bundle_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._item_price_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._trade_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._trade_metadata_cache: tuple[float, bool, dict[str, Any]] | None = None
         self._last_trade_req = 0.0
@@ -742,7 +746,7 @@ class EconomyTradeClient:
     def get_economy_overview(self, league: str = "", category: str = "Currency", force: bool = False) -> dict[str, Any]:
         leagues = self.get_leagues()
         if not league:
-            league = leagues[0]["id"]
+            league = leagues[0]["id"] if leagues else "Standard"
         if not category:
             category = "Currency"
 
@@ -1022,7 +1026,7 @@ class EconomyTradeClient:
     ) -> dict[str, Any]:
         leagues = self.get_leagues()
         if not league:
-            league = leagues[0]["id"]
+            league = leagues[0]["id"] if leagues else "Standard"
 
         if filters is not None and not isinstance(filters, dict):
             raise ValueError("filters must be a JSON object.")
@@ -1317,23 +1321,254 @@ class EconomyTradeClient:
             _put_bounded(self._trade_cache, cache_sig, (time.time(), out))
         return out
 
-    def quick_price_lookup(self, name: str, base_type: str = "", league: str = "") -> dict[str, Any] | None:
-        """Fast price estimate for in-game Ctrl+C HUD: checks cached poe.ninja exchange first."""
-        needle = (name or base_type or "").strip().lower()
-        if not needle:
+    def _price_to_exalted(self, amount: float | None, currency: str, rates: dict[str, Any], by_id: dict[str, dict[str, Any]] | None = None) -> float | None:
+        if amount is None or not math.isfinite(amount) or amount <= 0:
             return None
+        cur = str(currency or "").strip().lower()
+        ex_per_div = _safe_float((rates or {}).get("exaltedPerDivine"), 300.0) or 300.0
+        ex_per_chaos = _safe_float((rates or {}).get("exaltedPerChaos"), 15.0) or 15.0
+        if cur in ("exalted", "ex", "exa", "exalted orb"):
+            return amount
+        if cur in ("divine", "div", "divine orb"):
+            return amount * ex_per_div
+        if cur in ("chaos", "c", "chaos orb"):
+            return amount * ex_per_chaos
+        if by_id and cur in by_id:
+            ev = _safe_float(by_id[cur].get("exaltedValue"), 0.0)
+            if ev > 0:
+                return amount * ev
+        # Sensible fallbacks for common minor currencies
+        fallback_mult = {
+            "alch": 0.25,
+            "alchemy": 0.25,
+            "regal": 0.15,
+            "vaal": 0.6,
+            "annul": ex_per_div * 0.4,
+            "chance": 0.8,
+            "mirror": ex_per_div * 2500.0,
+            "aug": 0.02,
+            "transmute": 0.01,
+            "wisdom": 0.005,
+        }
+        if cur in fallback_mult:
+            return amount * fallback_mult[cur]
+        return None
+
+    def get_price_bundle(self, league: str = "", force: bool = False) -> dict[str, Any]:
+        """Fetch & cache bulk live poe.ninja prices for Currency, UncutGems, Lineage, Runes, SoulCores, and Delirium."""
+        leagues = self.get_leagues()
+        if not league:
+            league = leagues[0]["id"] if leagues else "Standard"
+        now = time.time()
+        with self._lock:
+            cached = self._bundle_cache.get(league)
+            if not force and cached and (now - cached[0]) < 600.0:
+                return cached[1]
+
+        cats = ("Currency", "UncutGems", "LineageSupportGems", "Runes", "SoulCores", "Delirium", "Idols")
+        results: dict[str, dict[str, Any]] = {}
+
+        def _fetch_cat(cat: str) -> tuple[str, dict[str, Any] | None]:
+            try:
+                return cat, self.get_economy_overview(league=league, category=cat, force=force)
+            except Exception:
+                return cat, None
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(cats)) as ex:
+            for cat, ov in ex.map(_fetch_cat, cats):
+                if ov:
+                    results[cat] = ov
+
+        rates: dict[str, Any] = {}
+        if "Currency" in results:
+            rates = dict(results["Currency"].get("rates") or {})
+        else:
+            for ov in results.values():
+                if ov.get("rates"):
+                    rates = dict(ov["rates"])
+                    break
+
+        items_by_name: dict[str, dict[str, Any]] = {}
+        by_id: dict[str, dict[str, Any]] = {}
+        for cat in cats:
+            ov = results.get(cat)
+            if not ov:
+                continue
+            for it in ov.get("items") or []:
+                nm = str(it.get("name") or "").strip()
+                iid = str(it.get("id") or "").strip()
+                entry = {
+                    "id": iid,
+                    "name": nm,
+                    "category": cat,
+                    "exaltedValue": round(_safe_float(it.get("exaltedValue"), 0.0), 2),
+                    "divineValue": round(_safe_float(it.get("divineValue"), 0.0), 4),
+                    "chaosValue": round(_safe_float(it.get("chaosValue"), 0.0), 2),
+                    "totalChange": round(_safe_float(it.get("totalChange"), 0.0), 2),
+                }
+                if iid and iid not in by_id:
+                    by_id[iid] = entry
+                if nm:
+                    low = nm.lower()
+                    if low not in items_by_name:
+                        items_by_name[low] = entry
+                    if cat == "LineageSupportGems" and not low.endswith(" support"):
+                        items_by_name[f"{low} support"] = entry
+
+        out = {
+            "league": league,
+            "rates": rates,
+            "updatedAt": int(time.time()),
+            "count": len(items_by_name),
+            "items": items_by_name,
+            "byId": by_id,
+        }
+        with self._lock:
+            _put_bounded(self._bundle_cache, league, (time.time(), out))
+        return out
+
+    def get_item_avg_price(
+        self,
+        name: str = "",
+        base_type: str = "",
+        rarity: str = "",
+        league: str = "",
+        category: str = "",
+        allow_trade: bool = True,
+    ) -> dict[str, Any]:
+        """Return live average market price for a Unique, Rune, Soul Core, Lineage Gem, or Currency."""
+        clean_name = str(name or "").strip()
+        clean_base = str(base_type or "").strip()
+        clean_rarity = str(rarity or "").strip().upper()
+
+        bundle = self.get_price_bundle(league=league)
+        eff_league = bundle["league"]
+        rates = bundle.get("rates") or {}
+        ex_per_div = _safe_float(rates.get("exaltedPerDivine"), 300.0) or 300.0
+        items_map = bundle.get("items") or {}
+        by_id = bundle.get("byId") or {}
+
+        # 1. Exact live poe.ninja match (Runes, Soul Cores, Lineage Gems, Currency, Uncut Gems, Delirium)
+        for cand in (clean_name.lower(), clean_base.lower()):
+            if cand and cand in items_map:
+                hit = items_map[cand]
+                return {
+                    "found": True,
+                    "source": "poe.ninja",
+                    "league": eff_league,
+                    "name": hit["name"],
+                    "avgEx": hit["exaltedValue"],
+                    "medianEx": hit["exaltedValue"],
+                    "minEx": hit["exaltedValue"],
+                    "avgDiv": hit["divineValue"],
+                    "medianDiv": hit["divineValue"],
+                    "totalChange": hit.get("totalChange", 0.0),
+                    "sampleCount": 0,
+                    "totalListings": 0,
+                }
+
+        # 2. Live PoE 2 Trade2 trimmed average for Uniques / Relics
+        if not allow_trade or not clean_name:
+            return {
+                "found": False,
+                "source": "none",
+                "league": eff_league,
+                "name": clean_name or clean_base,
+            }
+
+        is_unique = clean_rarity in ("UNIQUE", "RELIC", "")
+        cache_key = f"{eff_league}|{clean_rarity}|{clean_name.lower()}|{clean_base.lower()}|{category.lower()}"
+        now = time.time()
+        with self._lock:
+            cached = self._item_price_cache.get(cache_key)
+            if cached:
+                ttl = 1800.0 if cached[1].get("found") else 300.0
+                if (now - cached[0]) < ttl:
+                    return cached[1]
+
         try:
-            ov = self.get_economy_overview(league=league, category="Currency")
-            for it in ov.get("items", []):
-                if it["name"].lower() == needle:
-                    return {
-                        "source": "poe.ninja",
-                        "league": ov["league"],
-                        "exaltedValue": it["exaltedValue"],
-                        "divineValue": it["divineValue"],
-                        "chaosValue": it["chaosValue"],
-                        "totalChange": it["totalChange"],
-                    }
-        except Exception:
-            pass
+            search_res = self.search_trade2(
+                league=eff_league,
+                query_text=clean_name,
+                rarity="unique" if is_unique else "",
+                category=category,
+                status="available",
+                sort_by="price",
+                limit=10,
+            )
+        except Exception as exc:
+            return {
+                "found": False,
+                "source": "error",
+                "league": eff_league,
+                "name": clean_name,
+                "error": str(exc),
+            }
+
+        listings = search_res.get("listings") or []
+        prices_ex: list[float] = []
+        for lst in listings:
+            # Verify item name roughly matches the requested unique when rarity is unique
+            lname = str(lst.get("name") or "").strip().lower()
+            lbase = str(lst.get("baseType") or "").strip().lower()
+            if is_unique and clean_name.lower() not in lname and clean_name.lower() not in lbase:
+                continue
+            p_ex = self._price_to_exalted(
+                _safe_float(lst.get("priceAmount"), 0.0) or None,
+                str(lst.get("priceCurrency") or ""),
+                rates,
+                by_id,
+            )
+            if p_ex is not None and p_ex > 0:
+                prices_ex.append(p_ex)
+
+        if not prices_ex:
+            out_miss = {
+                "found": False,
+                "source": "trade2_empty",
+                "league": eff_league,
+                "name": clean_name,
+                "totalListings": int(search_res.get("total") or 0),
+                "tradeUrl": search_res.get("tradeUrl") or "",
+            }
+            with self._lock:
+                _put_bounded(self._item_price_cache, cache_key, (time.time(), out_miss))
+            return out_miss
+
+        prices_ex.sort()
+        # Trim the single lowest potential price-fixer and highest outlier when >= 5 samples exist
+        trimmed = prices_ex[1:-1] if len(prices_ex) >= 5 else (prices_ex[1:] if len(prices_ex) >= 3 else prices_ex)
+        avg_ex = round(sum(trimmed) / len(trimmed), 2)
+        med_ex = round(float(statistics.median(trimmed)), 2)
+        min_ex = round(prices_ex[0], 2)
+        out = {
+            "found": True,
+            "source": "trade2_live",
+            "league": eff_league,
+            "name": clean_name,
+            "avgEx": avg_ex,
+            "medianEx": med_ex,
+            "minEx": min_ex,
+            "avgDiv": round(avg_ex / ex_per_div, 3) if ex_per_div > 0 else 0.0,
+            "medianDiv": round(med_ex / ex_per_div, 3) if ex_per_div > 0 else 0.0,
+            "exaltedPerDivine": round(ex_per_div, 2),
+            "sampleCount": len(prices_ex),
+            "totalListings": int(search_res.get("total") or len(prices_ex)),
+            "tradeUrl": search_res.get("tradeUrl") or "",
+        }
+        with self._lock:
+            _put_bounded(self._item_price_cache, cache_key, (time.time(), out))
+        return out
+
+    def quick_price_lookup(self, name: str, base_type: str = "", league: str = "") -> dict[str, Any] | None:
+        """Fast price estimate: checks cached poe.ninja price bundle first."""
+        res = self.get_item_avg_price(name=name, base_type=base_type, league=league, allow_trade=False)
+        if res.get("found"):
+            return {
+                "source": res["source"],
+                "league": res["league"],
+                "exaltedValue": res["avgEx"],
+                "divineValue": res["avgDiv"],
+                "totalChange": res.get("totalChange", 0.0),
+            }
         return None

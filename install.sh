@@ -228,7 +228,7 @@ class InstallerOSD(Gtk.Application):
         )
 
         self.win = Gtk.ApplicationWindow(application=self)
-        self.win.set_title("Plan of Exile 2 v2.1.1 — Installer")
+        self.win.set_title("Plan of Exile 2 v2.2.0 — Installer")
         self.win.set_default_size(520, 290 if has_classic else 220)
         self.win.set_resizable(False)
         self.win.connect("close-request", self._on_window_close)
@@ -239,7 +239,7 @@ class InstallerOSD(Gtk.Application):
         box.set_margin_start(22)
         box.set_margin_end(22)
 
-        title = Gtk.Label(label="Plan of Exile 2  —  v2.1.1")
+        title = Gtk.Label(label="Plan of Exile 2  —  v2.2.0")
         title.set_xalign(0)
         title.add_css_class("poe-title")
         box.append(title)
@@ -426,7 +426,7 @@ PYEOF
     # 2) Fallback: KDE kdialog
     if command -v kdialog >/dev/null 2>&1; then
         if [[ "$need_prompt" -eq 1 ]]; then
-            if kdialog --title "Plan of Exile 2 v2.1.1 — Installer" \
+            if kdialog --title "Plan of Exile 2 v2.2.0 — Installer" \
                 --yesno "Install Plan of Exile 2?\n\nOptional: Would you ALSO like to install Classic Path of Building (PoE2) Enhanced?" \
                 --yes-label "Install Both (+ Classic PoB2)" --no-label "Plan of Exile 2 Only" 2>/dev/null; then
                 INSTALL_CLASSIC=1
@@ -438,7 +438,7 @@ PYEOF
         elif command -v qdbus >/dev/null 2>&1; then QDBUS_BIN="qdbus"
         fi
         if [[ -n "$QDBUS_BIN" ]]; then
-            KDIALOG_REF="$(kdialog --title "Plan of Exile 2 v2.1.1 — Installer" --progressbar "Preparing installation…" 100 2>/dev/null || true)"
+            KDIALOG_REF="$(kdialog --title "Plan of Exile 2 v2.2.0 — Installer" --progressbar "Preparing installation…" 100 2>/dev/null || true)"
             if [[ -n "$KDIALOG_REF" ]]; then
                 OSD_KIND="kdialog"
                 return
@@ -449,7 +449,7 @@ PYEOF
     # 3) Fallback: zenity
     if command -v zenity >/dev/null 2>&1; then
         if [[ "$need_prompt" -eq 1 ]]; then
-            if zenity --question --title="Plan of Exile 2 v2.1.1 — Installer" \
+            if zenity --question --title="Plan of Exile 2 v2.2.0 — Installer" \
                 --text="Also install Classic Path of Building (PoE2) Enhanced? (Optional)" \
                 --ok-label="Yes, Install Both" --cancel-label="No, Plan of Exile 2 Only" 2>/dev/null; then
                 INSTALL_CLASSIC=1
@@ -460,7 +460,7 @@ PYEOF
         OSD_FIFO="$(mktemp -u /tmp/pob2-zenity.XXXXXX.fifo)"
         mkfifo "$OSD_FIFO"
         zenity --progress \
-            --title="Plan of Exile 2 v2.1.1 — Installer" \
+            --title="Plan of Exile 2 v2.2.0 — Installer" \
             --text="Preparing installation…" \
             --percentage=0 \
             --width=440 \
@@ -518,7 +518,7 @@ osd_finish() {
             $QDBUS_BIN $KDIALOG_REF close >/dev/null 2>&1 || true
             if [[ "$AUTO_CLOSE" -ne 1 ]]; then
                 if [[ "$ok" -eq 1 ]]; then
-                    kdialog --title "Plan of Exile 2 v2.1.1 — Installed" --msgbox "$msg" >/dev/null 2>&1 &
+                    kdialog --title "Plan of Exile 2 v2.2.0 — Installed" --msgbox "$msg" >/dev/null 2>&1 &
                 else
                     kdialog --title "Plan of Exile 2 — Install Error" --error "$msg" >/dev/null 2>&1 &
                 fi
@@ -530,7 +530,7 @@ osd_finish() {
             rm -f "$OSD_FIFO" 2>/dev/null || true
             if [[ "$AUTO_CLOSE" -ne 1 ]]; then
                 if [[ "$ok" -eq 1 ]]; then
-                    zenity --info --title="Plan of Exile 2 v2.1.1 — Installed" --text="$msg" >/dev/null 2>&1 &
+                    zenity --info --title="Plan of Exile 2 v2.2.0 — Installed" --text="$msg" >/dev/null 2>&1 &
                 else
                     zenity --error --title="Plan of Exile 2 — Install Error" --text="$msg" >/dev/null 2>&1 &
                 fi
@@ -539,7 +539,7 @@ osd_finish() {
     esac
 
     if [[ "$ok" -eq 1 ]]; then
-        osd_notify "Plan of Exile 2 v2.1.1 Installed" "$msg" "normal"
+        osd_notify "Plan of Exile 2 v2.2.0 Installed" "$msg" "normal"
     else
         osd_notify "Plan of Exile 2 Install Failed" "$msg" "critical"
     fi
@@ -554,7 +554,7 @@ cleanup_on_err() {
 trap cleanup_on_err EXIT
 
 # ---------------- Main Installation Flow ----------------
-echo "==> Installing Plan of Exile 2 v2.1.1 to: $PREFIX"
+echo "==> Installing Plan of Exile 2 v2.2.0 to: $PREFIX"
 osd_start_and_choose
 osd_step 5 "Preparing installation directories…"
 mkdir -p "$PREFIX" "$BIN_DIR" "$APP_DIR"

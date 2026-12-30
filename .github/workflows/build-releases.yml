@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Existing GitHub Release tag to attach artifacts to (e.g. v2.1.1)"
+        description: "Existing GitHub Release tag to attach artifacts to (e.g. v2.2.0)"
         required: true
-        default: "v2.1.1"
+        default: "v2.2.0"
       platform:
         description: "Which OS build to run (all, macos, windows)"
         required: false
@@ -98,7 +98,7 @@ jobs:
 
           $tag = "${{ github.event.inputs.release_tag }}"
           if (-not $tag) { $tag = "${{ github.ref_name }}" }
-          if (-not $tag) { $tag = "v2.1.1" }
+          if (-not $tag) { $tag = "v2.2.0" }
           New-Item -ItemType Directory -Force -Path "release-out" | Out-Null
           pyinstaller --noconfirm --clean --onefile --windowed `
             --name "Plan-of-Exile-2-$tag-Windows" `
@@ -115,7 +115,7 @@ jobs:
         run: |
           $tag = "${{ github.event.inputs.release_tag }}"
           if (-not $tag) { $tag = "${{ github.ref_name }}" }
-          if (-not $tag) { $tag = "v2.1.1" }
+          if (-not $tag) { $tag = "v2.2.0" }
           gh release upload $tag "release-out\Plan-of-Exile-2-$tag-Windows.exe" --clobber
 
   build-macos-bins:
@@ -221,7 +221,7 @@ jobs:
 
           TAG="${{ github.event.inputs.release_tag }}"
           if [[ -z "$TAG" ]]; then TAG="${{ github.ref_name }}"; fi
-          if [[ -z "$TAG" ]]; then TAG="v2.1.1"; fi
+          if [[ -z "$TAG" ]]; then TAG="v2.2.0"; fi
           mkdir -p release-out
           OUT_ZIP="release-out/Plan-of-Exile-2-${TAG}-macOS.zip"
           (cd "$STAGE" && ditto -c -k --sequesterRsrc . "$GITHUB_WORKSPACE/$OUT_ZIP")
@@ -232,5 +232,5 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.release_tag }}"
           if [[ -z "$TAG" ]]; then TAG="${{ github.ref_name }}"; fi
-          if [[ -z "$TAG" ]]; then TAG="v2.1.1"; fi
+          if [[ -z "$TAG" ]]; then TAG="v2.2.0"; fi
           gh release upload "$TAG" "release-out/Plan-of-Exile-2-${TAG}-macOS.zip" --clobber

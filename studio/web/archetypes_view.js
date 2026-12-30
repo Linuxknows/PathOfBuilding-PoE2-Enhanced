@@ -51,12 +51,19 @@
     filterDamage: "All",
     filterWeapon: "All",
     filterDefence: "All",
+    sortMode: "match",     // match | cost | roi
     offMetric: "combined", // combined | hitdot | aoe
     defMetric: "ehp",      // ehp | pool | maxhit
     offScale: "log",       // log | linear
     defScale: "log",       // log | linear
     matchScores: {},       // id -> { score, reasons }
     topMatches: [],        // [{ id, score }]
+    // Transition Cost & Value Calculator state (per archId:level)
+    respecOverrides: {},   // key -> { stdPts, attrPts, respecAsc }
+    ownedOverrides: {},    // key|item -> boolean
+    customCosts: {},       // key|rowId -> number (Exalted)
+    priceCheckLoading: false,
+    priceBundleRequested: false,
   };
 
   function esc(s) {
@@ -181,18 +188,65 @@
     const w1 = ((w1Key in slotsObj) ? slotsObj[w1Key] : slotsObj["Weapon 1"])?.item || null;
     const w2 = ((w2Key in slotsObj) ? slotsObj[w2Key] : slotsObj["Weapon 2"])?.item || null;
 
-    // Collect equipped gem names for Auto-Match (handles both st.skills.groups and array form)
+    // Collect equipped gem names & max link count for Auto-Match + Transition Cost diff
     const gemNames = [];
+    const gemNamesSet = new Set();
+    let maxLinks = 1;
     const skillGroups = Array.isArray(st.skills)
       ? st.skills
       : (Array.isArray(st.skills?.groups) ? st.skills.groups : []);
     for (const grp of skillGroups) {
       if (grp && grp.enabled === false) continue;
       const gems = grp?.gems || grp?.gemList || [];
+      let supCount = 0;
       for (const g of gems) {
-        if (g && g.enabled !== false && g.name) gemNames.push(String(g.name));
+        if (g && g.enabled !== false && g.name) {
+          const nm = String(g.name);
+          gemNames.push(nm);
+          const low = nm.toLowerCase();
+          gemNamesSet.add(low);
+          gemNamesSet.add(low.replace(/\s+support$/i, ""));
+          if (g.isSupport || g.support) supCount++;
+        }
       }
+      if (Array.isArray(grp?.supports)) {
+        for (const sg of grp.supports) {
+          if (sg && sg.enabled !== false && sg.name) {
+            const nm = String(sg.name);
+            gemNames.push(nm);
+            const low = nm.toLowerCase();
+            gemNamesSet.add(low);
+            gemNamesSet.add(low.replace(/\s+support$/i, ""));
+            supCount++;
+          }
+        }
+      }
+      if (grp?.activeGem?.name) {
+        const low = String(grp.activeGem.name).toLowerCase();
+        gemNames.push(String(grp.activeGem.name));
+        gemNamesSet.add(low);
+      }
+      if (1 + supCount > maxLinks) maxLinks = 1 + supCount;
     }
+
+    // Collect owned equipped + stash item names for Chase Unique ownership detection
+    const ownedItemsSet = new Set();
+    const addOwned = (it) => {
+      if (!it) return;
+      if (it.title) ownedItemsSet.add(String(it.title).trim().toLowerCase());
+      if (it.name) ownedItemsSet.add(String(it.name).trim().toLowerCase());
+      const rar = String(it.rarity || "").toUpperCase();
+      if (it.baseName && (rar === "UNIQUE" || rar === "RELIC")) {
+        ownedItemsSet.add(String(it.baseName).trim().toLowerCase());
+      }
+    };
+    for (const sl of Object.values(slotsObj)) {
+      if (sl?.item) addOwned(sl.item);
+    }
+    for (const it of (st.stash || [])) addOwned(it);
+    const tr = st.tree || {};
+    const pointsUsed = Number(tr.pointsUsed ?? (Array.isArray(tr.allocIds) ? Math.max(0, tr.allocIds.length - 1) : 0));
+    const ascPointsUsed = Number(tr.ascPointsUsed || 0);
 
     return {
       buildName: st.buildName || "Current Build",
@@ -229,7 +283,466 @@
       w1,
       w2,
       gemNames,
+      gemNamesSet,
+      ownedItemsSet,
+      pointsUsed,
+      ascPointsUsed,
+      maxLinks,
     };
+  }
+
+  // ---------------- Build Transition Cost & Value (ROI) Engine ----------------
+
+  // Real Path of Exile 2 Hooded One / Doryani gold cost per standard passive point by level
+  const POE2_RESPEC_GOLD_CURVE = [
+    [1, 20],
+    [10, 98],
+    [20, 240],
+    [30, 470],
+    [40, 760],
+    [50, 1089],
+    [60, 1650],
+    [70, 2450],
+    [80, 3550],
+    [90, 5081],
+    [100, 10129],
+  ];
+
+  function goldPerPassivePoint(level) {
+    const lv = Math.max(1, Math.min(100, Number(level || 1)));
+    for (let i = 0; i < POE2_RESPEC_GOLD_CURVE.length - 1; i++) {
+      const [l0, g0] = POE2_RESPEC_GOLD_CURVE[i];
+      const [l1, g1] = POE2_RESPEC_GOLD_CURVE[i + 1];
+      if (lv >= l0 && lv <= l1) {
+        const t = (lv - l0) / Math.max(1, l1 - l0);
+        return Math.round(logLerp(g0, g1, t));
+      }
+    }
+    return 10129;
+  }
+
+  function fmtGold(g) {
+    const n = Math.round(Number(g || 0));
+    if (n <= 0) return "0g";
+    if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M g`;
+    if (n >= 1e4) return `${(n / 1e3).toFixed(1)}k g`;
+    return `${n.toLocaleString()} g`;
+  }
+
+  function fmtExDiv(exVal, compact = false) {
+    const p = B()?.pricing;
+    if (p && typeof p.fmtCost === "function") {
+      return p.fmtCost(exVal, { compact, zeroLabel: "0 Ex" });
+    }
+    const ex = Number(exVal || 0);
+    if (ex <= 0) return "0 Ex";
+    const div = ex / 340;
+    if (div >= 0.85) return compact ? `${div.toFixed(1)} Div` : `${div.toFixed(2)} Div (${Math.round(ex)} Ex)`;
+    return `${Math.round(ex)} Ex`;
+  }
+
+  function playerMatchesWeaponFamily(player, arch) {
+    if (!player) return false;
+    const wf = String(arch.weaponFamily || "").toLowerCase();
+    const wText = `${player.w1?.type || ""} ${player.w1?.subType || ""} ${player.w1?.typeLabel || ""} ${player.w1?.baseName || ""} ${player.w1?.name || ""} ${player.w2?.type || ""} ${player.w2?.subType || ""} ${player.w2?.typeLabel || ""} ${player.w2?.baseName || ""}`.toLowerCase();
+    if (!wText.trim()) return wf.includes("unarmed");
+    if (wf.includes("crossbow")) return wText.includes("crossbow");
+    if (wf.includes("bow")) return wText.includes("bow") && !wText.includes("crossbow");
+    if (wf.includes("spear")) return wText.includes("spear");
+    if (wf.includes("quarterstaff")) return wText.includes("quarterstaff") || wText.includes("warstaff");
+    if (wf.includes("mace")) return wText.includes("mace") || wText.includes("hammer");
+    if (wf.includes("sword")) return wText.includes("sword");
+    if (wf.includes("dagger")) return wText.includes("dagger");
+    if (wf.includes("sceptre")) return wText.includes("sceptre");
+    if (wf.includes("talisman")) return wText.includes("talisman");
+    if (wf.includes("wand") || wf.includes("staff") || wf.includes("focus")) {
+      return (wText.includes("wand") || wText.includes("staff") || wText.includes("focus")) && !wText.includes("quarterstaff") && !wText.includes("warstaff");
+    }
+    return false;
+  }
+
+  function playerMatchesDefenceStyle(player, arch) {
+    if (!player) return false;
+    const def = String(arch.defenceStyle || "").toLowerCase();
+    if (def.includes("pure es")) return player.es > player.life * 0.9 || player.isCI;
+    if (def.includes("armour")) return player.armour >= 1500 || player.blockChance >= 25;
+    if (def.includes("evasion")) return player.evasion >= 1500 || player.deflectChance >= 15;
+    if (def.includes("mana")) return player.mana >= 1200;
+    if (def.includes("hybrid")) return player.es >= 400;
+    return true;
+  }
+
+  function playerMatchesDamageStyle(player, arch) {
+    if (!player) return false;
+    const pd = String(arch.primaryDamage || "").toLowerCase();
+    if (pd === "bleed") return player.bleedDps > player.combinedDps * 0.25;
+    if (pd === "poison") return player.poisonDps > player.combinedDps * 0.25;
+    if (pd === "fire" && arch.isDot) return player.igniteDps > player.combinedDps * 0.25;
+    if (pd === "minion") return player.isMinion;
+    return (av.matchScores[arch.id]?.score || 0) >= 62;
+  }
+
+  function targetLinksForStage(lv) {
+    if (lv >= 95) return 6;
+    if (lv >= 75) return 5;
+    if (lv >= 30) return 4;
+    return 3;
+  }
+
+  function stageGemLevel(lv) {
+    if (lv >= 95) return 20;
+    if (lv >= 85) return 19;
+    if (lv >= 75) return 17;
+    if (lv >= 60) return 14;
+    if (lv >= 45) return 11;
+    if (lv >= 30) return 7;
+    return 3;
+  }
+
+  function computeTransitionCost(arch, lv, player) {
+    const st = arch.stages[String(lv)];
+    if (!st) return null;
+    const pricing = B()?.pricing;
+    const rates = pricing?.getRates?.() || { exaltedPerDivine: 340, chaosPerDivine: 16, exaltedPerChaos: 21.25 };
+    const exPerDiv = rates.exaltedPerDivine || 340;
+    const key = `${arch.id}:${lv}`;
+
+    // ---- 1. Passive Tree Reallocation (Exact PoE 2 Gold Curve) ----
+    const charLv = player ? player.level : lv;
+    const goldPerPt = goldPerPassivePoint(charLv);
+    const sameClass = !player || !player.className || player.className.toLowerCase() === arch.className.toLowerCase();
+    const sameAsc = !player || !player.ascendClassName || player.ascendClassName === "None"
+      || arch.ascendancies.some((a) => a.toLowerCase() === player.ascendClassName.toLowerCase());
+    const weaponMatch = playerMatchesWeaponFamily(player, arch);
+    const defenceMatch = playerMatchesDefenceStyle(player, arch);
+    const damageMatch = playerMatchesDamageStyle(player, arch);
+
+    const ptsPool = player ? Math.max(0, player.pointsUsed) : 0;
+    let estRespecRatio = 0.22;
+    if (!player || !sameClass) {
+      estRespecRatio = 0;
+    } else {
+      estRespecRatio = 0.14;
+      if (!weaponMatch) estRespecRatio += 0.34;
+      if (!damageMatch) estRespecRatio += 0.22;
+      if (!defenceMatch) estRespecRatio += 0.16;
+      estRespecRatio = Math.min(0.92, estRespecRatio);
+    }
+
+    const defaultStdPts = sameClass && player ? Math.round(ptsPool * estRespecRatio * 0.78) : 0;
+    const defaultAttrPts = sameClass && player ? Math.round(ptsPool * estRespecRatio * 0.22) : 0;
+    const defaultRespecAsc = Boolean(player && sameClass && !sameAsc && player.ascPointsUsed > 0);
+    const ov = av.respecOverrides[key] || {};
+    const maxAttrSlider = Math.max(40, Math.min(80, Math.round(ptsPool * 0.5)));
+    const stdPts = ov.stdPts != null ? Math.max(0, Math.min(Math.max(ptsPool, 130), Number(ov.stdPts))) : defaultStdPts;
+    const attrPts = ov.attrPts != null ? Math.max(0, Math.min(maxAttrSlider, Number(ov.attrPts))) : defaultAttrPts;
+    const respecAsc = ov.respecAsc != null ? Boolean(ov.respecAsc) : defaultRespecAsc;
+    const ascPts = respecAsc ? (player ? (player.ascPointsUsed || 0) : (st.ascendancy?.pts || 0)) : 0;
+
+    const stdGold = Math.round(stdPts * goldPerPt);
+    const attrGold = Math.round(attrPts * goldPerPt * 0.5);
+    const ascGold = Math.round(ascPts * goldPerPt * 5);
+    const totalGold = stdGold + attrGold + ascGold;
+
+    // ---- 2. Skills, Supports, Socket Links & Lineage Capstones ----
+    const hasGem = (name) => {
+      if (!player || !player.gemNamesSet) return false;
+      const low = String(name || "").trim().toLowerCase();
+      if (player.gemNamesSet.has(low)) return true;
+      const noSup = low.replace(/\s+support$/i, "");
+      if (player.gemNamesSet.has(noSup)) return true;
+      return false;
+    };
+
+    const gLvl = stageGemLevel(lv);
+    const supTier = lv >= 85 ? 5 : (lv >= 60 ? 4 : (lv >= 45 ? 3 : (lv >= 30 ? 2 : 1)));
+    const uncutSkill = pricing?.lookupUncutGem?.("skill", gLvl);
+    const uncutSpirit = pricing?.lookupUncutGem?.("spirit", gLvl);
+    const uncutSupport = pricing?.lookupUncutGem?.("support", supTier);
+    const uncutSkillEx = uncutSkill?.exaltedValue || (gLvl >= 20 ? exPerDiv * 2.5 : (gLvl >= 19 ? 14 : (gLvl >= 17 ? 3 : 0.5)));
+    const uncutSpiritEx = uncutSpirit?.exaltedValue || (gLvl >= 20 ? exPerDiv * 2.5 : (gLvl >= 19 ? 40 : (gLvl >= 14 ? 8 : 1)));
+    const uncutSupportEx = uncutSupport?.exaltedValue || (lv >= 75 ? 4.0 : 0.5);
+
+    const skillRows = [];
+    const mainList = st.skills?.main || [];
+    const supList = st.skills?.supports || [];
+    const spiritList = st.skills?.spirit || [];
+    const lineageList = st.skills?.lineage || [];
+
+    const missingMain = mainList.filter((g) => !hasGem(g));
+    const missingSup = supList.filter((g) => !hasGem(g));
+    const missingSpirit = spiritList.filter((g) => !hasGem(g));
+    const missingLineage = lineageList.filter((g) => !hasGem(g));
+
+    if (missingMain.length > 0) {
+      skillRows.push({
+        id: "sk_main",
+        label: `Uncut Skill Gems ×${missingMain.length} (Lv ${gLvl})`,
+        detail: missingMain.join(", "),
+        ex: Math.round(missingMain.length * uncutSkillEx * 10) / 10,
+        live: Boolean(uncutSkill),
+        defaultOwned: false,
+      });
+    }
+    if (missingSpirit.length > 0) {
+      skillRows.push({
+        id: "sk_spirit",
+        label: `Uncut Spirit Gems ×${missingSpirit.length} (Lv ${gLvl})`,
+        detail: missingSpirit.join(", "),
+        ex: Math.round(missingSpirit.length * uncutSpiritEx * 10) / 10,
+        live: Boolean(uncutSpirit),
+        defaultOwned: false,
+      });
+    }
+    if (missingSup.length > 0) {
+      skillRows.push({
+        id: "sk_sup",
+        label: `Uncut Support Gems ×${missingSup.length} (T${supTier})`,
+        detail: missingSup.join(", "),
+        ex: Math.round(missingSup.length * uncutSupportEx * 10) / 10,
+        live: Boolean(uncutSupport),
+        defaultOwned: false,
+      });
+    }
+
+    const tgtLinks = targetLinksForStage(lv);
+    const curLinks = player && sameClass ? (player.maxLinks || 3) : 2;
+    const lesserJew = pricing?.lookupBundle?.("lesser-jewellers-orb")?.exaltedValue ?? 0.1;
+    const greaterJew = pricing?.lookupBundle?.("greater-jewellers-orb")?.exaltedValue ?? 2;
+    const perfectJew = pricing?.lookupBundle?.("perfect-jewellers-orb")?.exaltedValue ?? 95;
+    const gcpEx = pricing?.lookupBundle?.("gcp")?.exaltedValue ?? 3.5;
+
+    let jewEx = 0;
+    const jewBits = [];
+    if (tgtLinks >= 4 && curLinks < 4) { jewEx += lesserJew; jewBits.push("1× Lesser"); }
+    if (tgtLinks >= 5 && curLinks < 5) { jewEx += greaterJew; jewBits.push("1× Greater"); }
+    if (tgtLinks >= 6 && curLinks < 6) { jewEx += perfectJew; jewBits.push("1× Perfect"); }
+    if (jewEx > 0) {
+      skillRows.push({
+        id: "sk_links",
+        label: `Jeweller's Orbs (${curLinks}L → ${tgtLinks}L)`,
+        detail: jewBits.join(" + "),
+        ex: Math.round(jewEx * 10) / 10,
+        live: Boolean(pricing?.getBundle?.()),
+        defaultOwned: false,
+      });
+    }
+    if (lv >= 85) {
+      const gcpCount = lv >= 95 ? 20 : 10;
+      skillRows.push({
+        id: "sk_gcp",
+        label: `Gem Quality (${gcpCount}× Gemcutter's Prism)`,
+        detail: lv >= 95 ? "20% Quality on Main Skill" : "10% Quality on Main Skill",
+        ex: Math.round(gcpCount * gcpEx * 10) / 10,
+        live: Boolean(pricing?.getBundle?.()),
+        defaultOwned: false,
+      });
+    }
+    for (const lg of missingLineage) {
+      const lp = pricing?.lookupBundle?.(lg);
+      const lEx = lp && lp.exaltedValue > 0 ? lp.exaltedValue : Math.round(exPerDiv * 4);
+      skillRows.push({
+        id: `sk_lin_${lg}`,
+        label: `Lineage: ${lg}`,
+        detail: lp ? "Live poe.ninja average" : "Estimated pinnacle capstone",
+        ex: Math.round(lEx * 10) / 10,
+        live: Boolean(lp && lp.exaltedValue > 0),
+        defaultOwned: false,
+        tradeQuery: lg,
+      });
+    }
+
+    // ---- 3. New Gear, Rare Slots, Runes/Anoint & Chase Uniques ----
+    const budgetFactor = Math.max(0.55, Math.min(2.1, 1.55 - (Number(arch.ratings?.budget || 3) - 2) * 0.25));
+    const stageWeaponExMap = { 15: 1, 30: 3, 45: 8, 60: 25, 75: 85, 85: Math.round(exPerDiv * 1.1), 95: Math.round(exPerDiv * 5.0) };
+    const stageArmourExMap = { 15: 1, 30: 2, 45: 6, 60: 18, 75: 60, 85: Math.round(exPerDiv * 0.8), 95: Math.round(exPerDiv * 3.5) };
+    const stageJewelRuneExMap = { 15: 0, 30: 1, 45: 3, 60: 10, 75: 35, 85: Math.round(exPerDiv * 0.55), 95: Math.round(exPerDiv * 2.2) };
+    const stageChaseDefaultExMap = { 15: 1, 30: 2, 45: 4, 60: 12, 75: 45, 85: Math.round(exPerDiv * 0.9), 95: Math.round(exPerDiv * 3.5) };
+
+    const gearRows = [];
+    const interp = interpolateBenchmarks(arch, charLv);
+    const dpsVal = player ? (arch.isMinion && player.minionDps > 0 ? player.minionDps : player.combinedDps) : 0;
+    const needWeapon = !player || !sameClass || !weaponMatch || dpsVal < interp.combinedDps[1] * 0.85;
+    const needArmour = !player || !sameClass || !defenceMatch || player.ehp < interp.ehp[1] * 0.85;
+    const resShortfall = player ? Math.max(0, Math.min(interp.resists.fire, interp.resists.cold, interp.resists.lightning) - player.minEleRes) : 40;
+
+    const wpnBaseEx = Math.round((stageWeaponExMap[lv] || 25) * budgetFactor * (weaponMatch && sameClass ? 0.55 : 1.0));
+    gearRows.push({
+      id: "gear_weapon",
+      label: `${arch.weaponFamily} Upgrade${!weaponMatch && player ? " (Required Swap)" : ""}`,
+      detail: st.gear?.weapon || arch.weaponFamily,
+      ex: needWeapon ? wpnBaseEx : Math.round(wpnBaseEx * 0.35),
+      defaultOwned: Boolean(player && sameClass && weaponMatch && dpsVal >= interp.combinedDps[1]),
+      tradeQuery: arch.weaponFamily,
+      kind: "rare",
+    });
+
+    const armBaseEx = Math.round((stageArmourExMap[lv] || 18) * budgetFactor * (defenceMatch && sameClass ? 0.55 : 1.0));
+    gearRows.push({
+      id: "gear_armour",
+      label: `${arch.defenceStyle} Core Armour${!defenceMatch && player ? " (Defence Swap)" : ""}`,
+      detail: st.gear?.armour || arch.defenceStyle,
+      ex: needArmour ? armBaseEx : Math.round(armBaseEx * 0.35),
+      defaultOwned: Boolean(player && sameClass && defenceMatch && player.ehp >= interp.ehp[1]),
+      tradeQuery: "",
+      kind: "rare",
+    });
+
+    const runeAnointBaseEx = Math.round((stageJewelRuneExMap[lv] || 0) + (resShortfall > 10 ? Math.min(40, resShortfall * 0.6) : 0));
+    if (runeAnointBaseEx > 0) {
+      gearRows.push({
+        id: "gear_runes",
+        label: lv >= 85 ? "Runes, Soul Cores, Jewels & Amulet Anoint" : "Runes, Sockets & Resistance Fillers",
+        detail: resShortfall > 0 ? `Covers ~${resShortfall}% Ele Res gap + stage sockets` : "Stage runes, jewels & anoint",
+        ex: runeAnointBaseEx,
+        defaultOwned: false,
+        tradeQuery: "",
+        kind: "runes",
+      });
+    }
+
+    const chaseList = st.gear?.chase || [];
+    for (const uName of chaseList) {
+      const isOwnedInBuild = Boolean(player && player.ownedItemsSet && player.ownedItemsSet.has(uName.toLowerCase()));
+      const liveCached = pricing?.getCachedUniquePrice?.(uName, "UNIQUE");
+      const bundleHit = pricing?.lookupBundle?.(uName);
+      let uEx = Math.round((stageChaseDefaultExMap[lv] || 20) * budgetFactor);
+      let isLive = false;
+      let priceMeta = "Est. stage average (click Price-Check for live Trade2)";
+      if (bundleHit && bundleHit.exaltedValue > 0) {
+        uEx = bundleHit.exaltedValue;
+        isLive = true;
+        priceMeta = "Live poe.ninja average";
+      } else if (liveCached && liveCached.found) {
+        uEx = liveCached.avgEx;
+        isLive = true;
+        priceMeta = `Live Trade2 avg (min ${fmtExDiv(liveCached.minEx, true)} · ${Number(liveCached.totalListings || liveCached.sampleCount).toLocaleString()} listed)`;
+      } else if (liveCached && liveCached.source === "trade2_empty") {
+        priceMeta = "No active Trade2 listings (using stage estimate)";
+      }
+      gearRows.push({
+        id: `chase_${uName}`,
+        label: uName,
+        detail: priceMeta,
+        ex: Math.round(uEx * 10) / 10,
+        defaultOwned: isOwnedInBuild,
+        ownedInBuild: isOwnedInBuild,
+        live: isLive,
+        tradeQuery: uName,
+        kind: "unique",
+      });
+    }
+
+    const applyRowOverrides = (row) => {
+      const oKey = `${key}|${row.id}`;
+      const owned = oKey in av.ownedOverrides ? Boolean(av.ownedOverrides[oKey]) : Boolean(row.defaultOwned);
+      const customEx = oKey in av.customCosts ? Number(av.customCosts[oKey]) : null;
+      const effEx = owned ? 0 : (customEx != null && Number.isFinite(customEx) && customEx >= 0 ? customEx : row.ex);
+      return { ...row, owned, customEx, effEx };
+    };
+
+    const finalSkillRows = skillRows.map(applyRowOverrides);
+    const finalGearRows = gearRows.map(applyRowOverrides);
+
+    const skillsEx = finalSkillRows.reduce((s, r) => s + r.effEx, 0);
+    const raresEx = finalGearRows.filter((r) => r.kind === "rare").reduce((s, r) => s + r.effEx, 0);
+    const runesEx = finalGearRows.filter((r) => r.kind === "runes").reduce((s, r) => s + r.effEx, 0);
+    const uniquesEx = finalGearRows.filter((r) => r.kind === "unique").reduce((s, r) => s + r.effEx, 0);
+    const gearEx = raresEx + runesEx + uniquesEx;
+    const totalEx = Math.round((skillsEx + gearEx) * 10) / 10;
+    const totalDiv = totalEx / exPerDiv;
+
+    // ---- 4. Value & ROI Efficiency vs Player's Current Build ----
+    const targetDps = stageCombinedTriplet(st, arch)[1];
+    const targetEhp = st.ehp[1];
+    const dpsGain = player ? (targetDps - dpsVal) : targetDps;
+    const ehpGain = player ? (targetEhp - player.ehp) : targetEhp;
+    const dpsGainPct = player && dpsVal > 0 ? (dpsGain / dpsVal) * 100 : 0;
+    const ehpGainPct = player && player.ehp > 0 ? (ehpGain / player.ehp) * 100 : 0;
+
+    const denomDiv = Math.max(0.1, totalDiv);
+    const dpsPerDiv = dpsGain > 0 ? dpsGain / denomDiv : 0;
+    const ehpPerDiv = ehpGain > 0 ? ehpGain / denomDiv : 0;
+
+    let verdict = { label: "Fair Upgrade", cls: "ontarget" };
+    if (player && !sameClass) {
+      verdict = { label: "New Character (Class)", cls: "behind" };
+    } else if (player && dpsGain <= 0 && ehpGain <= 0) {
+      verdict = { label: "Already Ahead", cls: "ahead" };
+    } else if (totalEx <= 5 && (dpsGain > 0 || ehpGain > 0)) {
+      verdict = { label: "S-Tier Value (Budget)", cls: "ahead" };
+    } else if (dpsGainPct >= 40 && totalDiv <= 2.0) {
+      verdict = { label: "S-Tier ROI", cls: "ahead" };
+    } else if ((dpsGainPct >= 20 || ehpGainPct >= 25) && totalDiv <= 5.0) {
+      verdict = { label: "Great Value", cls: "ahead" };
+    } else if (totalDiv > 12 && dpsGainPct < 35) {
+      verdict = { label: "Expensive Pivot", cls: "behind" };
+    } else if (dpsGain <= 0 && ehpGain > 0) {
+      verdict = { label: "Tankiness Pivot", cls: "ontarget" };
+    }
+
+    const roiScore = (sameClass ? 1 : 0.35) * ((Math.max(0, dpsGainPct) * 1.2 + Math.max(0, ehpGainPct) * 0.8) / Math.max(0.25, totalDiv + 0.25));
+
+    return {
+      key,
+      sameClass,
+      sameAsc,
+      weaponMatch,
+      defenceMatch,
+      goldPerPt,
+      ptsPool,
+      stdPts,
+      attrPts,
+      ascPts,
+      respecAsc,
+      stdGold,
+      attrGold,
+      ascGold,
+      totalGold,
+      skillRows: finalSkillRows,
+      gearRows: finalGearRows,
+      ownedGemsCount: (mainList.length + supList.length + spiritList.length + lineageList.length) - (missingMain.length + missingSup.length + missingSpirit.length + missingLineage.length),
+      totalGemsCount: mainList.length + supList.length + spiritList.length + lineageList.length,
+      skillsEx,
+      raresEx,
+      runesEx,
+      uniquesEx,
+      gearEx,
+      totalEx,
+      totalDiv,
+      exPerDiv,
+      dpsGain,
+      ehpGain,
+      dpsGainPct,
+      ehpGainPct,
+      dpsPerDiv,
+      ehpPerDiv,
+      verdict,
+      roiScore,
+    };
+  }
+
+  async function priceCheckStageUniques(arch, lv) {
+    const pricing = B()?.pricing;
+    if (!pricing || av.priceCheckLoading) return;
+    const st = arch.stages[String(lv)];
+    const chase = st?.gear?.chase || [];
+    if (!chase.length) return;
+    av.priceCheckLoading = true;
+    render();
+    try {
+      await pricing.ensureBundle(false);
+      for (const uName of chase) {
+        if (!pricing.getCachedUniquePrice(uName, "UNIQUE")) {
+          await pricing.fetchLiveItemPrice({ name: uName, rarity: "UNIQUE" });
+        }
+      }
+      B()?.showToast?.(`<span class="txt-pos">Updated live Trade2 prices for ${chase.length} Chase Unique${chase.length === 1 ? "" : "s"}</span>`);
+    } catch (_) {
+    } finally {
+      av.priceCheckLoading = false;
+      render();
+    }
   }
 
   function stageCombinedTriplet(st, arch) {
@@ -527,7 +1040,7 @@
     style.textContent = `
       .av-shell {
         display: grid;
-        grid-template-columns: 332px minmax(0, 1fr);
+        grid-template-columns: clamp(250px, 23vw, 310px) minmax(0, 1fr);
         gap: 10px;
         height: 100%;
         padding: 10px;
@@ -919,8 +1432,10 @@
       .av-gap-pill.behind { border-color: rgba(240, 101, 101, 0.52); background: rgba(240, 101, 101, 0.08); }
       .av-gap-lbl {
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
         align-items: center;
+        gap: 2px 6px;
         font-size: 9.8px;
         color: var(--text-muted, #938e82);
         text-transform: uppercase;
@@ -1226,6 +1741,161 @@
         color: #f3e4c6;
       }
       .av-wall-tip b { color: #f5d89a; display: block; font-size: 10.2px; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 3px; }
+
+      /* Build Transition Cost & Value ROI Calculator */
+      .av-cost-panel {
+        border-color: rgba(207, 164, 92, 0.44);
+        background: linear-gradient(180deg, rgba(24, 19, 13, 0.94) 0%, rgba(12, 11, 10, 0.96) 100%);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .av-cost-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .av-cost-warn {
+        background: rgba(224, 128, 60, 0.14);
+        border: 1px solid rgba(224, 128, 60, 0.5);
+        border-left: 3px solid #e8924f;
+        color: #f4d3b0;
+        border-radius: 4px;
+        padding: 6px 9px;
+        font-size: 11.2px;
+      }
+      .av-cost-kpis {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 7px;
+      }
+      .av-cost-kpi {
+        background: rgba(11, 12, 16, 0.85);
+        border: 1px solid var(--border-dim, #2b2924);
+        border-radius: 5px;
+        padding: 7px 9px;
+        font-variant-numeric: tabular-nums;
+      }
+      .av-cost-kpi.roi {
+        border-color: rgba(207, 164, 92, 0.48);
+        background: rgba(28, 22, 14, 0.82);
+      }
+      .av-cost-kpi-lbl {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 2px 6px;
+        font-size: 9.8px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: var(--text-muted, #9a9386);
+      }
+      .av-cost-kpi-val {
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--gold-bright, #f6dba0);
+        margin-top: 2px;
+      }
+      .av-cost-kpi-sub {
+        font-size: 10.3px;
+        color: var(--text-muted, #9a9386);
+        margin-top: 2px;
+      }
+      .av-cost-bar {
+        display: flex;
+        height: 8px;
+        border-radius: 4px;
+        overflow: hidden;
+        background: #141310;
+        border: 1px solid #2b2720;
+      }
+      .av-cost-bar > div { height: 100%; transition: width 0.2s; }
+      .av-cost-cols {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .av-cost-col {
+        background: rgba(10, 10, 13, 0.78);
+        border: 1px solid #25231e;
+        border-radius: 5px;
+        padding: 8px 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .av-cost-col-title {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--gold-bright, #f6dba0);
+        border-bottom: 1px solid rgba(207, 164, 92, 0.2);
+        padding-bottom: 4px;
+      }
+      .av-cost-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 11px;
+        padding: 3px 0;
+        border-bottom: 1px dashed rgba(255, 255, 255, 0.05);
+      }
+      .av-cost-row.owned { opacity: 0.58; }
+      .av-cost-row-left { display: flex; align-items: flex-start; gap: 5px; min-width: 0; flex: 1; cursor: pointer; }
+      .av-cost-row-name { font-weight: 600; color: var(--text-main, #e5e0d4); line-height: 1.25; }
+      .av-cost-row-sub { font-size: 10px; color: var(--text-muted, #948d80); line-height: 1.25; }
+      .av-cost-row-val { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 4px; }
+      .av-cost-inp {
+        width: 54px;
+        background: #0d0e13;
+        border: 1px solid #353028;
+        color: var(--gold-bright, #f6dba0);
+        border-radius: 3px;
+        padding: 1px 4px;
+        font-size: 10.5px;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .av-respec-slider-row {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        font-size: 10.8px;
+      }
+      .av-respec-slider-row input[type="range"] {
+        width: 100%;
+        accent-color: #cfa45c;
+      }
+      .av-cost-pill {
+        font-size: 9.8px;
+        padding: 1px 5px;
+        border-radius: 3px;
+        background: rgba(207, 164, 92, 0.14);
+        border: 1px solid rgba(207, 164, 92, 0.35);
+        color: #f0d08a;
+        font-variant-numeric: tabular-nums;
+      }
+      .av-live-dot {
+        display: inline-block;
+        font-size: 9px;
+        font-weight: 700;
+        padding: 0 4px;
+        border-radius: 3px;
+        background: rgba(74, 210, 128, 0.16);
+        color: #6ce39a;
+        border: 1px solid rgba(74, 210, 128, 0.35);
+        margin-left: 4px;
+      }
+      @media (max-width: 1200px) {
+        .av-cost-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .av-cost-cols { grid-template-columns: 1fr; }
+      }
     `;
     document.head.appendChild(style);
   }
@@ -1638,11 +2308,12 @@
       </div>`;
   }
 
-  function renderCompareTable(pinnedArchs, lv) {
+  function renderCompareTable(pinnedArchs, lv, player) {
     if (pinnedArchs.length < 2) return "";
     const cols = pinnedArchs.map((a, i) => ({
       arch: a,
       st: a.stages[String(lv)],
+      cost: computeTransitionCost(a, lv, player),
       col: COMPARE_COLORS[i % COMPARE_COLORS.length],
     }));
 
@@ -1674,6 +2345,8 @@
               const r = c.st.resists;
               return `${r.fire}/${r.cold}/${r.lightning}/${r.chaos === "CI" ? "CI" : r.chaos + "%"}`;
             })}
+            ${row("💰 Est. Transition Cost", (c) => c.cost ? `<b>${esc(fmtExDiv(c.cost.totalEx, true))}</b>${c.cost.totalGold > 0 ? ` + ${esc(fmtGold(c.cost.totalGold))}` : ""}` : "—")}
+            ${row("📈 Value ROI (DPS/Div)", (c) => c.cost ? `<span class="av-status-tag ${esc(c.cost.verdict.cls)}">${c.cost.dpsPerDiv > 0 ? `+${fmtNum(c.cost.dpsPerDiv)}/Div` : esc(c.cost.verdict.label)}</span>` : "—")}
             ${row("Ratings (C/B/T/$)", (c) => {
               const rt = c.arch.ratings;
               return `${rt.clear} / ${rt.boss} / ${rt.tank} / ${rt.budget}`;
@@ -1683,11 +2356,169 @@
       </div>`;
   }
 
-  function renderStageDetails(arch, lv) {
+  function renderCostValuePanel(arch, lv, player) {
+    const c = computeTransitionCost(arch, lv, player);
+    if (!c) return "";
+    const sumEx = Math.max(0.01, c.totalEx);
+    const wSkills = (c.skillsEx / sumEx) * 100;
+    const wRares = (c.raresEx / sumEx) * 100;
+    const wUniques = (c.uniquesEx / sumEx) * 100;
+    const wRunes = Math.max(0, 100 - wSkills - wRares - wUniques);
+    const pctSkills = Math.round(wSkills);
+    const pctRares = Math.round(wRares);
+    const pctUniques = Math.round(wUniques);
+    const pctRunes = Math.max(0, 100 - pctSkills - pctRares - pctUniques);
+
+    const dpsSign = c.dpsGain >= 0 ? "+" : "-";
+    const ehpSign = c.ehpGain >= 0 ? "+" : "-";
+    const roiHeadline = c.dpsPerDiv > 0
+      ? `+${fmtNum(c.dpsPerDiv)} DPS / Div`
+      : (c.ehpPerDiv > 0 ? `+${fmtNum(c.ehpPerDiv)} EHP / Div` : c.verdict.label);
+
+    const renderEditableRow = (r) => `
+      <div class="av-cost-row ${r.owned ? "owned" : ""}">
+        <label class="av-cost-row-left" title="Check if you already own this (sets transition cost to 0 Ex)">
+          <input type="checkbox" data-cost-owned="${esc(r.id)}" ${r.owned ? "checked" : ""} />
+          <div style="min-width:0">
+            <div class="av-cost-row-name">
+              ${esc(r.label)}${r.live ? `<span class="av-live-dot">LIVE</span>` : ""}${r.ownedInBuild ? `<span class="av-live-dot">IN BUILD</span>` : ""}
+            </div>
+            <div class="av-cost-row-sub">${esc(r.detail)}</div>
+          </div>
+        </label>
+        <div class="av-cost-row-val">
+          <input type="number" min="0" step="0.5" class="av-cost-inp" data-cost-ex="${esc(r.id)}" value="${r.owned ? 0 : (r.effEx > 0 && r.effEx < 1 ? Number(r.effEx.toFixed(1)) : Math.round(r.effEx))}" ${r.owned ? "disabled" : ""} title="Override estimated Exalted Orb cost" />
+          <span style="color:var(--text-muted);font-size:10px">Ex</span>
+          ${r.tradeQuery ? `<button class="av-trade-btn" data-act="trade" data-q="${esc(r.tradeQuery)}" title="Search ${esc(r.tradeQuery)} on Live Trade2">⚖</button>` : ""}
+        </div>
+      </div>
+    `;
+
+    return `
+      <div class="av-panel av-cost-panel">
+        <div class="av-cost-head">
+          <div>
+            <span class="av-section-title">💰 Build Transition Cost &amp; Value Calculator (Lv ${lv} Target)</span>
+            <span style="font-size:10.5px;color:var(--text-muted);margin-left:8px">1 Div = ${Math.round(c.exPerDiv)} Ex (live poe.ninja)</span>
+          </div>
+          <div class="av-actions">
+            <button class="av-btn gold" data-act="price-check-uniques" ${av.priceCheckLoading ? "disabled" : ""}>${av.priceCheckLoading ? "Checking Trade2…" : "💰 Price-Check Uniques Live"}</button>
+            <button class="av-btn" data-act="reset-cost-overrides" title="Reset custom respec slider & owned overrides">↺ Reset</button>
+          </div>
+        </div>
+
+        ${player && !c.sameClass ? `
+          <div class="av-cost-warn">
+            <b>⚠ Base Class Change Required:</b> Your active character is <b>${esc(player.className)}</b>, while this archetype is <b>${esc(arch.className)}</b>. Path of Exile 2 cannot respec Base Class — switching requires leveling a new ${esc(arch.className)} character (0 Gold respec shown; currency reflects full fresh gear + skills budget).
+          </div>
+        ` : (player && !c.sameAsc ? `
+          <div class="av-cost-warn">
+            <b>ℹ Ascendancy Respec (${esc(player.ascendClassName)} → ${esc(arch.ascendancies[0])}):</b> Refunding Ascendancy points costs <b>5× Gold/pt</b> (${fmtGold(c.goldPerPt * 5)}/pt at Lv ${player.level}) plus completing a Trial to switch Ascendancy.
+          </div>
+        ` : "")}
+
+        <!-- 4 Transition Cost & Value KPI Cards -->
+        <div class="av-cost-kpis">
+          <div class="av-cost-kpi">
+            <div class="av-cost-kpi-lbl"><span>1. Passive Tree Respec</span><span>${fmtGold(c.goldPerPt)}/pt</span></div>
+            <div class="av-cost-kpi-val">${esc(fmtGold(c.totalGold))}</div>
+            <div class="av-cost-kpi-sub">${c.stdPts} std + ${c.attrPts} attr (0.5×)${c.ascPts > 0 ? ` + ${c.ascPts} asc (5×)` : ""}</div>
+          </div>
+          <div class="av-cost-kpi">
+            <div class="av-cost-kpi-lbl"><span>2. Skills &amp; Socket Links</span><span>${c.ownedGemsCount}/${c.totalGemsCount} owned</span></div>
+            <div class="av-cost-kpi-val">${esc(fmtExDiv(c.skillsEx, true))}</div>
+            <div class="av-cost-kpi-sub">${c.skillsEx > 0 && c.skillsEx < 10 ? c.skillsEx.toFixed(1) : Math.round(c.skillsEx).toLocaleString()} Ex · Uncut + Jeweller's${lv >= 95 ? " + Lineage" : ""}</div>
+          </div>
+          <div class="av-cost-kpi">
+            <div class="av-cost-kpi-lbl"><span>3. New Gear &amp; Uniques</span><span>${c.weaponMatch ? "Same Wpn" : "New Wpn"}</span></div>
+            <div class="av-cost-kpi-val">${esc(fmtExDiv(c.gearEx, true))}</div>
+            <div class="av-cost-kpi-sub">Rares ${esc(fmtExDiv(c.raresEx, true))} · Uniques ${esc(fmtExDiv(c.uniquesEx, true))}</div>
+          </div>
+          <div class="av-cost-kpi roi">
+            <div class="av-cost-kpi-lbl"><span>Total Cost → Value ROI</span><span class="av-status-tag ${esc(c.verdict.cls)}">${esc(c.verdict.label)}</span></div>
+            <div class="av-cost-kpi-val">${esc(fmtExDiv(c.totalEx, true))}${c.totalGold > 0 ? ` + ${esc(fmtGold(c.totalGold))}` : ""}</div>
+            <div class="av-cost-kpi-sub">${esc(roiHeadline)} · DPS ${dpsSign}${fmtNum(Math.abs(c.dpsGain))} · EHP ${ehpSign}${fmtNum(Math.abs(c.ehpGain))}</div>
+          </div>
+        </div>
+
+        <!-- Stacked Currency Breakdown Bar -->
+        ${c.totalEx > 0 ? `
+          <div>
+            <div class="av-cost-bar" title="Currency split: Skills ${pctSkills}% · Rare Gear ${pctRares}% · Chase Uniques ${pctUniques}% · Runes/Anoints ${pctRunes}%">
+              <div style="width:${wSkills.toFixed(1)}%;background:#56b4e9"></div>
+              <div style="width:${wRares.toFixed(1)}%;background:#e6be6a"></div>
+              <div style="width:${wUniques.toFixed(1)}%;background:#e07b3c"></div>
+              <div style="width:${wRunes.toFixed(1)}%;background:#63d49b"></div>
+            </div>
+            <div class="av-chart-legend" style="margin-top:4px">
+              <span class="av-leg-item"><span class="av-leg-swatch" style="background:#56b4e9"></span>Skills &amp; Links (${pctSkills}%)</span>
+              <span class="av-leg-item"><span class="av-leg-swatch" style="background:#e6be6a"></span>Rare Gear (${pctRares}%)</span>
+              <span class="av-leg-item"><span class="av-leg-swatch" style="background:#e07b3c"></span>Chase Uniques (${pctUniques}%)</span>
+              <span class="av-leg-item"><span class="av-leg-swatch" style="background:#63d49b"></span>Runes &amp; Anoint (${pctRunes}%)</span>
+            </div>
+          </div>
+        ` : ""}
+
+        <!-- 3-Pillar Interactive Breakdown -->
+        <div class="av-cost-cols">
+          <!-- Pillar 1: Passive Tree Reallocation -->
+          <div class="av-cost-col">
+            <div class="av-cost-col-title">
+              <span>🌳 Passive Tree Reallocation</span>
+              <span>${esc(fmtGold(c.totalGold))}</span>
+            </div>
+            <div class="av-respec-slider-row">
+              <div style="display:flex;justify-content:space-between">
+                <span>Standard Nodes to Refund</span>
+                <b>${c.stdPts} pts (${esc(fmtGold(c.stdGold))})</b>
+              </div>
+              <input type="range" id="avRespecStdSlider" min="0" max="${Math.max(c.ptsPool, 100)}" step="1" value="${c.stdPts}" ${player && !c.sameClass ? "disabled" : ""} />
+            </div>
+            <div class="av-respec-slider-row">
+              <div style="display:flex;justify-content:space-between">
+                <span>Attribute Travel Swaps (0.5×)</span>
+                <b>${c.attrPts} pts (${esc(fmtGold(c.attrGold))})</b>
+              </div>
+              <input type="range" id="avRespecAttrSlider" min="0" max="${Math.max(40, Math.min(80, Math.round(c.ptsPool * 0.5)))}" step="1" value="${c.attrPts}" ${player && !c.sameClass ? "disabled" : ""} />
+            </div>
+            <label style="display:flex;align-items:center;justify-content:space-between;font-size:11px;margin-top:2px;cursor:pointer">
+              <span><input type="checkbox" id="avRespecAscChk" ${c.respecAsc ? "checked" : ""} ${player && !c.sameClass ? "disabled" : ""} /> Respec Ascendancy (${c.ascPts || player?.ascPointsUsed || 0} pts × 5×)</span>
+              <b>${esc(fmtGold(c.ascGold))}</b>
+            </label>
+            <div class="av-cost-row-sub" style="margin-top:auto;padding-top:4px;border-top:1px solid #222">
+              Hooded One / Doryani rate at Lv ${player ? player.level : lv}: <b>${c.goldPerPt.toLocaleString()}g/node</b>${player ? ` · Your build uses ${player.pointsUsed} passives` : ""}.
+            </div>
+          </div>
+
+          <!-- Pillar 2: Skills & Socket Links -->
+          <div class="av-cost-col">
+            <div class="av-cost-col-title">
+              <span>💎 Skills, Supports &amp; Links</span>
+              <span>${esc(fmtExDiv(c.skillsEx, true))}</span>
+            </div>
+            ${c.skillRows.length
+              ? c.skillRows.map(renderEditableRow).join("")
+              : `<div class="av-cost-row-sub" style="padding:8px 0;color:var(--pos)">✓ All target skills &amp; socket links already owned in your build!</div>`}
+          </div>
+
+          <!-- Pillar 3: New Gear & Chase Uniques -->
+          <div class="av-cost-col">
+            <div class="av-cost-col-title">
+              <span>⚔ New Gear &amp; Chase Uniques</span>
+              <span>${esc(fmtExDiv(c.gearEx, true))}</span>
+            </div>
+            ${c.gearRows.map(renderEditableRow).join("")}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderStageDetails(arch, lv, player) {
     const st = arch.stages[String(lv)];
     const meta = DATA().STAGE_META[String(lv)];
     const comb = stageCombinedTriplet(st, arch);
     const r = st.resists;
+    const pricing = B()?.pricing;
 
     const fmtTripletRow = (label, t, highlight) => {
       if (!t || (t[0] === 0 && t[1] === 0 && t[2] === 0)) return "";
@@ -1699,8 +2530,14 @@
       </tr>`;
     };
 
-    const gemChip = (name, cls) =>
-      `<button class="av-gem-chip ${cls}" data-poe2db="${esc(name)}" title="Open ${esc(name)} on poe2db.tw">${esc(name)} ↗</button>`;
+    const gemChip = (name, cls) => {
+      const low = String(name || "").trim().toLowerCase();
+      const owned = Boolean(player?.gemNamesSet && (player.gemNamesSet.has(low) || player.gemNamesSet.has(low.replace(/\s+support$/i, ""))));
+      const lp = cls === "lineage" ? pricing?.lookupBundle?.(name) : null;
+      const priceTag = lp && lp.exaltedValue > 0 ? ` · ${fmtExDiv(lp.exaltedValue, true)}` : "";
+      const titleTxt = `Open ${name} on poe2db.tw${owned ? " (Owned in your build)" : ""}${priceTag ? ` · Live Avg: ${fmtExDiv(lp.exaltedValue)}` : ""}`;
+      return `<button class="av-gem-chip ${cls}" data-poe2db="${esc(name)}" title="${esc(titleTxt)}">${owned ? "✓ " : ""}${esc(name)}${priceTag ? `<span style="color:#f5d89a;margin-left:3px">${esc(priceTag)}</span>` : ""} ↗</button>`;
+    };
 
     return `
       <div class="av-detail-grid">
@@ -1771,11 +2608,23 @@
           <div class="av-chip-group">
             <div class="av-chip-lbl">Chase Uniques &amp; Upgrades</div>
             <div class="av-chase-list">
-              ${(st.gear.chase || []).map((item) => `
+              ${(st.gear.chase || []).map((item) => {
+                const owned = Boolean(player?.ownedItemsSet && player.ownedItemsSet.has(item.toLowerCase()));
+                const liveP = pricing?.getCachedUniquePrice?.(item, "UNIQUE");
+                const bHit = pricing?.lookupBundle?.(item);
+                const pEx = (bHit && bHit.exaltedValue > 0) ? bHit.exaltedValue : (liveP && liveP.found ? liveP.avgEx : null);
+                const pBadge = owned
+                  ? `<span class="av-live-dot">OWNED</span>`
+                  : (pEx != null ? `<span class="av-cost-pill" title="Live market average">${esc(fmtExDiv(pEx, true))}</span>` : "");
+                return `
                 <div class="av-chase-item">
-                  <a class="av-chase-name" data-poe2db="${esc(item)}" title="Inspect ${esc(item)} on poe2db.tw">${esc(item)} ↗</a>
-                  <button class="av-trade-btn" data-act="trade" data-q="${esc(item)}" title="Search ${esc(item)} on Trade">⚖ Trade</button>
-                </div>`).join("")}
+                  <a class="av-chase-name" data-poe2db="${esc(item)}" title="Inspect ${esc(item)} on poe2db.tw${pEx != null ? ` · Avg Cost: ${esc(fmtExDiv(pEx))}` : ""}">${esc(item)} ↗</a>
+                  <div style="display:flex;align-items:center;gap:5px">
+                    ${pBadge}
+                    <button class="av-trade-btn" data-act="trade" data-q="${esc(item)}" title="Search ${esc(item)} on Trade">⚖ Trade</button>
+                  </div>
+                </div>`;
+              }).join("")}
             </div>
           </div>
         </div>
@@ -1845,7 +2694,29 @@
       av.filterWeapon = "All";
       av.filterDefence = "All";
     }
+    // Ensure live poe.ninja price bundle is loaded once for real-time costs
+    const pricing = B()?.pricing;
+    if (pricing && !pricing.getBundle?.() && !av.priceBundleRequested) {
+      av.priceBundleRequested = true;
+      pricing.ensureBundle(false).then((b) => {
+        if (b && av.rootEl && document.getElementById("view-archetypes")?.classList.contains("active")) {
+          render();
+        }
+      });
+    }
+
     const filtered = d.ARCHETYPES.filter(matchesFilters);
+    const costByArch = Object.create(null);
+    for (const a of filtered) {
+      costByArch[a.id] = computeTransitionCost(a, av.selectedLevel, player);
+    }
+    if (av.sortMode === "cost") {
+      filtered.sort((a, b) => (costByArch[a.id]?.totalEx ?? 1e9) - (costByArch[b.id]?.totalEx ?? 1e9));
+    } else if (av.sortMode === "roi") {
+      filtered.sort((a, b) => (costByArch[b.id]?.roiScore ?? -1e9) - (costByArch[a.id]?.roiScore ?? -1e9));
+    } else if (player) {
+      filtered.sort((a, b) => (av.matchScores[b.id]?.score || 0) - (av.matchScores[a.id]?.score || 0));
+    }
     const pinnedArchs = av.compareIds.map((id) => getArchetypeById(id)).filter(Boolean);
     const compareMode = pinnedArchs.length >= 2;
 
@@ -1863,11 +2734,13 @@
           const mObj = av.matchScores[a.id];
           const topRank = av.topMatches.findIndex((t) => t.id === a.id);
           const dmgCol = DMG_COLORS[a.primaryDamage] || "#d6b271";
+          const cEst = costByArch[a.id];
           return `
             <div class="av-arch-card ${isActive ? "active" : ""}" data-select-arch="${esc(a.id)}">
               <div class="av-card-top">
                 <div class="av-card-name">${esc(a.name)}</div>
                 <div class="av-card-right">
+                  ${cEst ? `<span class="av-cost-pill" title="Est. Lv ${av.selectedLevel} Transition Cost: ${esc(fmtExDiv(cEst.totalEx))} + ${esc(fmtGold(cEst.totalGold))} respec">~${esc(fmtExDiv(cEst.totalEx, true))}</span>` : ""}
                   ${topRank >= 0 && mObj ? `<span class="av-match-badge">#${topRank + 1} ${mObj.score}%</span>` : ""}
                   <label class="av-cmp-label" title="Pin up to 3 archetypes for side-by-side comparison">
                     <input type="checkbox" data-cmp-arch="${esc(a.id)}" ${isCmp ? "checked" : ""}/>
@@ -1941,6 +2814,11 @@
               ${defList.map((df) => `<option value="${esc(df)}" ${av.filterDefence === df ? "selected" : ""}>${df === "All" ? "All Defences" : esc(df)}</option>`).join("")}
             </select>
           </div>
+          <select id="avSortMode" class="av-select" title="Sort archetypes roster">
+            <option value="match" ${av.sortMode === "match" ? "selected" : ""}>Sort: Best Build Match</option>
+            <option value="cost" ${av.sortMode === "cost" ? "selected" : ""}>Sort: Lowest Transition Cost</option>
+            <option value="roi" ${av.sortMode === "roi" ? "selected" : ""}>Sort: Best Value ROI (Gain / Div)</option>
+          </select>
 
           ${pinnedArchs.length ? `
           <div class="av-compare-strip">
@@ -1983,6 +2861,9 @@
 
           <!-- Live Gap Diagnosis Banner -->
           ${renderGapBanner(primaryArch, player)}
+
+          <!-- Build Transition Cost & Value ROI Calculator -->
+          ${renderCostValuePanel(primaryArch, av.selectedLevel, player)}
 
           <!-- Dual Interactive SVG Progression Charts -->
           <div class="av-charts-grid">
@@ -2032,7 +2913,7 @@
           </div>
 
           <!-- Compare Table (when 2-3 pinned) -->
-          ${renderCompareTable(pinnedArchs, av.selectedLevel)}
+          ${renderCompareTable(pinnedArchs, av.selectedLevel, player)}
 
           <!-- Scrubbable 7-Stage Milestone Timeline -->
           <div class="av-panel av-timeline-bar">
@@ -2059,7 +2940,7 @@
           </div>
 
           <!-- Selected Stage Detail Grid -->
-          ${renderStageDetails(primaryArch, av.selectedLevel)}
+          ${renderStageDetails(primaryArch, av.selectedLevel, player)}
         </section>
       </div>`;
 
@@ -2091,11 +2972,40 @@
       });
     }
 
-    // Facet selects
+    // Facet selects & sort
     root.querySelector("#avFilterClass")?.addEventListener("change", (e) => { av.filterClass = e.target.value; render(); });
     root.querySelector("#avFilterDamage")?.addEventListener("change", (e) => { av.filterDamage = e.target.value; render(); });
     root.querySelector("#avFilterWeapon")?.addEventListener("change", (e) => { av.filterWeapon = e.target.value; render(); });
     root.querySelector("#avFilterDefence")?.addEventListener("change", (e) => { av.filterDefence = e.target.value; render(); });
+    root.querySelector("#avSortMode")?.addEventListener("change", (e) => { av.sortMode = e.target.value; render(); });
+
+    // Transition Cost & Value interactive controls
+    const costKey = `${primaryArch.id}:${av.selectedLevel}`;
+    root.querySelector("#avRespecStdSlider")?.addEventListener("change", (e) => {
+      av.respecOverrides[costKey] = { ...(av.respecOverrides[costKey] || {}), stdPts: Number(e.target.value) };
+      render();
+    });
+    root.querySelector("#avRespecAttrSlider")?.addEventListener("change", (e) => {
+      av.respecOverrides[costKey] = { ...(av.respecOverrides[costKey] || {}), attrPts: Number(e.target.value) };
+      render();
+    });
+    root.querySelector("#avRespecAscChk")?.addEventListener("change", (e) => {
+      av.respecOverrides[costKey] = { ...(av.respecOverrides[costKey] || {}), respecAsc: Boolean(e.target.checked) };
+      render();
+    });
+    root.querySelectorAll("input[data-cost-owned]").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        av.ownedOverrides[`${costKey}|${chk.dataset.costOwned}`] = Boolean(chk.checked);
+        render();
+      });
+    });
+    root.querySelectorAll("input[data-cost-ex]").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const v = Math.max(0, Number(inp.value) || 0);
+        av.customCosts[`${costKey}|${inp.dataset.costEx}`] = v;
+        render();
+      });
+    });
 
     // Select archetype cards & top-match chips
     root.querySelectorAll("[data-select-arch]").forEach((el) => {
@@ -2168,6 +3078,17 @@
         else if (act === "runes") triggerRunesSearch("Resistance");
         else if (act === "tree") triggerSwitchView("tree");
         else if (act === "trade") triggerTradeSearch(btn.dataset.q || primaryArch.weaponFamily);
+        else if (act === "price-check-uniques") priceCheckStageUniques(primaryArch, av.selectedLevel);
+        else if (act === "reset-cost-overrides") {
+          delete av.respecOverrides[costKey];
+          for (const k of Object.keys(av.ownedOverrides)) {
+            if (k.startsWith(`${costKey}|`)) delete av.ownedOverrides[k];
+          }
+          for (const k of Object.keys(av.customCosts)) {
+            if (k.startsWith(`${costKey}|`)) delete av.customCosts[k];
+          }
+          render();
+        }
       });
     });
 

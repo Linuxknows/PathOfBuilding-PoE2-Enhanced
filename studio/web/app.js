@@ -2010,8 +2010,388 @@ function buildCompareRowsHtml(delta, compareCtx = null) {
   return `<div class="tt-delta">${hdr}${better.join("")}${worse.join("")}</div>`;
 }
 
+// ---------------- Live Market Pricing & Gear Cost Estimator ----------------
+const studioPricing = (() => {
+  let bundle = null;
+  let bundlePromise = null;
+  const itemPriceCache = Object.create(null); // key -> { ts, data }
+  const inFlight = Object.create(null);
+  let hoverPriceTimer = null;
+  let activePriceReqId = 0;
+
+  function getRates() {
+    const r = bundle?.rates || window.PoB2EconomyView?.getRates?.()?.rates || {};
+    const exPerDiv = Number(r.exaltedPerDivine) > 0 ? Number(r.exaltedPerDivine) : 340;
+    const chPerDiv = Number(r.chaosPerDivine) > 0 ? Number(r.chaosPerDivine) : 16;
+    const exPerChaos = Number(r.exaltedPerChaos) > 0 ? Number(r.exaltedPerChaos) : (exPerDiv / Math.max(1, chPerDiv));
+    return { exaltedPerDivine: exPerDiv, chaosPerDivine: chPerDiv, exaltedPerChaos: exPerChaos };
+  }
+
+  function fmtCost(exVal, opts = {}) {
+    const ex = Number(exVal || 0);
+    if (!Number.isFinite(ex) || ex <= 0) return opts.zeroLabel || "—";
+    const { exaltedPerDivine } = getRates();
+    const div = ex / exaltedPerDivine;
+    const compact = !!opts.compact;
+    if (div >= 0.85) {
+      const dStr = div >= 100 ? Math.round(div).toLocaleString() : (div >= 10 ? div.toFixed(1) : div.toFixed(2));
+      return compact ? `${dStr} Div` : `${dStr} Div (${Math.round(ex).toLocaleString()} Ex)`;
+    }
+    if (ex >= 10) return `${Math.round(ex).toLocaleString()} Ex`;
+    if (ex >= 1) return `${ex.toFixed(1)} Ex`;
+    return `${ex.toFixed(2)} Ex`;
+  }
+
+  function ensureBundle(force = false) {
+    if (!force && bundle) return Promise.resolve(bundle);
+    if (!force && bundlePromise) return bundlePromise;
+    const league = window.PoB2EconomyView?.getRates?.()?.league || "";
+    const qs = new URLSearchParams({ league, force: force ? "1" : "0" });
+    bundlePromise = fetch(`/api/economy/price_bundle?${qs.toString()}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (j && j.ok && j.result) {
+          bundle = j.result;
+          return bundle;
+        }
+        return bundle;
+      })
+      .catch(() => bundle)
+      .finally(() => {
+        bundlePromise = null;
+      });
+    return bundlePromise;
+  }
+
+  function lookupBundle(name) {
+    const k = String(name || "").trim().toLowerCase();
+    if (!k || !bundle) return null;
+    return bundle.items?.[k] || bundle.byId?.[k] || null;
+  }
+
+  function lookupUncutGem(kind, level) {
+    if (!bundle) return null;
+    const maxL = kind === "support" ? 5 : 20;
+    const lvl = Math.max(1, Math.min(maxL, Math.round(Number(level) || 1)));
+    const prefix = kind === "spirit"
+      ? "uncut-spirit-gem-"
+      : (kind === "support" ? "uncut-support-gem-" : "uncut-skill-gem-");
+    for (let l = lvl; l >= 1; l--) {
+      const hit = bundle.byId?.[`${prefix}${l}`];
+      if (hit && hit.exaltedValue > 0) return { ...hit, matchedLevel: l };
+    }
+    return null;
+  }
+
+  function computeAugmentsValue(item) {
+    let totalEx = 0;
+    let count = 0;
+    const runes = Array.isArray(item?.runes) ? item.runes : [];
+    for (const r of runes) {
+      if (!r || !r.name || r.name === "None") continue;
+      count++;
+      const hit = lookupBundle(r.name);
+      if (hit && hit.exaltedValue > 0) totalEx += Number(hit.exaltedValue);
+    }
+    return { totalEx: Math.round(totalEx * 100) / 100, count };
+  }
+
+  function estimateGearPrice(item) {
+    if (!item) return null;
+    const rarity = String(item.rarity || "RARE").toUpperCase();
+    const title = String(item.title || item.name || "").trim();
+    const base = String(item.baseName || "").trim();
+    const aug = computeAugmentsValue(item);
+    const { exaltedPerDivine } = getRates();
+
+    // Direct poe.ninja match (Runes, Soul Cores, Lineage, Currency, etc.)
+    const direct = lookupBundle(title) || lookupBundle(base);
+    if (direct && direct.exaltedValue > 0) {
+      return {
+        source: "poe.ninja",
+        exact: true,
+        avgEx: direct.exaltedValue,
+        avgDiv: direct.divineValue,
+        totalChange: direct.totalChange || 0,
+        augmentsEx: aug.totalEx,
+        augmentsCount: aug.count,
+        tierLabel: direct.category || "poe.ninja",
+      };
+    }
+
+    // Score Rare / Magic / Normal / Crafted gear power into realistic PoE 2 Exalted/Divine tiers
+    const modsText = (item.mods || []).map((m) => String(m.rolledLine || m.rangeLine || "")).join("\n").toLowerCase();
+    const ilvl = Number(item.itemLevel || 0);
+    const isNormal = rarity === "NORMAL";
+    const isMagic = rarity === "MAGIC";
+    let pts = 0;
+
+    if (item.weaponData) {
+      const w = item.weaponData;
+      const dps = Number(w.totalDps || 0);
+      if (dps >= 900) pts += 75;
+      else if (dps >= 650) pts += 56;
+      else if (dps >= 480) pts += 40;
+      else if (dps >= 340) pts += 25;
+      else if (dps >= 220) pts += 13;
+      else if (dps >= 120) pts += 6;
+      if (Number(w.crit || 0) >= 9.5) pts += 8;
+      if (Number(w.aps || 0) >= 1.55) pts += 6;
+    }
+    if (item.armourData) {
+      const a = item.armourData;
+      const defSum = Number(a.armour || 0) + Number(a.evasion || 0) + Number(a.es || 0) * 2.2;
+      if (defSum >= 2200) pts += 48;
+      else if (defSum >= 1400) pts += 30;
+      else if (defSum >= 800) pts += 16;
+      else if (defSum >= 400) pts += 8;
+    }
+
+    // + to Level of Skills is the #1 value multiplier in PoE 2
+    let maxGemPlus = 0;
+    const plusRe = /\+(\d+)\s+to\s+level\s+of\s+(?:all\s+)?[\w\s]+skills?/g;
+    let m;
+    while ((m = plusRe.exec(modsText)) !== null) {
+      const v = Number(m[1] || 0);
+      if (v > maxGemPlus) maxGemPlus = v;
+    }
+    if (maxGemPlus >= 5) pts += 58;
+    else if (maxGemPlus === 4) pts += 42;
+    else if (maxGemPlus === 3) pts += 28;
+    else if (maxGemPlus === 2) pts += 16;
+    else if (maxGemPlus === 1) pts += 7;
+
+    // Movement Speed on boots
+    const msM = modsText.match(/(\d+)%\s+increased\s+movement\s+speed/);
+    if (msM) {
+      const ms = Number(msM[1] || 0);
+      if (ms >= 35) pts += 34;
+      else if (ms >= 30) pts += 20;
+      else if (ms >= 25) pts += 10;
+    }
+
+    // Spirit on Body / Amulet / Sceptre
+    const spM = modsText.match(/\+(\d+)\s+to\s+spirit/);
+    if (spM) {
+      const sp = Number(spM[1] || 0);
+      if (sp >= 50) pts += 24;
+      else if (sp >= 35) pts += 14;
+      else if (sp >= 20) pts += 7;
+    }
+
+    // Life + Resistances
+    const lifeM = modsText.match(/\+(\d+)\s+to\s+maximum\s+life/);
+    if (lifeM) {
+      const lf = Number(lifeM[1] || 0);
+      if (lf >= 140) pts += 16;
+      else if (lf >= 100) pts += 10;
+      else if (lf >= 60) pts += 5;
+    }
+    let totalRes = 0;
+    const resRe = /\+(\d+)%\s+to\s+(?:fire|cold|lightning|chaos|all elemental)\s+resistance/g;
+    while ((m = resRe.exec(modsText)) !== null) {
+      const v = Number(m[1] || 0);
+      totalRes += m[0].includes("all elemental") ? v * 3 : (m[0].includes("chaos") ? v * 1.4 : v);
+    }
+    if (totalRes >= 110) pts += 24;
+    else if (totalRes >= 75) pts += 14;
+    else if (totalRes >= 45) pts += 7;
+
+    // High-value jewel / crit / bleed / rarity mods
+    if (String(item.type || "").toLowerCase().includes("jewel")) {
+      const explicitCnt = (item.mods || []).filter((x) => x.section === "explicit").length;
+      pts += explicitCnt * 7;
+      if (/magnitude|aggravate|critical|maximum life|energy shield/.test(modsText)) pts += 14;
+    }
+    if (modsText.includes("increased rarity of items found")) pts += 8;
+    if ((item.mods || []).some((x) => x.isFractured || x.fractured)) pts += 12;
+    if (ilvl >= 82) pts += 6;
+    else if (ilvl >= 75) pts += 3;
+
+    // Convert score into Exalted value calibrated to live Divine rate
+    let baseEx;
+    let tierLabel;
+    if (isNormal) {
+      baseEx = ilvl >= 82 ? 5 : 1;
+      tierLabel = "Normal Base";
+    } else if (isMagic) {
+      baseEx = Math.max(1, Math.round(pts * 0.45));
+      tierLabel = "Magic Item";
+    } else if (pts >= 95) {
+      baseEx = Math.round(exaltedPerDivine * (4.5 + (pts - 95) * 0.22));
+      tierLabel = "Mirror-Tier / Pinnacle Rare";
+    } else if (pts >= 72) {
+      baseEx = Math.round(exaltedPerDivine * (1.2 + (pts - 72) * 0.14));
+      tierLabel = "High-End Endgame Rare";
+    } else if (pts >= 50) {
+      baseEx = Math.round(exaltedPerDivine * (0.28 + (pts - 50) * 0.042));
+      tierLabel = "Mid-Endgame Rare";
+    } else if (pts >= 30) {
+      baseEx = Math.round(15 + (pts - 30) * 3.8);
+      tierLabel = "Early Maps Rare";
+    } else if (pts >= 15) {
+      baseEx = Math.round(3 + (pts - 15) * 0.8);
+      tierLabel = "Budget Rare";
+    } else {
+      baseEx = Math.max(1, Math.round(1 + pts * 0.15));
+      tierLabel = "Starter / Campaign";
+    }
+
+    return {
+      source: "estimated",
+      exact: false,
+      avgEx: baseEx,
+      avgDiv: Math.round((baseEx / exaltedPerDivine) * 1000) / 1000,
+      augmentsEx: aug.totalEx,
+      augmentsCount: aug.count,
+      tierLabel,
+    };
+  }
+
+  function priceCacheKey(name, rarity) {
+    const league = bundle?.league || window.PoB2EconomyView?.getRates?.()?.league || "";
+    return `${league}|${String(rarity || "").toUpperCase()}|${String(name || "").trim().toLowerCase()}`;
+  }
+
+  function getCachedUniquePrice(name, rarity = "UNIQUE") {
+    const hit = itemPriceCache[priceCacheKey(name, rarity)];
+    if (!hit) return null;
+    const ttlMs = hit.data?.found ? 1800_000 : (hit.data?.source === "error" ? 15_000 : 300_000);
+    if (Date.now() - hit.ts > ttlMs) return null;
+    return hit.data;
+  }
+
+  async function fetchLiveItemPrice({ name, baseType = "", rarity = "UNIQUE", category = "" }) {
+    const key = priceCacheKey(name, rarity);
+    const cached = getCachedUniquePrice(name, rarity);
+    if (cached) return cached;
+    if (inFlight[key]) return inFlight[key];
+    const league = bundle?.league || window.PoB2EconomyView?.getRates?.()?.league || "";
+    inFlight[key] = fetch("/api/economy/item_price", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, baseType, rarity, category, league, allowTrade: true }),
+    })
+      .then((r) => r.json())
+      .then((j) => {
+        const res = j && j.ok && j.result ? j.result : { found: false, source: "error" };
+        itemPriceCache[key] = { ts: Date.now(), data: res };
+        return res;
+      })
+      .catch(() => ({ found: false, source: "error" }))
+      .finally(() => {
+        delete inFlight[key];
+      });
+    return inFlight[key];
+  }
+
+  function formatUniquePriceInnerHtml(data, aug) {
+    const augSuffix = aug && aug.totalEx > 0.5
+      ? `<div class="tt-price-sub">+${esc(fmtCost(aug.totalEx, { compact: true }))} in ${aug.count} socketed Rune${aug.count === 1 ? "" : "s"}/Core${aug.count === 1 ? "" : "s"}</div>`
+      : "";
+    if (!data) {
+      return `<div class="tt-price-row"><span class="tt-price-lbl">💰 Avg Market Cost</span><span class="tt-price-val muted">Checking live Trade2…</span></div>${augSuffix}`;
+    }
+    if (!data.found) {
+      return `<div class="tt-price-row"><span class="tt-price-lbl">💰 Avg Market Cost</span><span class="tt-price-val muted">${data.totalListings === 0 ? "No live listings" : "Live price unavailable"}</span></div>${augSuffix}`;
+    }
+    const mainVal = fmtCost(data.avgEx);
+    const meta = data.source === "poe.ninja"
+      ? `poe.ninja${data.totalChange ? ` · 7d ${data.totalChange > 0 ? "+" : ""}${Number(data.totalChange).toFixed(1)}%` : ""}`
+      : `min ${fmtCost(data.minEx, { compact: true })} · ${Number(data.totalListings || data.sampleCount || 0).toLocaleString()} listed`;
+    return `
+      <div class="tt-price-row">
+        <span class="tt-price-lbl">💰 Avg Market Cost</span>
+        <span class="tt-price-val">${esc(mainVal)}</span>
+      </div>
+      <div class="tt-price-sub">${esc(meta)} · ${esc(data.league || "Current League")}</div>
+      ${augSuffix}
+    `;
+  }
+
+  function buildItemTooltipPriceSection(item) {
+    if (!item) return { html: "", onMount: null };
+    const rarity = String(item.rarity || "RARE").toUpperCase();
+    const title = String(item.title || item.name || "").trim();
+    const aug = computeAugmentsValue(item);
+
+    // 1. Direct poe.ninja hit (Runes, Soul Cores, Idols, Lineage, Currency)
+    const direct = lookupBundle(title) || ((rarity !== "RARE" && rarity !== "MAGIC") ? lookupBundle(item.baseName) : null);
+    if (direct && direct.exaltedValue > 0) {
+      const data = {
+        found: true,
+        source: "poe.ninja",
+        league: bundle?.league || "",
+        avgEx: direct.exaltedValue,
+        minEx: direct.exaltedValue,
+        totalChange: direct.totalChange || 0,
+      };
+      return { html: `<div class="tt-price-strip">${formatUniquePriceInnerHtml(data, aug)}</div>`, onMount: null };
+    }
+
+    // 2. Unique / Relic: show cached live Trade2 avg immediately or debounce-fetch asynchronously
+    if ((rarity === "UNIQUE" || rarity === "RELIC") && title) {
+      const cached = getCachedUniquePrice(title, rarity);
+      const reqId = ++activePriceReqId;
+      const html = `<div class="tt-price-strip" data-price-req="${reqId}">${formatUniquePriceInnerHtml(cached, aug)}</div>`;
+      if (cached) return { html, onMount: null };
+      const onMount = () => {
+        clearTimeout(hoverPriceTimer);
+        hoverPriceTimer = setTimeout(async () => {
+          const el = tooltipEl.querySelector(`[data-price-req="${reqId}"]`);
+          if (!el || tooltipEl.classList.contains("hidden")) return;
+          await ensureBundle(false);
+          const data = await fetchLiveItemPrice({ name: title, baseType: item.baseName || "", rarity });
+          const el2 = tooltipEl.querySelector(`[data-price-req="${reqId}"]`);
+          if (el2 && !tooltipEl.classList.contains("hidden")) {
+            el2.innerHTML = formatUniquePriceInnerHtml(data, aug);
+            if (state.lastMouseEv) positionTooltip(state.lastMouseEv);
+          }
+        }, 200);
+      };
+      return { html, onMount };
+    }
+
+    // 3. Rare / Magic / Crafted / Normal: instant live-rate-calibrated estimate + exact socketed rune cost
+    const est = estimateGearPrice(item);
+    if (!est) return { html: "", onMount: null };
+    const totalWithAugs = est.avgEx + est.augmentsEx;
+    const augSuffix = est.augmentsEx > 0.5
+      ? `<div class="tt-price-sub">Includes +${esc(fmtCost(est.augmentsEx, { compact: true }))} in ${est.augmentsCount} socketed Rune${est.augmentsCount === 1 ? "" : "s"}/Core${est.augmentsCount === 1 ? "" : "s"}</div>`
+      : "";
+    return {
+      html: `
+        <div class="tt-price-strip">
+          <div class="tt-price-row">
+            <span class="tt-price-lbl">💰 Est. Avg Cost</span>
+            <span class="tt-price-val">~${esc(fmtCost(totalWithAugs))}</span>
+          </div>
+          <div class="tt-price-sub">${esc(est.tierLabel)}${bundle?.league ? ` · ${esc(bundle.league)}` : ""}</div>
+          ${augSuffix}
+        </div>
+      `,
+      onMount: null,
+    };
+  }
+
+  return {
+    ensureBundle,
+    getBundle: () => bundle,
+    getRates,
+    fmtCost,
+    lookupBundle,
+    lookupUncutGem,
+    computeAugmentsValue,
+    estimateGearPrice,
+    getCachedUniquePrice,
+    fetchLiveItemPrice,
+    buildItemTooltipPriceSection,
+  };
+})();
+
 function showItemTooltip(item, ev, delta = null, compareCtx = null) {
   if (!item) return;
+  state.lastMouseEv = ev;
   const props = [];
   if (item.weaponData) {
     const w = item.weaponData;
@@ -2041,6 +2421,7 @@ function showItemTooltip(item, ev, delta = null, compareCtx = null) {
     return `<div class="tt-mod ${esc(m.section)}">${esc(m.rolledLine)}${rng}</div>`;
   }).join("");
 
+  const priceSec = studioPricing.buildItemTooltipPriceSection(item);
   const deltaHtml = buildCompareRowsHtml(delta, compareCtx);
 
   tooltipEl.innerHTML = `
@@ -2054,10 +2435,12 @@ function showItemTooltip(item, ev, delta = null, compareCtx = null) {
       ${reqHtml ? reqHtml + `<div class="tt-sep"></div>` : ""}
       ${modsHtml || `<div class="tt-prop">Normal Base Item</div>`}
     </div>
+    ${priceSec.html}
     ${deltaHtml}
   `;
   tooltipEl.classList.remove("hidden");
   positionTooltip(ev);
+  if (priceSec.onMount) priceSec.onMount();
 }
 
 function showRuneTooltip(rune, ev, delta = null, compareCtx = null) {
@@ -2066,6 +2449,18 @@ function showRuneTooltip(rune, ev, delta = null, compareCtx = null) {
   const modLines = Array.isArray(rune.lines) && rune.lines.length
     ? rune.lines.map((l) => `<div class="tt-mod rune">${esc(l)}</div>`).join("")
     : (rune.modText ? `<div class="tt-mod rune">${esc(rune.modText)}</div>` : "");
+  const bPrice = studioPricing.lookupBundle(rune.name);
+  const runePriceHtml = bPrice && bPrice.exaltedValue > 0
+    ? `
+      <div class="tt-price-strip">
+        <div class="tt-price-row">
+          <span class="tt-price-lbl">💰 Avg Market Cost</span>
+          <span class="tt-price-val">${esc(studioPricing.fmtCost(bPrice.exaltedValue))}</span>
+        </div>
+        <div class="tt-price-sub">Live poe.ninja${bPrice.totalChange ? ` · 7d ${bPrice.totalChange > 0 ? "+" : ""}${Number(bPrice.totalChange).toFixed(1)}%` : ""}</div>
+      </div>
+    `
+    : "";
   tooltipEl.innerHTML = `
     <div class="tt-hdr MAGIC">
       <div class="tt-title" style="color:var(--gold-bright)">${esc(rune.name)}</div>
@@ -2075,6 +2470,7 @@ function showRuneTooltip(rune, ev, delta = null, compareCtx = null) {
       <img class="tt-art" src="${runeIconUrl(rune.name, rune.type || rune.kind || "RUNE")}" alt="" />
       ${modLines}
     </div>
+    ${runePriceHtml}
     ${deltaHtml}
   `;
   tooltipEl.classList.remove("hidden");
@@ -3584,6 +3980,7 @@ window.StudioBridge = {
   esc,
   fmtNum,
   fmtPct,
+  pricing: studioPricing,
   itemIconUrl,
   gemIconUrl: (gemName) => {
     const q = new URLSearchParams({ name: gemName || "", base: "", rarity: "UNIQUE", slot: "Charm 1" });
@@ -3640,6 +4037,8 @@ async function init() {
     state.inspectedItemId = w1 ? w1.id : null;
     // applyNewState triggers scheduleAutoSideRefresh once cleanly (no duplicate loadCatalog RPC!)
     applyNewState(st, null, null, { forceSideRefresh: true });
+    // Pre-warm live poe.ninja price bundle in background (non-blocking, ~0.2s)
+    studioPricing.ensureBundle(false);
   } catch (err) {
     console.error("Boot failed:", err);
   }

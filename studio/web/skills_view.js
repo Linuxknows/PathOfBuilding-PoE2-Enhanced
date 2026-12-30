@@ -1452,6 +1452,18 @@
         font-style: italic;
         font-size: 11px;
       }
+      .sv-tt-price {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 10px;
+        background: linear-gradient(90deg, rgba(207, 164, 92, 0.13), rgba(14, 12, 10, 0.94));
+        border-top: 1px solid rgba(207, 164, 92, 0.28);
+        font-size: 11px;
+      }
+      .sv-tt-price .lbl { color: #cbb78c; font-weight: 600; }
+      .sv-tt-price .val { color: #f6dba0; font-weight: 700; font-variant-numeric: tabular-nums; }
       .sv-tt-foot-hint {
         padding: 4px 10px;
         background: #090b10;
@@ -2037,6 +2049,30 @@
 
     const cmpHtml = spec.delta ? buildPoB2ComparisonHtml(spec.delta, spec.compareHeader) : "";
 
+    let gemPriceHtml = "";
+    const pricing = B()?.pricing;
+    if (pricing && spec.name) {
+      const exactGem = pricing.lookupBundle?.(spec.name);
+      const isSupportGem = Boolean(spec.isSupport || /support/i.test(String(spec.typeLabel || "")));
+      if (exactGem && exactGem.exaltedValue > 0) {
+        gemPriceHtml = `<div class="sv-tt-price"><span class="lbl">💰 Avg Cost (poe.ninja)</span><span class="val">${esc(pricing.fmtCost(exactGem.exaltedValue))}</span></div>`;
+      } else if (isSupportGem) {
+        const romanMap = { I: 1, II: 2, III: 3, IV: 4, V: 5 };
+        const rMatch = String(spec.name || "").trim().match(/\s+(I|II|III|IV|V)$/);
+        const tier = rMatch ? romanMap[rMatch[1]] : Math.max(1, Math.min(5, Number(spec.tier || 3)));
+        const uncutSup = pricing.lookupUncutGem?.("support", tier);
+        if (uncutSup && uncutSup.exaltedValue > 0) {
+          gemPriceHtml = `<div class="sv-tt-price"><span class="lbl">💰 Uncut Support (Tier ${uncutSup.matchedLevel})</span><span class="val">${esc(pricing.fmtCost(uncutSup.exaltedValue))}</span></div>`;
+        }
+      } else {
+        const isSp = /spirit|persistent/i.test(String(spec.typeLabel || "") + " " + tags.join(" "));
+        const uncut = pricing.lookupUncutGem?.(isSp ? "spirit" : "skill", spec.level || 1);
+        if (uncut && uncut.exaltedValue > 0) {
+          gemPriceHtml = `<div class="sv-tt-price"><span class="lbl">💰 Uncut ${isSp ? "Spirit" : "Skill"} (Lv ${uncut.matchedLevel})</span><span class="val">${esc(pricing.fmtCost(uncut.exaltedValue))}</span></div>`;
+        }
+      }
+    }
+
     el.innerHTML = `
       <div class="sv-tt-hdr attr-${esc(attrCls)}">
         <div class="sv-tt-name">${spec.isBeta ? "[Beta] " : ""}${esc(spec.name || "Skill Gem")}</div>
@@ -2050,6 +2086,7 @@
         ${statLines.map((ln) => `<div class="sv-tt-statline">${esc(ln)}</div>`).join("")}
         ${liveHtml}
       </div>
+      ${gemPriceHtml}
       ${cmpHtml}
       ${spec.footHint ? `<div class="sv-tt-foot-hint">${esc(spec.footHint)}</div>` : ""}
     `;

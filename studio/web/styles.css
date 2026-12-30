@@ -1958,6 +1958,38 @@ body.poe-dragging, body.poe-dragging * {
 .tt-mod.rune { color: #7be8e8; }
 .tt-mod.enchant { color: #e2be8a; }
 .tt-mod-range { color: #9c8a62; font-size: 10.5px; margin-left: 4px; }
+.tt-price-strip {
+  text-align: left;
+  border-top: 1px solid rgba(207, 164, 92, 0.34);
+  background: linear-gradient(90deg, rgba(207, 164, 92, 0.14), rgba(14, 12, 10, 0.96));
+  padding: 6px 11px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.tt-price-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tt-price-lbl {
+  color: #d6c096;
+  font-weight: 600;
+}
+.tt-price-val {
+  color: var(--gold-bright);
+  font-weight: 700;
+}
+.tt-price-val.muted {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-style: italic;
+}
+.tt-price-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
 .tt-delta {
   text-align: left;
   background: #0d1119;
