@@ -80,6 +80,8 @@ fi
 step_bar 32 "Installing $APP_NAME ($ARCH_TAG native binary)…"
 rm -rf "$DST_APP"
 cp -a "$SRC_SHELL" "$DST_APP"
+chmod +x "$DST_APP/Contents/MacOS/"* 2>/dev/null || true
+chmod +x "$DST_APP/Contents/Resources/bin/luajit" 2>/dev/null || true
 
 if [[ -d "$SRC_SHARED" ]]; then
     step_bar 58 "Copying PoE 2 calculation engine & studio assets…"

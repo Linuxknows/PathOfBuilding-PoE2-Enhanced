@@ -179,18 +179,23 @@ jobs:
             chmod +x "mac-bin-${{ matrix.arch }}/rusty-path-of-building"
           fi
 
+      - name: Pack macOS ${{ matrix.arch }} slice (preserving symlinks & permissions)
+        run: |
+          mkdir -p "mac-tar-${{ matrix.arch }}"
+          tar -cf "mac-tar-${{ matrix.arch }}/mac-bin-${{ matrix.arch }}.tar" -C "mac-bin-${{ matrix.arch }}" .
+
       - name: Upload macOS ${{ matrix.arch }} binary slice
         uses: actions/upload-artifact@v4
         with:
           name: mac-bin-${{ matrix.arch }}
-          path: mac-bin-${{ matrix.arch }}
+          path: mac-tar-${{ matrix.arch }}/mac-bin-${{ matrix.arch }}.tar
           retention-days: 3
 
   package-macos:
     name: Assemble Single Universal macOS Release ZIP
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.platform == 'all' || github.event.inputs.platform == 'macos' || github.event.inputs.platform == ''
     needs: build-macos-bins
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -198,33 +203,48 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: mac-bin-arm64
-          path: mac-stage/bin-arm64
+          path: mac-tar/arm64
 
       - name: Download x64 binary slice
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: mac-bin-x64
-          path: mac-stage/bin-x64
+          path: mac-tar/x64
 
       - name: Assemble Single Unified macOS Bundle (Apple Silicon + Intel)
         run: |
           STAGE="mac-stage"
-          mkdir -p "$STAGE/shared"
+          mkdir -p "$STAGE/bin-arm64" "$STAGE/bin-x64" "$STAGE/shared"
+
+          if [[ -f "mac-tar/arm64/mac-bin-arm64.tar" ]]; then
+            tar -xf "mac-tar/arm64/mac-bin-arm64.tar" -C "$STAGE/bin-arm64"
+          else
+            cp -a mac-tar/arm64/. "$STAGE/bin-arm64/"
+          fi
+          if [[ -f "mac-tar/x64/mac-bin-x64.tar" ]]; then
+            tar -xf "mac-tar/x64/mac-bin-x64.tar" -C "$STAGE/bin-x64"
+          elif [[ -d "mac-tar/x64" && -n "$(ls -A mac-tar/x64 2>/dev/null)" ]]; then
+            cp -a mac-tar/x64/. "$STAGE/bin-x64/"
+          fi
+
           rsync -a --exclude='Builds' --exclude='Settings.xml' --exclude='poe_api_response.json' --exclude='ggpk' --exclude='__pycache__' src/ "$STAGE/shared/src/"
           rsync -a --exclude='Screenshots' --exclude='imgui.ini' --exclude='SimpleGraphic.log' runtime/ "$STAGE/shared/runtime/"
           rsync -a --exclude='icon_cache' --exclude='tree_cache' --exclude='__pycache__' --exclude='*.pyc' studio/ "$STAGE/shared/studio/"
           cp LICENSE THIRD_PARTY_NOTICES.md README.md "$STAGE/shared/"
           cp studio/macos_install.command "$STAGE/Install Plan of Exile 2.command"
+
           chmod +x "$STAGE/Install Plan of Exile 2.command"
           chmod +x "$STAGE"/bin-*/rusty-path-of-building 2>/dev/null || true
+          chmod +x "$STAGE"/bin-*/"Plan of Exile 2.app"/Contents/MacOS/* 2>/dev/null || true
+          chmod +x "$STAGE"/bin-*/"Plan of Exile 2.app"/Contents/Resources/bin/luajit 2>/dev/null || true
 
           TAG="${{ github.event.inputs.release_tag }}"
           if [[ -z "$TAG" ]]; then TAG="${{ github.ref_name }}"; fi
           if [[ -z "$TAG" ]]; then TAG="v2.2.0"; fi
           mkdir -p release-out
           OUT_ZIP="release-out/Plan-of-Exile-2-${TAG}-macOS.zip"
-          (cd "$STAGE" && ditto -c -k --sequesterRsrc . "$GITHUB_WORKSPACE/$OUT_ZIP")
+          (cd "$STAGE" && zip -r -y -q "$GITHUB_WORKSPACE/$OUT_ZIP" .)
 
       - name: Upload Single macOS Release Asset
         env:
